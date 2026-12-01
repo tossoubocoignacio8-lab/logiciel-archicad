@@ -7,6 +7,8 @@
 // Selon les mots présents dans la demande, il simule différentes situations :
 //   « quota »            → quota du jour atteint (erreur 429)
 //   « minute »           → trop de requêtes par minute (erreur 429)
+//   « surcharge »        → le modèle principal répond 503 (« high demand »), le modèle de secours répond
+//   « tout-surcharge »   → tous les modèles répondent 503
 //   « invalide-puis-ok » → 1re réponse incohérente, 2e réponse correcte
 //   « toujours-invalide »→ réponses toujours incohérentes
 //   sinon                → une maison simple (mode concevoir) ou le projet + une fenêtre (mode modifier)
@@ -71,6 +73,13 @@ createServer((req, res) => {
     const requete = JSON.parse(corps || "{}");
     const message = requete.contents?.[0]?.parts?.[0]?.text ?? "";
     const demande = message.split("\n")[1] ?? "";
+
+    const surcharge503 = () => {
+      res.writeHead(503, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { code: 503, status: "UNAVAILABLE", message: "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later." } }));
+    };
+    if (demande.includes("tout-surcharge")) return surcharge503();
+    if (demande.includes("surcharge") && !req.url.includes("gemini-2.5-flash")) return surcharge503();
 
     if (demande.includes("quota")) {
       res.writeHead(429, { "content-type": "application/json" });

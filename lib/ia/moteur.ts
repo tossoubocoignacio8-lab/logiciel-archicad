@@ -13,7 +13,7 @@
  */
 
 import "server-only";
-import { appelerIA, ErreurIA } from "./fournisseur";
+import { appelerIA, DELAI_MAX_MS, ErreurIA } from "./fournisseur";
 import { ProjetSchema, verifierProjet, type Projet, type Selection } from "../modele/schema";
 import { recadrerOuvertures } from "../modele/operations";
 
@@ -138,6 +138,8 @@ export async function genererProjet(d: DemandeIA): Promise<ReponseIA> {
     message += `\nConçois un nouveau projet complet à partir de zéro.\n`;
   }
 
+  // Heure limite commune à toutes les tentatives (Vercel coupe la fonction à 60 s)
+  const finAvant = Date.now() + DELAI_MAX_MS;
   let erreursPrecedentes: string[] = [];
   let dernierProjet: unknown = null;
 
@@ -150,7 +152,7 @@ export async function genererProjet(d: DemandeIA): Promise<ReponseIA> {
         `Renvoie le JSON complet corrigé, en respectant strictement le format.`;
     }
 
-    const texte = await appelerIA(CONSIGNE, texteMessage);
+    const texte = await appelerIA(CONSIGNE, texteMessage, finAvant);
 
     let brut: unknown;
     try {
@@ -253,7 +255,7 @@ function messageErreurSansDetail(e: unknown): { code: string; message: string; s
       return {
         code: e.code,
         statut: 503,
-        message: "Le service d'IA est momentanément indisponible ou surchargé. Réessayez dans un instant." + repli,
+        message: "Les serveurs de l'IA sont momentanément surchargés (forte demande chez le fournisseur). Réessayez dans une minute." + repli,
       };
   }
 }

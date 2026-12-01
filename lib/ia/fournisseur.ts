@@ -31,11 +31,18 @@ const FOURNISSEUR: "gemini" | "claude" = "gemini";
  */
 const MODELE_GEMINI = process.env.GEMINI_MODEL || "gemini-flash-latest";
 
+/**
+ * Modèles de secours, essayés si le modèle principal est surchargé chez Google
+ * (erreur « high demand »). Un modèle de cette liste qui n'existe pas est simplement sauté.
+ */
+const MODELES_SECOURS = ["gemini-2.5-flash", "gemini-flash-lite-latest"];
+
 /** Nom du modèle Claude (utilisé seulement si FOURNISSEUR = "claude") */
 const MODELE_CLAUDE = "claude-opus-5-5";
 
-/** Temps maximum laissé à l'IA pour répondre (millisecondes) */
-const DELAI_MAX_MS = 55_000;
+/** Temps maximum laissé à l'IA pour répondre, toutes tentatives comprises (millisecondes).
+ *  Doit rester sous la limite de Vercel (maxDuration = 60 s dans app/api/ia/route.ts). */
+export const DELAI_MAX_MS = 55_000;
 
 // ============================================================================
 // Les erreurs possibles, avec un code simple que l'interface sait expliquer
@@ -56,6 +63,7 @@ export class ErreurIA extends Error {
     public code: CodeErreurIA,
     message: string,
     public attenteSecondes?: number, // pour « limite_minute » : combien de temps patienter
+    public reessayable = false, // true = surcharge passagère du service : on peut réessayer
   ) {
     super(message);
   }
@@ -66,22 +74,65 @@ export function descriptionFournisseur(): string {
   return FOURNISSEUR === "gemini" ? `Google Gemini (${MODELE_GEMINI})` : `Anthropic Claude (${MODELE_CLAUDE})`;
 }
 
-/** Fonction principale : envoie une consigne + un message, renvoie le texte de l'IA */
-export async function appelerIA(consigne: string, message: string): Promise<string> {
-  return FOURNISSEUR === "gemini" ? appelerGemini(consigne, message) : appelerClaude(consigne, message);
+/**
+ * Fonction principale : envoie une consigne + un message, renvoie le texte de l'IA.
+ * `finAvant` : heure limite (Date.now() + ...) au-delà de laquelle on abandonne.
+ */
+export async function appelerIA(consigne: string, message: string, finAvant = Date.now() + DELAI_MAX_MS): Promise<string> {
+  return FOURNISSEUR === "gemini" ? appelerGemini(consigne, message, finAvant) : appelerClaude(consigne, message, finAvant);
 }
+
+/** Temps restant avant l'heure limite (lève une erreur « délai » s'il n'en reste presque plus) */
+function tempsRestant(finAvant: number): number {
+  const reste = finAvant - Date.now();
+  if (reste < 3000) throw new ErreurIA("delai", "Délai dépassé");
+  return reste;
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ============================================================================
 // GOOGLE GEMINI (API REST « generateContent »)
 // ============================================================================
 
-async function appelerGemini(consigne: string, message: string): Promise<string> {
+/**
+ * Essaie le modèle principal (2 fois si Google est surchargé), puis les modèles de secours.
+ */
+async function appelerGemini(consigne: string, message: string, finAvant: number): Promise<string> {
   const cle = process.env.GEMINI_API_KEY;
   if (!cle) throw new ErreurIA("cle_absente", "Clé GEMINI_API_KEY absente");
 
+  const essais = [MODELE_GEMINI, MODELE_GEMINI, ...MODELES_SECOURS.filter((m) => m !== MODELE_GEMINI)];
+  let derniere: ErreurIA | null = null;
+  for (let i = 0; i < essais.length; i++) {
+    const modele = essais[i];
+    const secours = i >= 2;
+    try {
+      return await appelerUnModeleGemini(consigne, message, modele, cle, finAvant);
+    } catch (e) {
+      if (!(e instanceof ErreurIA)) throw e;
+      // Un modèle de secours inexistant : on passe au suivant
+      if (secours && e.code === "modele_introuvable") continue;
+      // Toute autre erreur que la surcharge passagère est définitive (quota, clé...)
+      if (!e.reessayable) throw e;
+      derniere = e;
+      console.warn(`[IA] ${modele} surchargé, essai suivant…`);
+      await pause(i === 0 ? 1500 : 500);
+    }
+  }
+  throw derniere ?? new ErreurIA("surcharge", "Service Gemini indisponible");
+}
+
+async function appelerUnModeleGemini(
+  consigne: string,
+  message: string,
+  modele: string,
+  cle: string,
+  finAvant: number,
+): Promise<string> {
   // L'adresse peut être remplacée pour les tests automatiques (GEMINI_BASE_URL)
   const base = process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta";
-  const url = `${base}/models/${encodeURIComponent(MODELE_GEMINI)}:generateContent`;
+  const url = `${base}/models/${encodeURIComponent(modele)}:generateContent`;
 
   let reponse: Response;
   try {
@@ -97,13 +148,14 @@ async function appelerGemini(consigne: string, message: string): Promise<string>
           maxOutputTokens: 32768,
         },
       }),
-      signal: AbortSignal.timeout(DELAI_MAX_MS),
+      signal: AbortSignal.timeout(tempsRestant(finAvant)),
     });
   } catch (e) {
+    if (e instanceof ErreurIA) throw e;
     if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) {
       throw new ErreurIA("delai", "Délai dépassé");
     }
-    throw new ErreurIA("surcharge", "Service Gemini injoignable");
+    throw new ErreurIA("surcharge", "Service Gemini injoignable", undefined, true);
   }
 
   const corps = await reponse.text();
@@ -128,8 +180,9 @@ async function appelerGemini(consigne: string, message: string): Promise<string>
     }
     if (reponse.status === 400 && texte.includes("api key")) throw new ErreurIA("cle_invalide", `Clé refusée : ${detailGoogle}`);
     if (reponse.status === 401 || reponse.status === 403) throw new ErreurIA("cle_invalide", `Clé refusée : ${detailGoogle}`);
-    if (reponse.status === 404) throw new ErreurIA("modele_introuvable", `Modèle ${MODELE_GEMINI} introuvable`);
-    throw new ErreurIA("surcharge", `Gemini ${reponse.status} : ${detailGoogle}`);
+    if (reponse.status === 404) throw new ErreurIA("modele_introuvable", `Modèle ${modele} introuvable`);
+    // 500, 503 (« high demand »)... : surcharge passagère, on pourra réessayer
+    throw new ErreurIA("surcharge", `Gemini ${reponse.status} (${modele}) : ${detailGoogle}`, undefined, reponse.status >= 500);
   }
 
   // Réponse réussie : on récupère le texte (en ignorant les « pensées » éventuelles)
@@ -160,12 +213,12 @@ async function appelerGemini(consigne: string, message: string): Promise<string>
 // ANTHROPIC CLAUDE (SDK officiel @anthropic-ai/sdk) — utilisé si FOURNISSEUR = "claude"
 // ============================================================================
 
-async function appelerClaude(consigne: string, message: string): Promise<string> {
+async function appelerClaude(consigne: string, message: string, finAvant: number): Promise<string> {
   if (!process.env.ANTHROPIC_API_KEY) throw new ErreurIA("cle_absente", "Clé ANTHROPIC_API_KEY absente");
 
   // Chargé seulement si on utilise Claude
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
-  const client = new Anthropic({ timeout: DELAI_MAX_MS, maxRetries: 1 }); // lit ANTHROPIC_API_KEY tout seul
+  const client = new Anthropic({ timeout: tempsRestant(finAvant), maxRetries: 1 }); // lit ANTHROPIC_API_KEY tout seul
 
   try {
     const reponse = await client.messages.create({
