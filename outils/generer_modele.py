@@ -10,12 +10,15 @@ ArchiCAD, Revit, etc.) qui contient une pièce simple :
     - une porte
     - une fenêtre
 
-Le fichier est enregistré dans : public/modeles/piece.ifc
-La page web (index.html + src/main.js) affiche ensuite ce fichier en 3D.
+(C'est le tout premier prototype du projet, conservé comme exemple
+d'utilisation d'IfcOpenShell. L'application Ossature, elle, exporte
+ses fichiers IFC directement depuis le navigateur : lib/export/ifc.ts.)
+
+Le fichier est enregistré à côté de ce script : outils/piece.ifc
 
 Pour le lancer, tapez dans le terminal :
 
-    python generer_modele.py
+    python outils/generer_modele.py
 """
 
 import os
@@ -57,7 +60,7 @@ HAUTEUR_ALLEGE = 0.90      # hauteur entre le sol et le bas de la fenêtre
 POSITION_FENETRE = 2.00    # distance entre le coin intérieur gauche et la fenêtre
 
 # L'endroit où le fichier est enregistré
-FICHIER_SORTIE = os.path.join("public", "modeles", "piece.ifc")
+FICHIER_SORTIE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "piece.ifc")
 
 
 # =============================================================================

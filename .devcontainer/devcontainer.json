@@ -1,29 +1,29 @@
 {
   // Configuration de GitHub Codespaces : l'ordinateur en ligne
-  // qui s'ouvre dans Chrome quand vous cliquez sur "Code > Codespaces".
-  "name": "Logiciel d'architecture (Python + Node.js)",
+  // qui s'ouvre dans Chrome quand vous cliquez sur « Code > Codespaces ».
+  "name": "Ossature (Next.js + Python)",
 
   // Une machine Linux avec Python 3.12 déjà installé
   "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
 
-  // On ajoute Node.js (pour la page web)
+  // On ajoute Node.js 22 (pour l'application Next.js)
   "features": {
     "ghcr.io/devcontainers/features/node:1": { "version": "22" }
   },
 
-  // Commandes lancées automatiquement à la création du Codespace :
-  // installe IfcOpenShell (Python) puis les bibliothèques de la page web (npm)
+  // Lancé automatiquement à la création du Codespace :
+  // installe IfcOpenShell (outils Python de vérification) puis les bibliothèques de l'application
   "postCreateCommand": "pip install -r requirements.txt && npm install",
 
-  // Le port 5173 est celui de la page web en mode développement
-  "forwardPorts": [5173],
+  // Le port 3000 est celui de l'application en mode développement (npm run dev)
+  "forwardPorts": [3000],
   "portsAttributes": {
-    "5173": { "label": "Visionneuse 3D", "onAutoForward": "openBrowser" }
+    "3000": { "label": "Ossature", "onAutoForward": "openBrowser" }
   },
 
   "customizations": {
     "vscode": {
-      "extensions": ["ms-python.python"]
+      "extensions": ["ms-python.python", "dbaeumer.vscode-eslint"]
     }
   }
 }

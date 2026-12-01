@@ -1,21 +1,29 @@
 {
-  "name": "logiciel-archicad",
-  "version": "0.1.0",
+  "name": "batisseur-ia",
+  "version": "1.0.0",
   "private": true,
-  "type": "module",
   "scripts": {
-    "copier-wasm": "node scripts/copier-wasm.js",
-    "predev": "npm run copier-wasm",
-    "dev": "vite --host",
-    "prebuild": "npm run copier-wasm",
-    "build": "vite build",
-    "preview": "vite preview --host"
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "tsc --noEmit",
+    "test": "tsx tests/unitaires.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.16.0",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "^0.0.1",
     "three": "0.187.0",
-    "web-ifc": "0.0.81"
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "vite": "8.4.0"
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
+    "tsx": "^4.23.15",
+    "typescript": "5.9.3"
   }
 }

@@ -1,0 +1,707 @@
+"use client";
+/**
+ * Plan2D.tsx — L'ÉDITEUR DE PLAN 2D (vue de dessus)
+ * ==================================================
+ *
+ * Affiche le plan (dessiné par lib/vues/plan-svg.ts) et gère la souris :
+ *   - molette : zoom ; glisser dans le vide (ou clic droit / molette enfoncée) : déplacer la vue ;
+ *   - les outils : sélection, déplacement, mur, porte, fenêtre, pièce, coupe, suppression ;
+ *   - l'aimantation : sur la trame de 10 cm, sur les extrémités des murs, et à l'horizontale/verticale.
+ *
+ * Ce composant ne garde pas le projet : il le reçoit (props) et demande
+ * les changements à l'éditeur principal (onAppliquer).
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Famille, Point, Projet, Selection } from "@/lib/modele/schema";
+import {
+  arrondi,
+  boiteEnglobante,
+  directionMur,
+  distance,
+  formatM,
+  longueurMur,
+  pointDansPolygone,
+  pointSurMur,
+  projeterSurMur,
+  surfacePolygone,
+} from "@/lib/modele/geometrie";
+import {
+  ajouterMur,
+  ajouterOuverture,
+  ajouterPiece,
+  modifier,
+  recadrerOuvertures,
+  supprimer,
+} from "@/lib/modele/operations";
+import { dessinerPlan } from "@/lib/vues/plan-svg";
+
+export type Outil = "selection" | "deplacer" | "mur" | "porte" | "fenetre" | "piece" | "coupe" | "supprimer";
+
+type Props = {
+  projet: Projet;
+  selection: Selection;
+  outil: Outil;
+  aimantation: boolean;
+  lectureSeule: boolean;
+  ligneCoupe: [Point, Point] | null;
+  onSelection: (s: Selection) => void;
+  /** historique=false : changement « en continu » (pendant un glisser) */
+  onAppliquer: (p: Projet, historique?: boolean) => void;
+  onDebutGeste: () => void;
+  onLigneCoupe: (l: [Point, Point] | null) => void;
+  onCurseur: (p: Point | null) => void;
+};
+
+/** Vue : centre (en mètres) et zoom (pixels par mètre) */
+type Vue = { cx: number; cy: number; zoom: number };
+
+/** Ce qui est en train d'être glissé à la souris */
+type Glisser =
+  | { type: "vue"; x: number; y: number; vue: Vue }
+  | { type: "corps"; famille: Famille; id: string; depart: Point; original: Projet; bouge: boolean }
+  | { type: "extremite"; murId: string; bout: "debut" | "fin"; original: Projet; bouge: boolean }
+  | { type: "sommet"; famille: "pieces" | "dalles"; id: string; index: number; original: Projet; bouge: boolean }
+  | { type: "ouverture"; famille: "portes" | "fenetres"; id: string; original: Projet; bouge: boolean };
+
+const TRAME = 0.1; // pas de l'aimantation (mètres)
+const memePoint = (a: Point, b: Point) => Math.abs(a.x - b.x) < 0.02 && Math.abs(a.y - b.y) < 0.02;
+
+/**
+ * Déplace un point « partagé » : toutes les extrémités de murs et tous les
+ * sommets de pièces/dalles situés au même endroit suivent le mouvement.
+ * C'est ce qui garde le bâtiment fermé quand on étire un mur.
+ */
+function deplacerPointsCommuns(projet: Projet, anciens: Point[], nouveaux: Point[]): Projet {
+  const remplace = (p: Point) => {
+    const i = anciens.findIndex((a) => memePoint(a, p));
+    return i >= 0 ? nouveaux[i] : p;
+  };
+  return recadrerOuvertures({
+    ...projet,
+    murs: projet.murs.map((m) => ({ ...m, debut: remplace(m.debut), fin: remplace(m.fin) })),
+    pieces: projet.pieces.map((p) => ({ ...p, contour: p.contour.map(remplace) })),
+    dalles: projet.dalles.map((d) => ({ ...d, contour: d.contour.map(remplace) })),
+  });
+}
+
+export default function Plan2D(props: Props) {
+  const { projet, selection, outil, aimantation, lectureSeule, ligneCoupe } = props;
+  const conteneur = useRef<HTMLDivElement>(null);
+  const [taille, setTaille] = useState({ w: 800, h: 600 });
+  const [vue, setVue] = useState<Vue>({ cx: 2.5, cy: 2, zoom: 60 });
+  const [souris, setSouris] = useState<Point | null>(null); // position aimantée
+  const [debutMur, setDebutMur] = useState<Point | null>(null);
+  const [pointsPiece, setPointsPiece] = useState<Point[]>([]);
+  const [debutCoupe, setDebutCoupe] = useState<Point | null>(null);
+  const glisser = useRef<Glisser | null>(null);
+  const vueInitialisee = useRef(false);
+
+  // --- Taille du conteneur (s'adapte à la fenêtre)
+  useEffect(() => {
+    const el = conteneur.current;
+    if (!el) return;
+    const obs = new ResizeObserver(([e]) => setTaille({ w: e.contentRect.width, h: e.contentRect.height }));
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+
+  /** Cadre la vue sur tout le projet */
+  const cadrer = useCallback(() => {
+    const b = boiteEnglobante(projet);
+    if (!b) return setVue({ cx: 5, cy: 4, zoom: 50 });
+    const l = Math.max(b.max.x - b.min.x, 2) + 3;
+    const h = Math.max(b.max.y - b.min.y, 2) + 3;
+    const zoom = Math.max(10, Math.min(200, Math.min(taille.w / l, taille.h / h)));
+    setVue({ cx: (b.min.x + b.max.x) / 2, cy: (b.min.y + b.max.y) / 2, zoom });
+  }, [projet, taille]);
+
+  // Cadrage automatique au premier affichage
+  useEffect(() => {
+    if (!vueInitialisee.current && taille.w > 100) {
+      vueInitialisee.current = true;
+      cadrer();
+    }
+  }, [taille, cadrer]);
+
+  // Un changement d'outil annule le dessin en cours
+  useEffect(() => {
+    setDebutMur(null);
+    setPointsPiece([]);
+    setDebutCoupe(null);
+  }, [outil]);
+
+  // --- Conversions écran ↔ plan
+  const versPlan = useCallback(
+    (clientX: number, clientY: number): Point => {
+      const r = conteneur.current!.getBoundingClientRect();
+      return {
+        x: (clientX - r.left - taille.w / 2) / vue.zoom + vue.cx,
+        y: -(clientY - r.top - taille.h / 2) / vue.zoom + vue.cy,
+      };
+    },
+    [taille, vue],
+  );
+
+  /** Aimantation d'un point (avec un point de référence pour l'horizontale/verticale) */
+  const aimanter = useCallback(
+    (p: Point, ref?: Point | null): Point => {
+      if (!aimantation) return { x: arrondi(p.x), y: arrondi(p.y) };
+      const tolerance = 12 / vue.zoom;
+      // 1. extrémités de murs et sommets de pièces proches
+      let meilleur: Point | null = null;
+      let dMin = tolerance;
+      for (const m of projet.murs) {
+        for (const q of [m.debut, m.fin]) {
+          const d = distance(p, q);
+          if (d < dMin) [meilleur, dMin] = [q, d];
+        }
+      }
+      for (const pc of projet.pieces) {
+        for (const q of pc.contour) {
+          const d = distance(p, q);
+          if (d < dMin) [meilleur, dMin] = [q, d];
+        }
+      }
+      if (meilleur) return { ...meilleur };
+      // 2. horizontale / verticale par rapport au point de départ
+      let x = Math.round(p.x / TRAME) * TRAME;
+      let y = Math.round(p.y / TRAME) * TRAME;
+      if (ref) {
+        if (Math.abs(p.y - ref.y) < tolerance * 1.5) y = ref.y;
+        if (Math.abs(p.x - ref.x) < tolerance * 1.5) x = ref.x;
+      }
+      return { x: arrondi(x), y: arrondi(y) };
+    },
+    [aimantation, projet, vue.zoom],
+  );
+
+  /** Quel élément se trouve sous la souris ? (ouvertures > murs > pièces > dalles) */
+  const toucher = useCallback(
+    (q: Point): Selection => {
+      const tol = 8 / vue.zoom;
+      const murs = new Map(projet.murs.map((m) => [m.id, m]));
+      for (const famille of ["portes", "fenetres"] as const) {
+        for (const o of projet[famille]) {
+          const mur = murs.get(o.murId);
+          if (!mur) continue;
+          const { t, ecart } = projeterSurMur(mur, q);
+          if (ecart <= mur.epaisseur / 2 + tol && Math.abs(t - o.position) <= o.largeur / 2) {
+            return { famille, id: o.id };
+          }
+        }
+      }
+      for (const m of projet.murs) {
+        if (projeterSurMur(m, q).ecart <= m.epaisseur / 2 + tol) return { famille: "murs", id: m.id };
+      }
+      const pieces = projet.pieces
+        .filter((p) => pointDansPolygone(q, p.contour))
+        .sort((a, b) => surfacePolygone(a.contour) - surfacePolygone(b.contour));
+      if (pieces[0]) return { famille: "pieces", id: pieces[0].id };
+      const dalle = projet.dalles.find((d) => pointDansPolygone(q, d.contour));
+      if (dalle) return { famille: "dalles", id: dalle.id };
+      return null;
+    },
+    [projet, vue.zoom],
+  );
+
+  /** Le mur le plus proche (pour poser une porte / fenêtre) */
+  const murProche = useCallback(
+    (q: Point) => {
+      let res: { murId: string; t: number } | null = null;
+      let dMin = 0.4 + 10 / vue.zoom;
+      for (const m of projet.murs) {
+        const { t, ecart } = projeterSurMur(m, q);
+        if (ecart < dMin) [res, dMin] = [{ murId: m.id, t }, ecart];
+      }
+      return res;
+    },
+    [projet, vue.zoom],
+  );
+
+  /** Poignée (extrémité de mur / sommet de pièce) sous la souris, pour l'élément sélectionné */
+  const poignee = useCallback(
+    (q: Point): Glisser | null => {
+      if (!selection || outil !== "selection") return null;
+      const tol = 9 / vue.zoom;
+      if (selection.famille === "murs") {
+        const m = projet.murs.find((x) => x.id === selection.id);
+        if (!m) return null;
+        if (distance(q, m.debut) < tol) return { type: "extremite", murId: m.id, bout: "debut", original: projet, bouge: false };
+        if (distance(q, m.fin) < tol) return { type: "extremite", murId: m.id, bout: "fin", original: projet, bouge: false };
+      }
+      if (selection.famille === "pieces" || selection.famille === "dalles") {
+        const el = projet[selection.famille].find((x) => x.id === selection.id);
+        const i = el?.contour.findIndex((p) => distance(q, p) < tol) ?? -1;
+        if (el && i >= 0) return { type: "sommet", famille: selection.famille, id: el.id, index: i, original: projet, bouge: false };
+      }
+      return null;
+    },
+    [selection, outil, projet, vue.zoom],
+  );
+
+  // ---------------------------------------------------------------------------
+  // Souris
+  // ---------------------------------------------------------------------------
+
+  const auClic = (e: React.PointerEvent) => {
+    const brut = versPlan(e.clientX, e.clientY);
+    // Bouton du milieu ou droit : déplacer la vue
+    if (e.button === 1 || e.button === 2) {
+      if (e.button === 2 && (debutMur || pointsPiece.length)) return; // le clic droit termine le dessin (voir onContextMenu)
+      glisser.current = { type: "vue", x: e.clientX, y: e.clientY, vue };
+      (e.target as Element).setPointerCapture?.(e.pointerId);
+      return;
+    }
+    if (e.button !== 0) return;
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+
+    const outilActif: Outil = lectureSeule ? "selection" : outil;
+
+    if (outilActif === "selection" || outilActif === "deplacer") {
+      const p = lectureSeule ? null : poignee(brut);
+      if (p) {
+        glisser.current = p;
+        return;
+      }
+      const touche = toucher(brut);
+      if (touche) {
+        props.onSelection(touche);
+        if (!lectureSeule) {
+          glisser.current =
+            touche.famille === "portes" || touche.famille === "fenetres"
+              ? { type: "ouverture", famille: touche.famille, id: touche.id, original: projet, bouge: false }
+              : { type: "corps", famille: touche.famille, id: touche.id, depart: brut, original: projet, bouge: false };
+        }
+      } else {
+        if (outilActif === "selection") props.onSelection(null);
+        glisser.current = { type: "vue", x: e.clientX, y: e.clientY, vue };
+      }
+      return;
+    }
+
+    const p = aimanter(brut, outil === "mur" ? debutMur : outil === "piece" ? pointsPiece.at(-1) : debutCoupe);
+
+    if (outil === "mur") {
+      if (!debutMur) return setDebutMur(p);
+      if (distance(debutMur, p) < 0.05) return;
+      const nouveau = ajouterMur(projet, debutMur, p);
+      props.onAppliquer(nouveau);
+      props.onSelection({ famille: "murs", id: nouveau.murs.at(-1)!.id });
+      setDebutMur(p); // on enchaîne le mur suivant
+      return;
+    }
+
+    if (outil === "porte" || outil === "fenetre") {
+      const proche = murProche(brut);
+      if (!proche) return;
+      const mur = projet.murs.find((m) => m.id === proche.murId)!;
+      const famille = outil === "porte" ? "portes" : "fenetres";
+      const t = aimantation ? Math.round(proche.t / TRAME) * TRAME : proche.t;
+      const nouveau = ajouterOuverture(projet, famille, mur, t);
+      if (nouveau !== projet) {
+        props.onAppliquer(nouveau);
+        props.onSelection({ famille, id: nouveau[famille].at(-1)!.id });
+      }
+      return;
+    }
+
+    if (outil === "piece") {
+      if (pointsPiece.length >= 3 && distance(p, pointsPiece[0]) < 12 / vue.zoom + 0.01) return fermerPiece();
+      if (pointsPiece.length && distance(p, pointsPiece.at(-1)!) < 0.05) return;
+      setPointsPiece([...pointsPiece, p]);
+      return;
+    }
+
+    if (outil === "coupe") {
+      if (!debutCoupe) return setDebutCoupe(p);
+      if (distance(debutCoupe, p) > 0.3) props.onLigneCoupe([debutCoupe, p]);
+      setDebutCoupe(null);
+      return;
+    }
+
+    if (outil === "supprimer") {
+      const touche = toucher(brut);
+      if (touche) {
+        props.onAppliquer(supprimer(projet, touche.famille, touche.id));
+        props.onSelection(null);
+      }
+    }
+  };
+
+  const fermerPiece = () => {
+    if (pointsPiece.length >= 3) {
+      const nouveau = ajouterPiece(projet, pointsPiece);
+      props.onAppliquer(nouveau);
+      props.onSelection({ famille: "pieces", id: nouveau.pieces.at(-1)!.id });
+    }
+    setPointsPiece([]);
+  };
+
+  const auMouvement = (e: React.PointerEvent) => {
+    const brut = versPlan(e.clientX, e.clientY);
+    const g = glisser.current;
+    const ref = outil === "mur" ? debutMur : outil === "piece" ? pointsPiece.at(-1) : debutCoupe;
+    const p = aimanter(brut, ref);
+    setSouris(outil === "selection" || outil === "deplacer" || outil === "supprimer" ? brut : p);
+    props.onCurseur(p);
+    if (!g) return;
+
+    if (g.type === "vue") {
+      setVue({
+        ...g.vue,
+        cx: g.vue.cx - (e.clientX - g.x) / g.vue.zoom,
+        cy: g.vue.cy + (e.clientY - g.y) / g.vue.zoom,
+      });
+      return;
+    }
+
+    // Premier mouvement d'un glisser : on mémorise l'état pour « Annuler »
+    if (!g.bouge) {
+      g.bouge = true;
+      props.onDebutGeste();
+    }
+
+    if (g.type === "corps") {
+      let dx = brut.x - g.depart.x;
+      let dy = brut.y - g.depart.y;
+      if (aimantation) {
+        dx = Math.round(dx / TRAME) * TRAME;
+        dy = Math.round(dy / TRAME) * TRAME;
+      }
+      const o = g.original;
+      if (g.famille === "murs") {
+        const m = o.murs.find((x) => x.id === g.id);
+        if (!m) return;
+        const bouge = (q: Point) => ({ x: arrondi(q.x + dx), y: arrondi(q.y + dy) });
+        props.onAppliquer(deplacerPointsCommuns(o, [m.debut, m.fin], [bouge(m.debut), bouge(m.fin)]), false);
+      } else if (g.famille === "pieces" || g.famille === "dalles") {
+        const el = o[g.famille].find((x) => x.id === g.id);
+        if (!el) return;
+        props.onAppliquer(
+          modifier(o, g.famille, g.id, { contour: el.contour.map((q) => ({ x: arrondi(q.x + dx), y: arrondi(q.y + dy) })) }),
+          false,
+        );
+      }
+    } else if (g.type === "extremite") {
+      const m = g.original.murs.find((x) => x.id === g.murId);
+      if (!m) return;
+      const autre = g.bout === "debut" ? m.fin : m.debut;
+      const cible = aimanter(brut, autre);
+      if (distance(cible, autre) < 0.1) return;
+      props.onAppliquer(deplacerPointsCommuns(g.original, [m[g.bout]], [cible]), false);
+    } else if (g.type === "sommet") {
+      const el = g.original[g.famille].find((x) => x.id === g.id);
+      if (!el) return;
+      const contour = el.contour.map((q, i) => (i === g.index ? p : q));
+      props.onAppliquer(modifier(g.original, g.famille, g.id, { contour }), false);
+    } else if (g.type === "ouverture") {
+      const o = g.original[g.famille].find((x) => x.id === g.id);
+      const mur = o && g.original.murs.find((m) => m.id === o.murId);
+      if (!o || !mur) return;
+      let t = projeterSurMur(mur, brut).t;
+      if (aimantation) t = Math.round(t / TRAME) * TRAME;
+      const L = longueurMur(mur);
+      t = Math.max(o.largeur / 2, Math.min(L - o.largeur / 2, t));
+      props.onAppliquer(modifier(g.original, g.famille, g.id, { position: arrondi(t) }), false);
+    }
+  };
+
+  const auRelachement = () => {
+    glisser.current = null;
+  };
+
+  // Zoom à la molette, centré sur la souris
+  const auZoom = (e: React.WheelEvent) => {
+    const avant = versPlan(e.clientX, e.clientY);
+    const zoom = Math.max(8, Math.min(400, vue.zoom * Math.exp(-e.deltaY * 0.0015)));
+    const r = conteneur.current!.getBoundingClientRect();
+    setVue({
+      zoom,
+      cx: avant.x - (e.clientX - r.left - taille.w / 2) / zoom,
+      cy: avant.y + (e.clientY - r.top - taille.h / 2) / zoom,
+    });
+  };
+
+  // Le navigateur ne doit pas faire défiler la page quand on zoome
+  useEffect(() => {
+    const el = conteneur.current;
+    if (!el) return;
+    const bloque = (e: WheelEvent) => e.preventDefault();
+    el.addEventListener("wheel", bloque, { passive: false });
+    return () => el.removeEventListener("wheel", bloque);
+  }, []);
+
+  // Clavier : Échap annule, Entrée ferme une pièce
+  useEffect(() => {
+    const touche = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest?.("input, textarea, select")) return;
+      if (e.key === "Escape") {
+        setDebutMur(null);
+        setPointsPiece([]);
+        setDebutCoupe(null);
+      }
+      if (e.key === "Enter" && outil === "piece") fermerPiece();
+    };
+    window.addEventListener("keydown", touche);
+    return () => window.removeEventListener("keydown", touche);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Dessin
+  // ---------------------------------------------------------------------------
+
+  const echelleTexte = Math.min(0.6, Math.max(0.18, 13 / vue.zoom));
+  const tailleTexteArrondie = Math.round(echelleTexte * 50) / 50;
+  const dessin = useMemo(() => dessinerPlan(projet, tailleTexteArrondie), [projet, tailleTexteArrondie]);
+
+  const px = (v: number) => v / vue.zoom; // convertit des pixels écran en mètres
+  const viewBox = `${vue.cx - taille.w / 2 / vue.zoom} ${-vue.cy - taille.h / 2 / vue.zoom} ${taille.w / vue.zoom} ${taille.h / vue.zoom}`;
+  const accent = "#1c6dd0";
+
+  // Contour de l'élément sélectionné (ou survolé)
+  const contourElement = (s: Selection, couleur: string) => {
+    if (!s) return null;
+    if (s.famille === "murs") {
+      const m = projet.murs.find((x) => x.id === s.id);
+      if (!m) return null;
+      const u = directionMur(m);
+      const e = m.epaisseur / 2;
+      const nx = -u.y * e;
+      const ny = u.x * e;
+      const a = { x: m.debut.x - u.x * e, y: m.debut.y - u.y * e };
+      const b = { x: m.fin.x + u.x * e, y: m.fin.y + u.y * e };
+      const pts = [
+        [a.x + nx, a.y + ny],
+        [b.x + nx, b.y + ny],
+        [b.x - nx, b.y - ny],
+        [a.x - nx, a.y - ny],
+      ];
+      return <polygon points={pts.map(([x, y]) => `${x},${-y}`).join(" ")} fill={couleur} fillOpacity={0.18} stroke={couleur} strokeWidth={px(2)} />;
+    }
+    if (s.famille === "portes" || s.famille === "fenetres") {
+      const o = projet[s.famille].find((x) => x.id === s.id);
+      const m = o && projet.murs.find((x) => x.id === o.murId);
+      if (!o || !m) return null;
+      const u = directionMur(m);
+      const e = m.epaisseur / 2 + px(4);
+      const a = pointSurMur(m, o.position - o.largeur / 2);
+      const b = pointSurMur(m, o.position + o.largeur / 2);
+      const pts = [
+        [a.x - u.y * e, a.y + u.x * e],
+        [b.x - u.y * e, b.y + u.x * e],
+        [b.x + u.y * e, b.y - u.x * e],
+        [a.x + u.y * e, a.y - u.x * e],
+      ];
+      return <polygon points={pts.map(([x, y]) => `${x},${-y}`).join(" ")} fill={couleur} fillOpacity={0.25} stroke={couleur} strokeWidth={px(2)} />;
+    }
+    const el = projet[s.famille].find((x) => x.id === s.id);
+    if (!el) return null;
+    return (
+      <polygon
+        points={el.contour.map((p) => `${p.x},${-p.y}`).join(" ")}
+        fill={couleur}
+        fillOpacity={0.08}
+        stroke={couleur}
+        strokeWidth={px(2)}
+        strokeDasharray={`${px(6)} ${px(4)}`}
+      />
+    );
+  };
+
+  // Cote (longueur) affichée le long d'un segment
+  const cote = (a: Point, b: Point, couleur = accent) => {
+    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    return (
+      <g>
+        <rect x={m.x - px(30)} y={-m.y - px(20)} width={px(60)} height={px(18)} rx={px(4)} fill="#fff" stroke={couleur} strokeWidth={px(1)} />
+        <text x={m.x} y={-m.y - px(7)} fontSize={px(12)} textAnchor="middle" fill={couleur} fontWeight={600}>
+          {formatM(distance(a, b))} m
+        </text>
+      </g>
+    );
+  };
+
+  const survol = souris && (outil === "selection" || outil === "supprimer" || outil === "deplacer") && !glisser.current ? toucher(souris) : null;
+  const apercuOuverture = (outil === "porte" || outil === "fenetre") && souris ? murProche(souris) : null;
+  const murSel = selection?.famille === "murs" ? projet.murs.find((m) => m.id === selection.id) : undefined;
+  const elementSommets =
+    selection && (selection.famille === "pieces" || selection.famille === "dalles")
+      ? projet[selection.famille].find((x) => x.id === selection.id)
+      : undefined;
+
+  const curseur =
+    outil === "deplacer" ? "move" : outil === "selection" ? "default" : outil === "supprimer" ? "not-allowed" : "crosshair";
+
+  // Grille : traits fins tous les 50 cm (si assez zoomé), traits forts tous les mètres
+  const grilleFine = vue.zoom > 35;
+
+  return (
+    <div
+      ref={conteneur}
+      className="plan2d"
+      style={{ cursor: lectureSeule ? "default" : curseur }}
+      onPointerDown={auClic}
+      onPointerMove={auMouvement}
+      onPointerUp={auRelachement}
+      onPointerLeave={() => {
+        setSouris(null);
+        props.onCurseur(null);
+      }}
+      onWheel={auZoom}
+      onDoubleClick={() => {
+        if (outil === "mur") setDebutMur(null);
+        if (outil === "piece") fermerPiece();
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (outil === "mur") setDebutMur(null);
+        if (outil === "piece") fermerPiece();
+      }}
+      data-testid="plan2d"
+    >
+      <svg width={taille.w} height={taille.h} viewBox={viewBox} style={{ display: "block" }}>
+        <defs>
+          <pattern id="grille-fine" width={0.5} height={0.5} patternUnits="userSpaceOnUse">
+            <path d="M 0.5 0 L 0 0 0 0.5" fill="none" stroke="#e4e8ec" strokeWidth={px(1)} />
+          </pattern>
+          <pattern id="grille" width={1} height={1} patternUnits="userSpaceOnUse">
+            {grilleFine && <rect width={1} height={1} fill="url(#grille-fine)" />}
+            <path d="M 1 0 L 0 0 0 1" fill="none" stroke="#d3d9df" strokeWidth={px(1)} />
+          </pattern>
+        </defs>
+        <rect x={vue.cx - taille.w / vue.zoom} y={-vue.cy - taille.h / vue.zoom} width={(2 * taille.w) / vue.zoom} height={(2 * taille.h) / vue.zoom} fill="url(#grille)" />
+        {/* axes (origine du projet) */}
+        <line x1={0} y1={px(-1e4)} x2={0} y2={px(1e4)} stroke="#c9d3dd" strokeWidth={px(1)} />
+        <line x1={px(-1e4)} y1={0} x2={px(1e4)} y2={0} stroke="#c9d3dd" strokeWidth={px(1)} />
+
+        {/* le plan lui-même */}
+        <g dangerouslySetInnerHTML={{ __html: dessin }} />
+
+        {/* survol et sélection */}
+        {survol && !(selection && survol.id === selection.id) && contourElement(survol, outil === "supprimer" ? "#d23c3c" : "#7aa7de")}
+        {contourElement(selection, accent)}
+        {murSel && cote(murSel.debut, murSel.fin)}
+        {murSel &&
+          !lectureSeule &&
+          outil === "selection" &&
+          [murSel.debut, murSel.fin].map((p, i) => (
+            <circle key={i} cx={p.x} cy={-p.y} r={px(6)} fill="#fff" stroke={accent} strokeWidth={px(2)} />
+          ))}
+        {elementSommets &&
+          !lectureSeule &&
+          outil === "selection" &&
+          elementSommets.contour.map((p, i) => (
+            <rect key={i} x={p.x - px(5)} y={-p.y - px(5)} width={px(10)} height={px(10)} fill="#fff" stroke={accent} strokeWidth={px(2)} />
+          ))}
+
+        {/* aperçu : mur en cours */}
+        {outil === "mur" && debutMur && souris && (
+          <g>
+            <line x1={debutMur.x} y1={-debutMur.y} x2={souris.x} y2={-souris.y} stroke={accent} strokeOpacity={0.45} strokeWidth={0.2} strokeLinecap="square" />
+            <line x1={debutMur.x} y1={-debutMur.y} x2={souris.x} y2={-souris.y} stroke={accent} strokeWidth={px(1.5)} strokeDasharray={`${px(5)} ${px(4)}`} />
+            {cote(debutMur, souris)}
+          </g>
+        )}
+
+        {/* aperçu : pièce en cours */}
+        {outil === "piece" && pointsPiece.length > 0 && (
+          <g>
+            <polygon
+              points={[...pointsPiece, ...(souris ? [souris] : [])].map((p) => `${p.x},${-p.y}`).join(" ")}
+              fill={accent}
+              fillOpacity={0.1}
+              stroke={accent}
+              strokeWidth={px(1.5)}
+              strokeDasharray={`${px(5)} ${px(4)}`}
+            />
+            {pointsPiece.map((p, i) => (
+              <circle key={i} cx={p.x} cy={-p.y} r={px(i === 0 ? 7 : 4)} fill={i === 0 ? "#fff" : accent} stroke={accent} strokeWidth={px(2)} />
+            ))}
+          </g>
+        )}
+
+        {/* aperçu : porte / fenêtre sur le mur le plus proche */}
+        {apercuOuverture &&
+          (() => {
+            const m = projet.murs.find((x) => x.id === apercuOuverture.murId)!;
+            const larg = outil === "porte" ? 0.9 : 1.2;
+            const t = Math.max(larg / 2, Math.min(longueurMur(m) - larg / 2, apercuOuverture.t));
+            const a = pointSurMur(m, t - larg / 2);
+            const b = pointSurMur(m, t + larg / 2);
+            return <line x1={a.x} y1={-a.y} x2={b.x} y2={-b.y} stroke="#e08a00" strokeWidth={m.epaisseur + px(4)} strokeOpacity={0.7} />;
+          })()}
+
+        {/* ligne de coupe (enregistrée ou en cours) */}
+        {(() => {
+          const ligne: [Point, Point] | null = debutCoupe && souris ? [debutCoupe, souris] : ligneCoupe;
+          if (!ligne) return null;
+          const [a, b] = ligne;
+          const l = distance(a, b) || 1;
+          const g = { x: -(b.y - a.y) / l, y: (b.x - a.x) / l }; // sens du regard
+          const f = px(22);
+          const fleche = (p: Point, nom: string) => (
+            <g>
+              <line x1={p.x} y1={-p.y} x2={p.x + g.x * f} y2={-(p.y + g.y * f)} stroke="#c2410c" strokeWidth={px(2.5)} />
+              <circle cx={p.x + g.x * f} cy={-(p.y + g.y * f)} r={px(4)} fill="#c2410c" />
+              <text x={p.x - g.x * px(12)} y={-(p.y - g.y * px(12)) + px(5)} fontSize={px(14)} fontWeight={700} fill="#c2410c" textAnchor="middle">
+                {nom}
+              </text>
+            </g>
+          );
+          return (
+            <g>
+              <line x1={a.x} y1={-a.y} x2={b.x} y2={-b.y} stroke="#c2410c" strokeWidth={px(2)} strokeDasharray={`${px(12)} ${px(4)} ${px(3)} ${px(4)}`} />
+              {fleche(a, "A")}
+              {fleche(b, "A'")}
+            </g>
+          );
+        })()}
+
+        {/* repère d'aimantation */}
+        {souris && !lectureSeule && ["mur", "piece", "coupe"].includes(outil) && (
+          <g>
+            <circle cx={souris.x} cy={-souris.y} r={px(4)} fill="none" stroke="#e08a00" strokeWidth={px(2)} />
+            <line x1={souris.x - px(10)} y1={-souris.y} x2={souris.x + px(10)} y2={-souris.y} stroke="#e08a00" strokeWidth={px(1)} />
+            <line x1={souris.x} y1={-souris.y - px(10)} x2={souris.x} y2={-souris.y + px(10)} stroke="#e08a00" strokeWidth={px(1)} />
+          </g>
+        )}
+      </svg>
+
+      <div className="plan2d-commandes">
+        <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => setVue((v) => ({ ...v, zoom: Math.min(400, v.zoom * 1.25) }))} title="Zoom avant">
+          +
+        </button>
+        <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => setVue((v) => ({ ...v, zoom: Math.max(8, v.zoom / 1.25) }))} title="Zoom arrière">
+          −
+        </button>
+        <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={cadrer} title="Voir tout le projet">
+          ⤢
+        </button>
+      </div>
+      <div className="plan2d-nord" title="Nord">
+        <svg width="28" height="38" viewBox="-14 -20 28 38">
+          <path d="M 0 -16 L 7 6 L 0 2 L -7 6 Z" fill="#33414f" />
+          <text x="0" y="17" fontSize="10" fontWeight="700" textAnchor="middle" fill="#33414f">
+            N
+          </text>
+        </svg>
+      </div>
+      {aide(outil, lectureSeule, Boolean(debutMur), pointsPiece.length, Boolean(debutCoupe))}
+    </div>
+  );
+}
+
+/** Petit texte d'aide affiché en bas du plan, selon l'outil */
+function aide(outil: Outil, lectureSeule: boolean, murEnCours: boolean, nbPoints: number, coupeEnCours: boolean) {
+  let t = "";
+  if (lectureSeule) t = "Projet validé : lecture seule. Cliquez sur un élément pour voir ses propriétés.";
+  else if (outil === "selection") t = "Cliquez sur un élément pour le sélectionner. Glissez-le pour le déplacer, ou tirez ses poignées.";
+  else if (outil === "deplacer") t = "Glissez un mur, une pièce, une porte ou une fenêtre pour le déplacer.";
+  else if (outil === "mur") t = murEnCours ? "Cliquez pour finir ce mur et enchaîner le suivant. Double-clic, clic droit ou Échap pour arrêter." : "Cliquez pour placer le début du mur.";
+  else if (outil === "porte" || outil === "fenetre") t = `Cliquez sur un mur pour y poser une ${outil === "porte" ? "porte" : "fenêtre"}.`;
+  else if (outil === "piece") t = nbPoints ? "Cliquez les coins suivants. Cliquez sur le premier point (ou double-clic / Entrée) pour fermer la pièce." : "Cliquez les coins de la pièce, un par un.";
+  else if (outil === "coupe") t = coupeEnCours ? "Cliquez le point d'arrivée de la ligne de coupe." : "Cliquez deux points pour tracer la ligne de coupe (on regarde du côté des flèches).";
+  else if (outil === "supprimer") t = "Cliquez sur un élément pour le supprimer (Ctrl+Z pour annuler).";
+  return <div className="plan2d-aide">{t}</div>;
+}

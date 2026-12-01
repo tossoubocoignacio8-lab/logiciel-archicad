@@ -1,7 +1,13 @@
 # Dossiers générés automatiquement (pas besoin de les enregistrer dans GitHub)
 node_modules/
-dist/
+.next/
+out/
 .vercel/
 __pycache__/
-# Copié automatiquement depuis node_modules par scripts/copier-wasm.js
-public/wasm/
+*.tsbuildinfo
+next-env.d.ts
+# Fichiers de clés locales (ne jamais les envoyer sur GitHub)
+.env
+.env*.local
+outils/*.ifc
+tests/captures/
