@@ -48,8 +48,8 @@ export async function POST(requete: Request) {
     const resultat = await genererProjet(lu.data);
     return Response.json(resultat);
   } catch (e) {
-    const { code, message, statut } = messageErreur(e);
-    return Response.json({ code, erreur: message }, { status: statut });
+    const { code, message, statut, detail } = messageErreur(e);
+    return Response.json({ code, erreur: message, detail }, { status: statut });
   }
 }
 

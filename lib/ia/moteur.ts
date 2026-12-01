@@ -188,7 +188,16 @@ export async function genererProjet(d: DemandeIA): Promise<ReponseIA> {
 }
 
 /** Traduit une erreur en message clair pour l'utilisateur */
-export function messageErreur(e: unknown): { code: string; message: string; statut: number } {
+export function messageErreur(e: unknown): { code: string; message: string; statut: number; detail?: string } {
+  const res = messageErreurSansDetail(e);
+  // Détail technique (texte d'erreur du fournisseur, sans aucune clé) pour aider au diagnostic
+  if (e instanceof ErreurIA && ["surcharge", "cle_invalide", "modele_introuvable"].includes(e.code)) {
+    return { ...res, detail: e.message };
+  }
+  return res;
+}
+
+function messageErreurSansDetail(e: unknown): { code: string; message: string; statut: number } {
   if (!(e instanceof ErreurIA)) {
     console.error("[IA] erreur inattendue :", e);
     return { code: "inconnue", message: "Erreur inattendue du moteur IA. Réessayez dans un instant.", statut: 500 };

@@ -194,9 +194,9 @@ export default function Editeur() {
           selection: modeIA === "modifier" ? selection : undefined,
         }),
       });
-      const donnees = (await reponse.json().catch(() => null)) as { projet?: unknown; message?: string; erreur?: string } | null;
+      const donnees = (await reponse.json().catch(() => null)) as { projet?: unknown; message?: string; erreur?: string; detail?: string } | null;
       if (!reponse.ok || !donnees?.projet) {
-        if (donnees?.erreur) throw new Error(donnees.erreur);
+        if (donnees?.erreur) throw new Error(donnees.detail ? `${donnees.erreur} (détail : ${donnees.detail})` : donnees.erreur);
         if (reponse.status === 504) throw new Error("Le serveur a mis trop de temps à répondre. Réessayez avec une demande plus simple.");
         throw new Error(`Le serveur a répondu avec une erreur (${reponse.status}). Réessayez dans un instant.`);
       }

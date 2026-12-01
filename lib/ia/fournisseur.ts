@@ -111,6 +111,13 @@ async function appelerGemini(consigne: string, message: string): Promise<string>
   if (!reponse.ok) {
     // Les erreurs Google sont du JSON : { error: { code, message, status, details } }
     const texte = corps.toLowerCase();
+    let detailGoogle = "";
+    try {
+      detailGoogle = String(JSON.parse(corps)?.error?.message ?? "").slice(0, 300);
+    } catch {
+      detailGoogle = corps.slice(0, 200);
+    }
+    console.error(`[IA] Gemini a répondu ${reponse.status} : ${detailGoogle}`);
     if (reponse.status === 429) {
       // Quota du jour (« ...PerDay... ») ou limite par minute ?
       if (texte.includes("perday") || texte.includes("per day") || texte.includes("daily")) {
@@ -119,10 +126,10 @@ async function appelerGemini(consigne: string, message: string): Promise<string>
       const attente = corps.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/);
       throw new ErreurIA("limite_minute", "Trop de requêtes", attente ? Math.ceil(Number(attente[1])) : 60);
     }
-    if (reponse.status === 400 && texte.includes("api key")) throw new ErreurIA("cle_invalide", "Clé refusée");
-    if (reponse.status === 401 || reponse.status === 403) throw new ErreurIA("cle_invalide", "Clé refusée");
+    if (reponse.status === 400 && texte.includes("api key")) throw new ErreurIA("cle_invalide", `Clé refusée : ${detailGoogle}`);
+    if (reponse.status === 401 || reponse.status === 403) throw new ErreurIA("cle_invalide", `Clé refusée : ${detailGoogle}`);
     if (reponse.status === 404) throw new ErreurIA("modele_introuvable", `Modèle ${MODELE_GEMINI} introuvable`);
-    throw new ErreurIA("surcharge", `Erreur Gemini ${reponse.status}`);
+    throw new ErreurIA("surcharge", `Gemini ${reponse.status} : ${detailGoogle}`);
   }
 
   // Réponse réussie : on récupère le texte (en ignorant les « pensées » éventuelles)
