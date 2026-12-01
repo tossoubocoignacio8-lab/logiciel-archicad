@@ -1,0 +1,2 @@
+# Bibliothèques Python nécessaires (installées avec : pip install -r requirements.txt)
+ifcopenshell==0.9.0.post1

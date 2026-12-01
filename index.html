@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Visionneuse IFC</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <!-- La zone où la scène 3D est dessinée -->
+    <div id="scene"></div>
+
+    <!-- Le bandeau d'information en haut à gauche -->
+    <header id="entete">
+      <h1>Ma première pièce</h1>
+      <p id="statut">Chargement du modèle…</p>
+      <p class="aide">
+        Clic gauche + glisser : tourner · Molette : zoomer · Clic droit + glisser : déplacer<br />
+        Cliquez sur un élément pour voir ses propriétés.
+      </p>
+    </header>
+
+    <!-- Le panneau des propriétés (rempli quand on clique sur un élément) -->
+    <aside id="proprietes" hidden>
+      <button id="fermer" title="Fermer">×</button>
+      <div id="contenu-proprietes"></div>
+    </aside>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

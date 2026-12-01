@@ -1,0 +1,7 @@
+# Dossiers générés automatiquement (pas besoin de les enregistrer dans GitHub)
+node_modules/
+dist/
+.vercel/
+__pycache__/
+# Copié automatiquement depuis node_modules par scripts/copier-wasm.js
+public/wasm/
