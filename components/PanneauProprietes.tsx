@@ -5,9 +5,39 @@
  */
 
 import { useEffect, useState } from "react";
-import { MATERIAUX, type Famille, type Projet, type Selection } from "@/lib/modele/schema";
-import { formatM, longueurMur, surfacePolygone } from "@/lib/modele/geometrie";
-import { changerLongueurMur, genererDalle, modifier, recadrerOuvertures, supprimer } from "@/lib/modele/operations";
+import { PROTECTIONS, type Famille, type Projet, type Protection, type Selection } from "@/lib/modele/schema";
+import { coteExterieur, formatM, longueurMur, pieceDuCote, surfacePolygone } from "@/lib/modele/geometrie";
+import {
+  angleNormal,
+  appliquerRevetementMur,
+  appliquerTypeMur,
+  appliquerTypeOuverture,
+  changerLongueurMur,
+  dupliquer,
+  genererDalle,
+  inverserMur,
+  modifier,
+  recadrerOuvertures,
+  supprimer,
+  tourner,
+} from "@/lib/modele/operations";
+import {
+  couchesDuMur,
+  dimensionsMobilier,
+  MATERIAUX,
+  objetCatalogue,
+  REVETEMENTS_MURAUX,
+  revetementMural,
+  SOLS,
+  trouverMateriau,
+  trouverSol,
+  typeFenetre,
+  typeMur,
+  typePorte,
+  TYPES_FENETRES,
+  TYPES_MURS,
+  TYPES_PORTES,
+} from "@/lib/catalogue";
 
 type Props = {
   projet: Projet;
@@ -16,6 +46,8 @@ type Props = {
   onAppliquer: (p: Projet) => void;
   onSelection: (s: Selection) => void;
   onNouveau: (type: "vide" | "exemple") => void;
+  /** Ouvre la bibliothèque sur un genre (ex. « mobilier ») */
+  onOuvrirBibliotheque?: (genre: "mobilier" | "sols" | "revetements") => void;
 };
 
 /**
@@ -82,20 +114,44 @@ function ChampTexte(props: { label: string; valeur: string; desactive?: boolean;
   );
 }
 
-function ChampMateriau(props: { label: string; valeur: string; desactive?: boolean; onChange: (v: string) => void }) {
-  const options = MATERIAUX.includes(props.valeur as (typeof MATERIAUX)[number]) ? MATERIAUX : [props.valeur, ...MATERIAUX];
+/** Liste déroulante groupée par catégorie, pour choisir un élément du catalogue */
+function ChampCatalogue(props: {
+  label: string;
+  valeur: string;
+  elements: { id: string; nom: string; categorie: string }[];
+  desactive?: boolean;
+  aucun?: string; // libellé de l'option « aucun » (valeur "")
+  personnalise?: string; // libellé si la valeur n'est pas dans le catalogue
+  testId?: string;
+  onChange: (v: string) => void;
+}) {
+  const categories = [...new Set(props.elements.map((e) => e.categorie))];
+  const connu = props.valeur === "" || props.elements.some((e) => e.id === props.valeur);
   return (
     <label className="champ">
       <span>{props.label}</span>
-      <select value={props.valeur} disabled={props.desactive} onChange={(e) => props.onChange(e.target.value)}>
-        {options.map((m) => (
-          <option key={m} value={m}>
-            {m}
-          </option>
+      <select value={props.valeur} disabled={props.desactive} onChange={(e) => props.onChange(e.target.value)} data-testid={props.testId}>
+        {props.aucun !== undefined && <option value="">{props.aucun}</option>}
+        {!connu && <option value={props.valeur}>{props.personnalise ?? props.valeur}</option>}
+        {categories.map((c) => (
+          <optgroup key={c} label={c}>
+            {props.elements
+              .filter((e) => e.categorie === c)
+              .map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.nom}
+                </option>
+              ))}
+          </optgroup>
         ))}
       </select>
     </label>
   );
+}
+
+function ChampMateriau(props: { label: string; valeur: string; desactive?: boolean; onChange: (v: string) => void }) {
+  const id = trouverMateriau(props.valeur)?.id ?? props.valeur;
+  return <ChampCatalogue label={props.label} valeur={id} elements={MATERIAUX} desactive={props.desactive} onChange={props.onChange} />;
 }
 
 function Info({ label, valeur }: { label: string; valeur: string }) {
@@ -113,9 +169,52 @@ const NOMS: Record<Famille, string> = {
   fenetres: "Fenêtre",
   dalles: "Dalle",
   pieces: "Pièce",
+  mobilier: "Meuble",
 };
 
-export default function PanneauProprietes({ projet, selection, lectureSeule, onAppliquer, onSelection, onNouveau }: Props) {
+const NOMS_PROTECTION: Record<Protection, string> = {
+  aucune: "Aucune",
+  volets: "Volets battants",
+  "volet-roulant": "Volet roulant",
+  grille: "Grille de défense",
+};
+
+/** Choix du revêtement d'une face de mur (+ couleur pour les peintures) */
+function FaceMur(props: {
+  titre: string;
+  valeur: { id: string; couleur?: string } | null | undefined;
+  desactive: boolean;
+  testId: string;
+  onChange: (id: string | null, couleur?: string) => void;
+}) {
+  const rev = revetementMural(props.valeur?.id);
+  return (
+    <div className="face-mur">
+      <ChampCatalogue
+        label={props.titre}
+        valeur={props.valeur?.id ?? ""}
+        elements={REVETEMENTS_MURAUX}
+        aucun="Aucun (matériau du mur)"
+        desactive={props.desactive}
+        testId={props.testId}
+        onChange={(v) => props.onChange(v || null)}
+      />
+      {rev?.couleurModifiable && (
+        <label className="champ">
+          <span>Couleur</span>
+          <input
+            type="color"
+            value={props.valeur?.couleur ?? rev.couleur}
+            disabled={props.desactive}
+            onChange={(e) => props.onChange(rev.id, e.target.value)}
+          />
+        </label>
+      )}
+    </div>
+  );
+}
+
+export default function PanneauProprietes({ projet, selection, lectureSeule, onAppliquer, onSelection, onNouveau, onOuvrirBibliotheque }: Props) {
   const ro = lectureSeule;
   const maj = <F extends Famille>(famille: F, id: string, champs: Partial<Projet[F][number]>) =>
     onAppliquer(recadrerOuvertures(modifier(projet, famille, id, champs)));
@@ -132,6 +231,7 @@ export default function PanneauProprietes({ projet, selection, lectureSeule, onA
           <Info label="Portes" valeur={String(projet.portes.length)} />
           <Info label="Fenêtres" valeur={String(projet.fenetres.length)} />
           <Info label="Pièces" valeur={String(projet.pieces.length)} />
+          <Info label="Meubles et objets" valeur={String(projet.mobilier.length)} />
           <Info label="Surface des pièces" valeur={`${formatM(surface, 1)} m²`} />
           <Info label="Statut" valeur={projet.statut === "valide" ? "Validé" : "En cours"} />
         </div>
@@ -148,7 +248,9 @@ export default function PanneauProprietes({ projet, selection, lectureSeule, onA
             </button>
           </div>
         )}
-        <p className="astuce">Astuce : cliquez sur un élément du plan pour modifier ses propriétés.</p>
+        <p className="astuce">
+          Astuce : cliquez sur un élément du plan pour modifier ses propriétés, ou glissez un élément de la Bibliothèque sur le plan.
+        </p>
       </div>
     );
   }
@@ -171,13 +273,64 @@ export default function PanneauProprietes({ projet, selection, lectureSeule, onA
   if (famille === "murs") {
     const m = projet.murs.find((x) => x.id === id);
     if (!m) return null;
+    const type = typeMur(m.typeId);
+    const couches = couchesDuMur(m);
+    const ext = coteExterieur(projet, m);
+    const nomFace = (cote: "gauche" | "droite") => {
+      const piece = pieceDuCote(projet, m, cote);
+      return piece ? `Face côté « ${piece.nom} »` : cote === ext ? "Face extérieure" : `Face ${cote}`;
+    };
+    // Les couches sont listées de la face droite vers la face gauche
+    const faceDroite = nomFace("droite");
     return (
       <div className="panneau-contenu" data-testid="proprietes">
         <h2>Mur</h2>
+        <ChampCatalogue
+          label="Type de mur"
+          valeur={m.typeId ?? ""}
+          elements={TYPES_MURS}
+          aucun={m.typeId ? undefined : "Mur personnalisé (sans type)"}
+          desactive={ro}
+          testId="type-mur"
+          onChange={(v) => v && onAppliquer(appliquerTypeMur(projet, id, v))}
+        />
+        <h3>Composition ({formatM(m.epaisseur * 100, 0)} cm)</h3>
+        <ul className="couches" title={`De la ${faceDroite.toLowerCase()} vers l'autre face`}>
+          {couches.map((c, i) => (
+            <li key={i}>
+              <span className="pastille" style={{ background: c.couleur }} />
+              {c.nom}
+              <em>{formatM(c.epaisseur * 100, 1)} cm</em>
+            </li>
+          ))}
+        </ul>
+        {type && <p className="note">{type.description ?? (type.ifc.porteur ? "Mur porteur." : "Cloison non porteuse.")}</p>}
         <ChampNombre label="Longueur" valeur={longueurMur(m)} min={0.1} max={200} desactive={ro} onChange={(v) => onAppliquer(changerLongueurMur(projet, id, v))} />
-        <ChampNombre label="Épaisseur" valeur={m.epaisseur} min={0.05} max={1.5} pas={0.01} desactive={ro} onChange={(v) => maj("murs", id, { epaisseur: v })} />
-        <ChampNombre label="Hauteur" valeur={m.hauteur} min={0.3} max={15} desactive={ro} onChange={(v) => maj("murs", id, { hauteur: v })} />
-        <ChampMateriau label="Matériau" valeur={m.materiau} desactive={ro} onChange={(v) => maj("murs", id, { materiau: v })} />
+        <div className="ligne-champs">
+          <ChampNombre label="Épaisseur" valeur={m.epaisseur} min={0.05} max={1.5} pas={0.01} desactive={ro} onChange={(v) => maj("murs", id, { epaisseur: v })} />
+          <ChampNombre label="Hauteur" valeur={m.hauteur} min={0.3} max={15} desactive={ro} onChange={(v) => maj("murs", id, { hauteur: v })} />
+        </div>
+        {!m.typeId && <ChampMateriau label="Matériau" valeur={m.materiau} desactive={ro} onChange={(v) => maj("murs", id, { materiau: v })} />}
+        <h3>Revêtements</h3>
+        <FaceMur
+          titre={nomFace("gauche")}
+          valeur={m.revetementGauche}
+          desactive={ro}
+          testId="revetement-gauche"
+          onChange={(r, c) => onAppliquer(appliquerRevetementMur(projet, id, "gauche", r, c))}
+        />
+        <FaceMur
+          titre={faceDroite}
+          valeur={m.revetementDroite}
+          desactive={ro}
+          testId="revetement-droite"
+          onChange={(r, c) => onAppliquer(appliquerRevetementMur(projet, id, "droite", r, c))}
+        />
+        {!ro && (
+          <button type="button" className="bouton" onClick={() => onAppliquer(inverserMur(projet, id))} title="Échange les deux faces du mur (couches et revêtements)">
+            Inverser les faces du mur
+          </button>
+        )}
         <div className="infos">
           <Info label="Début" valeur={`${formatM(m.debut.x)} ; ${formatM(m.debut.y)}`} />
           <Info label="Fin" valeur={`${formatM(m.fin.x)} ; ${formatM(m.fin.y)}`} />
@@ -194,9 +347,40 @@ export default function PanneauProprietes({ projet, selection, lectureSeule, onA
     const mur = o && projet.murs.find((x) => x.id === o.murId);
     if (!o || !mur) return null;
     const L = longueurMur(mur);
+    const fenetre = famille === "fenetres" ? projet.fenetres.find((x) => x.id === id) : undefined;
+    const typeF = typeFenetre(fenetre?.typeId);
+    const protection = fenetre?.protection ?? typeF?.protection ?? "aucune";
+    const cat = famille === "portes" ? typePorte(o.typeId) : typeF;
     return (
       <div className="panneau-contenu" data-testid="proprietes">
         <h2>{NOMS[famille]}</h2>
+        <ChampCatalogue
+          label={famille === "portes" ? "Type de porte" : "Type de fenêtre"}
+          valeur={o.typeId ?? ""}
+          elements={famille === "portes" ? TYPES_PORTES : TYPES_FENETRES}
+          aucun={o.typeId ? undefined : "Personnalisé (sans type)"}
+          desactive={ro}
+          testId={famille === "portes" ? "type-porte" : "type-fenetre"}
+          onChange={(v) => v && onAppliquer(appliquerTypeOuverture(projet, famille, id, v))}
+        />
+        {cat?.description && <p className="note">{cat.description}</p>}
+        {famille === "fenetres" && typeF?.fonctionnement !== "toit" && (
+          <label className="champ">
+            <span>Protection (côté extérieur)</span>
+            <select
+              value={protection}
+              disabled={ro}
+              data-testid="protection"
+              onChange={(e) => maj("fenetres", id, { protection: e.target.value as Protection })}
+            >
+              {PROTECTIONS.map((p) => (
+                <option key={p} value={p}>
+                  {NOMS_PROTECTION[p]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <ChampNombre label="Largeur" valeur={o.largeur} min={0.3} max={Math.max(0.3, L - 0.1)} desactive={ro} onChange={(v) => maj(famille, id, { largeur: v })} />
         <ChampNombre label="Hauteur" valeur={o.hauteur} min={0.3} max={mur.hauteur - o.allege} desactive={ro} onChange={(v) => maj(famille, id, { hauteur: v })} />
         <ChampNombre label="Allège (hauteur du bas)" valeur={o.allege} min={0} max={Math.max(0, mur.hauteur - 0.3)} desactive={ro} onChange={(v) => maj(famille, id, { allege: v })} />
@@ -222,11 +406,110 @@ export default function PanneauProprietes({ projet, selection, lectureSeule, onA
       <div className="panneau-contenu" data-testid="proprietes">
         <h2>Pièce</h2>
         <ChampTexte label="Nom" valeur={p.nom} desactive={ro} onChange={(v) => maj("pieces", id, { nom: v })} />
-        <ChampMateriau label="Revêtement de sol" valeur={p.materiauSol} desactive={ro} onChange={(v) => maj("pieces", id, { materiauSol: v })} />
+        <ChampCatalogue
+          label="Revêtement de sol"
+          valeur={trouverSol(p.materiauSol)?.id ?? p.materiauSol}
+          elements={SOLS}
+          desactive={ro}
+          testId="sol-piece"
+          onChange={(v) => maj("pieces", id, { materiauSol: v })}
+        />
         <div className="infos">
           <Info label="Surface" valeur={`${formatM(surfacePolygone(p.contour), 2)} m²`} />
           <Info label="Périmètre" valeur={`${formatM(perimetre)} m`} />
           <Info label="Sommets" valeur={String(p.contour.length)} />
+          <Info label="Meubles dans la pièce" valeur={String(nbMeublesDans(projet, p.contour))} />
+        </div>
+        {!ro && onOuvrirBibliotheque && (
+          <div className="actions-ligne">
+            <button type="button" className="bouton petit" onClick={() => onOuvrirBibliotheque("mobilier")}>
+              Meubler…
+            </button>
+            <button type="button" className="bouton petit" onClick={() => onOuvrirBibliotheque("sols")}>
+              Autres sols…
+            </button>
+          </div>
+        )}
+        {effacer}
+      </div>
+    );
+  }
+
+  // ---------- Meuble / objet de décoration
+  if (famille === "mobilier") {
+    const m = projet.mobilier.find((x) => x.id === id);
+    if (!m) return null;
+    const o = objetCatalogue(m.catalogueId);
+    const d = dimensionsMobilier(m);
+    const appliquer = (p: Projet) => onAppliquer(p);
+    return (
+      <div className="panneau-contenu" data-testid="proprietes">
+        <h2>{o?.nom ?? "Meuble"}</h2>
+        {o && <p className="note">{o.categorie}{o.description ? ` — ${o.description}` : ""}</p>}
+        <div className="ligne-champs">
+          <ChampNombre label="Largeur" valeur={d.largeur} min={0.05} max={10} desactive={ro} onChange={(v) => maj("mobilier", id, { largeur: v })} />
+          <ChampNombre label="Profondeur" valeur={d.profondeur} min={0.02} max={10} desactive={ro} onChange={(v) => maj("mobilier", id, { profondeur: v })} />
+          <ChampNombre label="Hauteur" valeur={d.hauteur} min={0.01} max={6} desactive={ro} onChange={(v) => maj("mobilier", id, { hauteur: v })} />
+          <ChampNombre label="Altitude" valeur={d.altitude} min={0} max={6} desactive={ro} onChange={(v) => maj("mobilier", id, { altitude: v })} />
+        </div>
+        <ChampNombre
+          label="Rotation"
+          valeur={m.rotation}
+          min={-360}
+          max={360}
+          pas={1}
+          unite="°"
+          desactive={ro}
+          onChange={(v) => maj("mobilier", id, { rotation: angleNormal(v) })}
+        />
+        {!ro && (
+          <div className="actions-ligne">
+            <button type="button" className="bouton petit" onClick={() => appliquer(tourner(projet, id, 15))} title="Tourner de 15° (touche T)">
+              ↺ 15°
+            </button>
+            <button type="button" className="bouton petit" onClick={() => appliquer(tourner(projet, id, -15))} title="Tourner de -15° (Maj+T)">
+              ↻ 15°
+            </button>
+            <button type="button" className="bouton petit" onClick={() => appliquer(tourner(projet, id, 90))} title="Tourner d'un quart de tour">
+              ↺ 90°
+            </button>
+          </div>
+        )}
+        <label className="champ">
+          <span>Couleur principale</span>
+          <span className="champ-saisie">
+            <input
+              type="color"
+              value={m.couleur ?? o?.couleurs.principal ?? "#b0b0b0"}
+              disabled={ro}
+              onChange={(e) => maj("mobilier", id, { couleur: e.target.value })}
+            />
+            {m.couleur && !ro && (
+              <button type="button" className="bouton petit" onClick={() => maj("mobilier", id, { couleur: undefined })}>
+                Couleur d&apos;origine
+              </button>
+            )}
+          </span>
+        </label>
+        {!ro && (
+          <div className="actions-colonne">
+            <button
+              type="button"
+              className="bouton"
+              onClick={() => {
+                const r = dupliquer(projet, "mobilier", id);
+                onAppliquer(r.projet);
+                if (r.id) onSelection({ famille: "mobilier", id: r.id });
+              }}
+              title="Ctrl+D"
+            >
+              Dupliquer
+            </button>
+          </div>
+        )}
+        <div className="infos">
+          <Info label="Position" valeur={`${formatM(m.x)} ; ${formatM(m.y)}`} />
+          {o && <Info label="Classe IFC" valeur={o.ifc.classe} />}
         </div>
         {effacer}
       </div>
@@ -247,4 +530,19 @@ export default function PanneauProprietes({ projet, selection, lectureSeule, onA
       {effacer}
     </div>
   );
+}
+
+/** Nombre de meubles dont le centre est dans un contour */
+function nbMeublesDans(projet: Projet, contour: { x: number; y: number }[]) {
+  let n = 0;
+  for (const m of projet.mobilier) {
+    let dedans = false;
+    for (let i = 0, j = contour.length - 1; i < contour.length; j = i++) {
+      const a = contour[i];
+      const b = contour[j];
+      if (a.y > m.y !== b.y > m.y && m.x < ((b.x - a.x) * (m.y - a.y)) / (b.y - a.y) + a.x) dedans = !dedans;
+    }
+    if (dedans) n++;
+  }
+  return n;
 }

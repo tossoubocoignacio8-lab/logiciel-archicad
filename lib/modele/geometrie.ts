@@ -130,7 +130,8 @@ export function boiteEnglobante(projet: Projet): { min: Point; max: Point } | nu
 
 /** Arrondit au centimètre (évite les 3.0000000004) */
 export function arrondi(v: number, pas = 0.01): number {
-  return Math.round(v / pas) * pas;
+  const n = Math.round(v / pas) * pas;
+  return Number(n.toFixed(6)); // supprime les poussières de calcul (1.4000000000000001 → 1.4)
 }
 
 /** Formate une valeur en mètres pour l'affichage (« 3,25 m ») */
@@ -167,4 +168,40 @@ export function morceauxDeMur(
   }
   if (curseur < L + e2) morceaux.push({ debut: curseur, fin: L + e2, bas: 0, haut: H });
   return morceaux;
+}
+
+/**
+ * Côté d'un point par rapport à l'axe d'un mur :
+ * « gauche » ou « droite » en regardant du début vers la fin du mur.
+ */
+export function coteDuMur(mur: Mur, p: Point): "gauche" | "droite" {
+  const u = directionMur(mur);
+  return u.x * (p.y - mur.debut.y) - u.y * (p.x - mur.debut.x) >= 0 ? "gauche" : "droite";
+}
+
+/** La pièce qui touche une face du mur (ou null si la face donne sur l'extérieur) */
+export function pieceDuCote(projet: Projet, mur: Mur, cote: "gauche" | "droite") {
+  const u = directionMur(mur);
+  const s = cote === "gauche" ? 1 : -1;
+  const d = mur.epaisseur / 2 + 0.05;
+  // on teste plusieurs points le long du mur (une ouverture ou un angle peut tromper un seul point)
+  for (const f of [0.5, 0.25, 0.75]) {
+    const c = pointSurMur(mur, longueurMur(mur) * f);
+    const q = { x: c.x - u.y * d * s, y: c.y + u.x * d * s };
+    const piece = projet.pieces.find((p) => pointDansPolygone(q, p.contour));
+    if (piece) return piece;
+  }
+  return null;
+}
+
+/**
+ * Le côté EXTÉRIEUR d'un mur (là où on pose les volets, les grilles...).
+ * C'est la face sans pièce ; si les deux faces (ou aucune) touchent une pièce : la droite.
+ */
+export function coteExterieur(projet: Projet, mur: Mur): "gauche" | "droite" {
+  const g = pieceDuCote(projet, mur, "gauche");
+  const d = pieceDuCote(projet, mur, "droite");
+  if (g && !d) return "droite";
+  if (d && !g) return "gauche";
+  return "droite";
 }

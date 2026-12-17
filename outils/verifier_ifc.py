@@ -26,11 +26,17 @@ for type_ifc, nom in [
     ("IfcWindow", "Fenêtres"),
     ("IfcSlab", "Dalles"),
     ("IfcSpace", "Pièces"),
+    ("IfcCovering", "Revêtements"),
+    ("IfcFurnishingElement", "Meubles"),
+    ("IfcFlowTerminal", "Sanitaires, électroménager, luminaires"),
+    ("IfcTypeObject", "Types du catalogue"),
+    ("IfcMaterial", "Matériaux"),
+    ("IfcMaterialLayerSet", "Compositions de murs"),
 ]:
     print(f"  {nom} : {len(fichier.by_type(type_ifc))}")
 
 journal = ifcopenshell.validate.json_logger()
-ifcopenshell.validate.validate(fichier, journal)
+ifcopenshell.validate.validate(fichier, journal, express_rules=True)
 if journal.statements:
     print(f"\n{len(journal.statements)} problème(s) trouvé(s) :")
     for probleme in journal.statements[:20]:

@@ -11,6 +11,8 @@
 //   « tout-surcharge »   → tous les modèles répondent 503
 //   « invalide-puis-ok » → 1re réponse incohérente, 2e réponse correcte
 //   « toujours-invalide »→ réponses toujours incohérentes
+//   « carrelage 60 »     → (modifier) sol en carrelage 60×60 dans le séjour / salon
+//   « meuble »           → (modifier) un lit, deux chevets et un meuble INVENTÉ (qui doit être retiré)
 //   sinon                → une maison simple (mode concevoir) ou le projet + une fenêtre (mode modifier)
 
 import { createServer } from "node:http";
@@ -24,7 +26,7 @@ const maison = () => ({
   statut: "brouillon",
   niveaux: [{ id: "niv-0", nom: "Rez-de-chaussée", altitude: 0, hauteur: 2.7 }],
   murs: [
-    { id: "mur-1", niveauId: "niv-0", debut: { x: 0, y: 0 }, fin: { x: 10, y: 0 }, epaisseur: 0.25, hauteur: 2.7, materiau: "parpaing" },
+    { id: "mur-1", niveauId: "niv-0", debut: { x: 0, y: 0 }, fin: { x: 10, y: 0 }, epaisseur: 0.25, hauteur: 2.7, materiau: "parpaing", typeId: "mur-imaginaire" },
     { id: "mur-2", niveauId: "niv-0", debut: { x: 10, y: 0 }, fin: { x: 10, y: 8 }, epaisseur: 0.25, hauteur: 2.7, materiau: "parpaing" },
     { id: "mur-3", niveauId: "niv-0", debut: { x: 10, y: 8 }, fin: { x: 0, y: 8 }, epaisseur: 0.25, hauteur: 2.7, materiau: "parpaing" },
     { id: "mur-4", niveauId: "niv-0", debut: { x: 0, y: 8 }, fin: { x: 0, y: 0 }, epaisseur: 0.25, hauteur: 2.7, materiau: "parpaing" },
@@ -111,6 +113,26 @@ createServer((req, res) => {
     if (message.includes(marque)) {
       const json = message.split(marque)[1].split("\n")[0];
       const projet = JSON.parse(json);
+      if (demande.includes("carrelage 60")) {
+        const cibles = projet.pieces.filter((p) => /s[ée]jour|salon/i.test(p.nom));
+        for (const p of cibles.length ? cibles : projet.pieces) p.materiauSol = "sol-carrelage-60x60";
+        return repondreTexte(res, JSON.stringify({ message: "Carrelage 60×60 posé dans le séjour.", projet }));
+      }
+      if (demande.includes("meuble")) {
+        const piece = projet.pieces.find((p) => /chambre/i.test(p.nom)) ?? projet.pieces[0];
+        const xs = piece.contour.map((q) => q.x);
+        const ys = piece.contour.map((q) => q.y);
+        const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+        const haut = Math.max(...ys) - 0.15;
+        projet.mobilier = projet.mobilier ?? [];
+        projet.mobilier.push(
+          { id: "meuble-ia-1", catalogueId: "lit-160", x: cx, y: haut - 1.05, rotation: 0 },
+          { id: "meuble-ia-2", catalogueId: "chevet", x: cx - 1.1, y: haut - 0.2, rotation: 0 },
+          { id: "meuble-ia-3", catalogueId: "chevet", x: cx + 1.1, y: haut - 0.2, rotation: 0 },
+          { id: "meuble-ia-4", catalogueId: "fauteuil-volant", x: cx, y: haut - 2.5, rotation: 0 },
+        );
+        return repondreTexte(res, JSON.stringify({ message: `J'ai meublé « ${piece.nom} ».`, projet }));
+      }
       const mur = projet.murs.find((m) => Math.hypot(m.fin.x - m.debut.x, m.fin.y - m.debut.y) > 2);
       if (mur) {
         const L = Math.hypot(mur.fin.x - mur.debut.x, mur.fin.y - mur.debut.y);

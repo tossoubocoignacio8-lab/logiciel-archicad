@@ -1,0 +1,25 @@
+{
+  "$commentaire": "Matériaux de construction. couleur = teinte d'affichage ; ifc = données exportées (catégorie IfcMaterial, masse volumique kg/m³, conductivité thermique W/m.K). alias = anciens noms acceptés.",
+  "elements": [
+    { "id": "beton", "nom": "Béton", "categorie": "Béton", "couleur": "#A7ADB3", "motif": "uni", "alias": ["béton"], "ifc": { "categorie": "concrete", "masseVolumique": 2400, "conductivite": 2.0 } },
+    { "id": "parpaing", "nom": "Parpaing (bloc béton creux)", "categorie": "Maçonnerie", "couleur": "#9C9A94", "motif": "blocs", "alias": ["parpaing"], "ifc": { "categorie": "masonry", "masseVolumique": 1300, "conductivite": 1.0 } },
+    { "id": "btc", "nom": "Brique de terre comprimée (BTC)", "categorie": "Terre", "couleur": "#B9825A", "motif": "briques", "ifc": { "categorie": "masonry", "masseVolumique": 1900, "conductivite": 0.9 } },
+    { "id": "laterite", "nom": "Latérite (bloc taillé)", "categorie": "Terre", "couleur": "#A4532E", "motif": "blocs", "ifc": { "categorie": "masonry", "masseVolumique": 2000, "conductivite": 1.1 } },
+    { "id": "brique-cuite", "nom": "Brique cuite", "categorie": "Maçonnerie", "couleur": "#B8644A", "motif": "briques", "alias": ["brique"], "ifc": { "categorie": "masonry", "masseVolumique": 1800, "conductivite": 0.8 } },
+    { "id": "pierre", "nom": "Pierre (moellons)", "categorie": "Pierre", "couleur": "#C9B99A", "motif": "pierre", "alias": ["pierre"], "ifc": { "categorie": "stone", "masseVolumique": 2500, "conductivite": 2.3 } },
+    { "id": "bois-iroko", "nom": "Bois – iroko", "categorie": "Bois", "couleur": "#9A6A3A", "motif": "bois", "alias": ["bois"], "ifc": { "categorie": "wood", "masseVolumique": 650, "conductivite": 0.15 } },
+    { "id": "bois-teck", "nom": "Bois – teck", "categorie": "Bois", "couleur": "#B07D48", "motif": "bois", "ifc": { "categorie": "wood", "masseVolumique": 630, "conductivite": 0.15 } },
+    { "id": "bois-samba", "nom": "Bois – samba (ayous)", "categorie": "Bois", "couleur": "#D9BF8C", "motif": "bois", "ifc": { "categorie": "wood", "masseVolumique": 380, "conductivite": 0.1 } },
+    { "id": "acier", "nom": "Acier", "categorie": "Métal", "couleur": "#7D868F", "motif": "uni", "ifc": { "categorie": "steel", "masseVolumique": 7850, "conductivite": 50 } },
+    { "id": "aluminium", "nom": "Aluminium", "categorie": "Métal", "couleur": "#C4CACF", "motif": "uni", "alias": ["aluminium"], "ifc": { "categorie": "aluminium", "masseVolumique": 2700, "conductivite": 160 } },
+    { "id": "verre", "nom": "Verre", "categorie": "Verre", "couleur": "#9CC9E8", "motif": "uni", "alias": ["verre"], "ifc": { "categorie": "glass", "masseVolumique": 2500, "conductivite": 1.0 } },
+    { "id": "tole-bac-acier", "nom": "Tôle bac acier", "categorie": "Couverture", "couleur": "#8E9AA6", "motif": "tole", "ifc": { "categorie": "steel", "masseVolumique": 7850, "conductivite": 50 } },
+    { "id": "tuile", "nom": "Tuile terre cuite", "categorie": "Couverture", "couleur": "#B5523B", "motif": "tuiles", "ifc": { "categorie": "ceramic", "masseVolumique": 1900, "conductivite": 1.0 } },
+    { "id": "enduit-ciment", "nom": "Enduit ciment", "categorie": "Enduits et plâtre", "couleur": "#D6D3CC", "motif": "uni", "ifc": { "categorie": "plaster", "masseVolumique": 1800, "conductivite": 1.15 } },
+    { "id": "enduit-chaux", "nom": "Enduit chaux", "categorie": "Enduits et plâtre", "couleur": "#EDE6D6", "motif": "uni", "ifc": { "categorie": "plaster", "masseVolumique": 1600, "conductivite": 0.8 } },
+    { "id": "platre", "nom": "Plaque de plâtre", "categorie": "Enduits et plâtre", "couleur": "#E9E5DC", "motif": "uni", "alias": ["plâtre"], "ifc": { "categorie": "gypsum", "masseVolumique": 850, "conductivite": 0.25 } },
+    { "id": "isolant-laine", "nom": "Laine minérale (isolant)", "categorie": "Isolants", "couleur": "#F2D46B", "motif": "isolant", "ifc": { "categorie": "insulation", "masseVolumique": 30, "conductivite": 0.035 } },
+    { "id": "isolant-polystyrene", "nom": "Polystyrène expansé (isolant)", "categorie": "Isolants", "couleur": "#F4F4EF", "motif": "isolant", "ifc": { "categorie": "insulation", "masseVolumique": 20, "conductivite": 0.038 } },
+    { "id": "lame-air", "nom": "Lame d'air", "categorie": "Isolants", "couleur": "#FFFFFF", "motif": "uni", "ifc": { "categorie": "air", "masseVolumique": 1.2, "conductivite": 0.18 } }
+  ]
+}

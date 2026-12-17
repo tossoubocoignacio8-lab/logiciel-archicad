@@ -1,0 +1,19 @@
+{
+  "$commentaire": "Revêtements muraux (posés sur une face de mur). couleurModifiable = true : on peut choisir la couleur (peinture). motif : uni | carreaux | pierre | lames | motifs.",
+  "elements": [
+    { "id": "mural-peinture-blanche", "nom": "Peinture blanche", "categorie": "Peinture", "couleur": "#F5F4F0", "couleurModifiable": true, "motif": "uni", "epaisseur": 0.001, "ifc": { "materiau": "Peinture" } },
+    { "id": "mural-peinture-couleur", "nom": "Peinture couleur (au choix)", "categorie": "Peinture", "couleur": "#7FA7C9", "couleurModifiable": true, "motif": "uni", "epaisseur": 0.001, "ifc": { "materiau": "Peinture" } },
+    { "id": "mural-peinture-terracotta", "nom": "Peinture terracotta", "categorie": "Peinture", "couleur": "#C46A4A", "couleurModifiable": true, "motif": "uni", "epaisseur": 0.001, "ifc": { "materiau": "Peinture" } },
+    { "id": "mural-enduit-ciment", "nom": "Enduit ciment taloché", "categorie": "Enduits", "couleur": "#CFCBC2", "couleurModifiable": false, "motif": "uni", "epaisseur": 0.015, "ifc": { "materiau": "Enduit ciment" } },
+    { "id": "mural-enduit-chaux", "nom": "Enduit à la chaux", "categorie": "Enduits", "couleur": "#EADFC9", "couleurModifiable": true, "motif": "uni", "epaisseur": 0.015, "ifc": { "materiau": "Enduit chaux" } },
+    { "id": "mural-faience-20x20", "nom": "Faïence 20 × 20 cm blanche", "categorie": "Faïence", "couleur": "#F1F3F4", "couleurModifiable": false, "motif": "carreaux", "format": [0.2, 0.2], "epaisseur": 0.008, "ifc": { "materiau": "Faïence" } },
+    { "id": "mural-faience-metro", "nom": "Faïence métro 7,5 × 15 cm", "categorie": "Faïence", "couleur": "#E6EEF0", "couleurModifiable": false, "motif": "carreaux", "format": [0.15, 0.075], "epaisseur": 0.008, "ifc": { "materiau": "Faïence" } },
+    { "id": "mural-faience-30x60", "nom": "Faïence 30 × 60 cm grise", "categorie": "Faïence", "couleur": "#C9CCCD", "couleurModifiable": false, "motif": "carreaux", "format": [0.6, 0.3], "epaisseur": 0.008, "ifc": { "materiau": "Faïence" } },
+    { "id": "mural-pierre-parement", "nom": "Pierre de parement", "categorie": "Pierre de parement", "couleur": "#B9A586", "couleurModifiable": false, "motif": "pierre", "epaisseur": 0.03, "ifc": { "materiau": "Pierre de parement" } },
+    { "id": "mural-brique-parement", "nom": "Plaquette de parement brique", "categorie": "Pierre de parement", "couleur": "#B0624A", "couleurModifiable": false, "motif": "carreaux", "format": [0.22, 0.065], "epaisseur": 0.02, "ifc": { "materiau": "Plaquette de brique" } },
+    { "id": "mural-lambris-bois", "nom": "Lambris bois (samba)", "categorie": "Bois", "couleur": "#D9BF8C", "couleurModifiable": false, "motif": "lames", "format": [0.1, 2.5], "epaisseur": 0.012, "ifc": { "materiau": "Lambris bois" } },
+    { "id": "mural-bardage-teck", "nom": "Bardage teck", "categorie": "Bois", "couleur": "#A97B4B", "couleurModifiable": false, "motif": "lames", "format": [0.14, 2.5], "epaisseur": 0.02, "ifc": { "materiau": "Bardage teck" } },
+    { "id": "mural-papier-peint-uni", "nom": "Papier peint uni", "categorie": "Papier peint", "couleur": "#E7DCCB", "couleurModifiable": true, "motif": "uni", "epaisseur": 0.001, "ifc": { "materiau": "Papier peint" } },
+    { "id": "mural-papier-peint-motifs", "nom": "Papier peint à motifs", "categorie": "Papier peint", "couleur": "#9DB8A6", "couleurModifiable": true, "motif": "motifs", "epaisseur": 0.001, "ifc": { "materiau": "Papier peint" } }
+  ]
+}

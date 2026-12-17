@@ -59,6 +59,9 @@ const cliquerPlan = async (page, x, y) => {
   verifier(await page.locator("text=Séjour").first().isVisible(), "la pièce d'exemple s'affiche");
   verifier((await page.content()).includes("20,0 m²"), "la surface de la pièce (20,0 m²) est affichée");
   await page.screenshot({ path: path.join(captures, "01-plan.png") });
+  // La bibliothèque prend de la place : on dézoome pour voir jusqu'à x = 8 m
+  await page.click('button[title="Zoom arrière"]');
+  await page.click('button[title="Zoom arrière"]');
 
   // 2. Dessin d'un mur (outil Mur, deux clics, Échap)
   await page.click('[data-outil="mur"]');
@@ -79,16 +82,21 @@ const cliquerPlan = async (page, x, y) => {
   projet = await lireProjet(page);
   verifier(projet.murs.length === 5, "Ctrl+Y rétablit le mur");
 
-  // 4. Modifier l'épaisseur et le matériau dans le panneau
+  // 4. Changer le type du mur, puis son épaisseur, dans le panneau
   await page.click('[data-outil="selection"]');
   await cliquerPlan(page, 6.5, 0);
+  verifier(nouveauMur.typeId === "mur-parpaing-20-enduit", "un nouveau mur a le type par défaut (parpaing 20 enduit)");
+  await page.locator('[data-testid="type-mur"]').selectOption("mur-brique-apparente");
+  projet = await lireProjet(page);
+  let mur5 = projet.murs.find((m) => m.id === nouveauMur.id);
+  verifier(mur5.typeId === "mur-brique-apparente" && mur5.materiau === "brique-cuite", "type de mur changé : brique apparente");
+  verifier((await page.locator(".couches li").count()) >= 1, "la composition du mur (couches) est affichée");
   const champEpaisseur = page.locator(".champ", { hasText: "Épaisseur" }).locator("input");
   await champEpaisseur.fill("0.3");
   await champEpaisseur.press("Enter");
-  await page.locator(".champ", { hasText: "Matériau" }).locator("select").selectOption("brique");
   projet = await lireProjet(page);
-  const mur5 = projet.murs.find((m) => m.id === nouveauMur.id);
-  verifier(mur5.epaisseur === 0.3 && mur5.materiau === "brique", "épaisseur 0,30 m et matériau brique appliqués");
+  mur5 = projet.murs.find((m) => m.id === nouveauMur.id);
+  verifier(mur5.epaisseur === 0.3, "épaisseur 0,30 m appliquée");
   const champLongueur = page.locator(".champ", { hasText: "Longueur" }).locator("input");
   await champLongueur.fill("4");
   await champLongueur.press("Enter");
@@ -132,6 +140,48 @@ const cliquerPlan = async (page, x, y) => {
   projet = await lireProjet(page);
   verifier(projet.fenetres.length === 1, "l'outil Supprimer retire la fenêtre");
   await page.screenshot({ path: path.join(captures, "02-edition.png") });
+
+  // 8 bis. Bibliothèque : glisser-déposer un lit, le tourner, le dupliquer
+  await page.click('[data-outil="selection"]');
+  verifier(await page.locator('[data-testid="bibliotheque"]').isVisible(), "le panneau Bibliothèque est affiché");
+  await page.fill('[data-testid="bibliotheque"] input[type="search"]', "lit 160");
+  const vignetteLit = page.locator('[data-catalogue="lit-160"]');
+  verifier(await vignetteLit.isVisible(), "la recherche « lit 160 » trouve le lit");
+  const plan = page.locator('[data-testid="plan2d"]');
+  const boite = await plan.boundingBox();
+  const cible = await ecran(page, 1.4, 1.2);
+  const nbMeubles = (await lireProjet(page)).mobilier.length;
+  await vignetteLit.dragTo(plan, { targetPosition: { x: cible.x - boite.x, y: cible.y - boite.y } });
+  projet = await lireProjet(page);
+  const lit = projet.mobilier.at(-1);
+  verifier(projet.mobilier.length === nbMeubles + 1 && lit.catalogueId === "lit-160", "glisser-déposer : le lit est posé sur le plan");
+  verifier(Math.abs(lit.x - 1.4) < 0.11 && Math.abs(lit.y - 1.2) < 0.11, "le lit est posé là où on l'a lâché");
+  await page.keyboard.press("t");
+  projet = await lireProjet(page);
+  verifier(projet.mobilier.find((m) => m.id === lit.id).rotation === 15, "touche T : rotation de 15°");
+  await page.keyboard.press("Control+d");
+  projet = await lireProjet(page);
+  verifier(projet.mobilier.length === nbMeubles + 2, "Ctrl+D : le lit est dupliqué");
+  await page.keyboard.press("Delete");
+  // Clic sur une vignette puis sur le plan : carrelage 60×60 dans le séjour
+  await page.fill('[data-testid="bibliotheque"] input[type="search"]', "60x60");
+  await page.click('[data-catalogue="sol-carrelage-60x60"]');
+  await cliquerPlan(page, 4.4, 0.5);
+  projet = await lireProjet(page);
+  verifier(projet.pieces[0].materiauSol === "sol-carrelage-60x60", "clic sur une vignette puis sur la pièce : sol changé");
+  // Revêtement d'une face de mur (faïence) et type de fenêtre avec volets
+  await page.fill('[data-testid="bibliotheque"] input[type="search"]', "");
+  await cliquerPlan(page, 0, 2);
+  await page.locator('[data-testid="revetement-droite"]').selectOption("mural-faience-20x20");
+  await page.locator('[data-testid="revetement-gauche"]').selectOption("mural-peinture-couleur");
+  projet = await lireProjet(page);
+  const ouest = projet.murs.find((m) => m.id === "mur-ouest");
+  verifier(ouest.revetementDroite?.id === "mural-faience-20x20" && ouest.revetementGauche?.id === "mural-peinture-couleur", "revêtements posés sur les deux faces du mur");
+  await cliquerPlan(page, 2.5, 4);
+  await page.locator('[data-testid="type-fenetre"]').selectOption("fenetre-battante-2v-120-volets");
+  projet = await lireProjet(page);
+  verifier(projet.fenetres[0].typeId === "fenetre-battante-2v-120-volets", "type de fenêtre changé (avec volets)");
+  await page.screenshot({ path: path.join(captures, "02b-bibliotheque.png") });
 
   // 9. Coupe : tracer une ligne puis voir la vue
   await page.click('[data-outil="coupe"]');
@@ -181,7 +231,28 @@ const cliquerPlan = async (page, x, y) => {
   await page.reload();
   await page.waitForSelector('button[role="tab"]');
   const apres = await lireProjet(page);
-  verifier(JSON.stringify(avant) === JSON.stringify(apres) && apres.murs.length === 5, "le projet est retrouvé après rechargement");
+  // (l'ordre des clés peut changer : on compare les contenus triés)
+  const trie = (v) => (Array.isArray(v) ? v.map(trie) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, trie(v[k])])) : v);
+  verifier(JSON.stringify(trie(avant)) === JSON.stringify(trie(apres)) && apres.murs.length === 5, "le projet est retrouvé après rechargement");
+
+  // 13 bis. Personnaliser mon espace : thème « Atelier de nuit », outils en haut
+  await page.click('[data-testid="lien-personnaliser"]');
+  await page.waitForSelector('[data-testid="lisibilite"]');
+  await page.click('[data-theme-id="nuit"]');
+  const fond = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  verifier((await fond()) === "rgb(20, 22, 26)", "thème « Atelier de nuit » appliqué immédiatement");
+  verifier((await page.locator('[data-testid="lisibilite"] h2').innerText()).includes("tout est lisible"), "contrôle de lisibilité : tout est lisible");
+  await page.click('label:has-text("Outils en haut")');
+  await page.locator('[data-testid="pas-grille"]').selectOption("0.25");
+  await page.screenshot({ path: path.join(captures, "09-personnaliser.png") });
+  await page.click('[data-testid="retour-atelier"]');
+  await page.waitForSelector('[data-testid="plan2d"] svg');
+  verifier((await page.locator(".outils.horizontale").count()) === 1 && (await fond()) === "rgb(20, 22, 26)", "l'atelier suit le thème et la disposition choisis");
+  verifier(await page.locator("text=trame 25 cm").isVisible(), "le pas de grille choisi est utilisé (25 cm)");
+  await page.reload();
+  await page.waitForSelector('[data-testid="plan2d"] svg');
+  verifier((await fond()) === "rgb(20, 22, 26)", "le thème est gardé après rechargement");
+  await page.screenshot({ path: path.join(captures, "10-theme-nuit.png") });
 
   // 14. Mode « L'IA conçoit » (faux Gemini)
   await page.click('button[role="tab"]:has-text("L\'IA conçoit")');
@@ -190,6 +261,7 @@ const cliquerPlan = async (page, x, y) => {
   await page.waitForSelector('[data-testid="bandeau-verification"]', { timeout: 30000 });
   projet = await lireProjet(page);
   verifier(projet.pieces.length === 3 && projet.nom.includes("IA"), "l'IA a généré le plan complet (3 pièces)");
+  verifier(projet.murs[0].typeId === undefined && projet.murs[0].materiau === "parpaing", "un type de mur inventé par l'IA est retiré, les anciens noms sont convertis");
   verifier(await page.locator('[data-outil="mur"]').isVisible(), "on revient en mode dessin (vérification)");
   await page.screenshot({ path: path.join(captures, "06-ia-concoit.png") });
 
@@ -199,6 +271,17 @@ const cliquerPlan = async (page, x, y) => {
   await page.waitForSelector('[data-testid="message-ia"]', { timeout: 30000 });
   projet = await lireProjet(page);
   verifier(projet.fenetres.some((f) => f.id === "fenetre-ia"), "l'IA a ajouté une fenêtre au plan en cours");
+  const demanderIA = async (texte) => {
+    await page.fill('[data-testid="demande-ia"] textarea', texte);
+    await page.click('[data-testid="demande-ia"] button.principal');
+    await page.waitForFunction((t) => document.querySelector('[data-testid="message-ia"]')?.textContent?.includes(t), texte.includes("meuble") ? "meublé" : "Carrelage", { timeout: 30000 });
+    return lireProjet(page);
+  };
+  projet = await demanderIA("mets du carrelage 60 dans le séjour");
+  verifier(projet.pieces.find((p) => p.nom.startsWith("Séjour")).materiauSol === "sol-carrelage-60x60", "« mets du carrelage 60×60 dans le séjour » : sol changé par l'IA");
+  projet = await demanderIA("meuble la chambre 1");
+  verifier(projet.mobilier.some((m) => m.catalogueId === "lit-160") && !projet.mobilier.some((m) => m.catalogueId === "fauteuil-volant"), "« meuble la chambre 1 » : lit posé, meuble inventé retiré");
+  await page.screenshot({ path: path.join(captures, "06b-ia-meuble.png") });
 
   // 16. Erreurs : quota du jour, limite par minute, plan incohérent
   const erreurIA = async (texte) => {

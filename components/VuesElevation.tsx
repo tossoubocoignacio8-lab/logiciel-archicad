@@ -35,16 +35,20 @@ function DessinElevation({ elevation, titre }: { elevation: Elevation; titre: st
         <line x1={x0} y1={0} x2={x0 + largeur} y2={0} stroke="#7b8a5e" strokeWidth={trait * 2} />
         <rect x={x0} y={0.2} width={largeur} height={marge} fill="#eef2e6" />
         {rectangles.map((r, i) => (
-          <rect
-            key={i}
-            x={r.x1}
-            y={-r.z2}
-            width={Math.max(r.x2 - r.x1, 0.001)}
-            height={Math.max(r.z2 - r.z1, 0.001)}
-            fill={r.hachures ? "url(#hachures)" : r.remplissage}
-            stroke={r.contour}
-            strokeWidth={trait}
-          />
+          <g key={i} opacity={r.opacite ?? 1}>
+            <rect
+              x={r.x1}
+              y={-r.z2}
+              width={Math.max(r.x2 - r.x1, 0.001)}
+              height={Math.max(r.z2 - r.z1, 0.001)}
+              fill={r.hachures ? "url(#hachures)" : r.remplissage}
+              stroke={r.contour}
+              strokeWidth={trait}
+            />
+            {r.details?.map(([x1, z1, x2, z2], j) => (
+              <line key={j} x1={x1} y1={-z1} x2={x2} y2={-z2} stroke={r.contour} strokeWidth={trait * 0.8} />
+            ))}
+          </g>
         ))}
         {/* cotes de niveau : sol fini et haut des murs */}
         {[0, zmax].map((z) => (

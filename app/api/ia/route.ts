@@ -10,7 +10,7 @@
 import { z } from "zod";
 import { genererProjet, messageErreur } from "@/lib/ia/moteur";
 import { descriptionFournisseur } from "@/lib/ia/fournisseur";
-import { ProjetSchema } from "@/lib/modele/schema";
+import { FAMILLES, ProjetSchema, type Famille } from "@/lib/modele/schema";
 
 // Laisse jusqu'à 60 secondes à l'IA (une maison complète peut prendre du temps)
 export const maxDuration = 60;
@@ -22,7 +22,7 @@ const RequeteSchema = z.object({
   demande: z.string().trim().min(3, "Demande trop courte").max(2000, "Demande trop longue (2000 caractères max)"),
   projet: ProjetSchema.optional(),
   selection: z
-    .object({ famille: z.enum(["murs", "portes", "fenetres", "dalles", "pieces"]), id: z.string() })
+    .object({ famille: z.enum(FAMILLES as [Famille, ...Famille[]]), id: z.string() })
     .nullable()
     .optional(),
 });

@@ -10,8 +10,9 @@
  * Le résultat est une liste de rectangles que les composants React dessinent en SVG.
  */
 
-import type { Point, Projet } from "../modele/schema";
+import type { Mur, Point, Projet } from "../modele/schema";
 import {
+  coteExterieur,
   directionMur,
   intersectionSegments,
   longueurMur,
@@ -21,6 +22,7 @@ import {
   pointSurMur,
 } from "../modele/geometrie";
 import { couleurMateriau } from "./couleurs";
+import { coinsSolide, couleurFace, dimensionsMobilier, formeMobilier, melanger, typeFenetre, typePorte } from "../catalogue";
 
 /** Un rectangle à dessiner : de x1 à x2 (horizontal), de z1 à z2 (hauteur) */
 export type Rectangle = {
@@ -31,8 +33,11 @@ export type Rectangle = {
   profondeur: number; // distance à l'observateur (plus grand = plus loin)
   remplissage: string;
   contour: string;
-  type: "mur" | "porte" | "fenetre" | "dalle" | "coupe";
+  type: "mur" | "porte" | "fenetre" | "dalle" | "coupe" | "mobilier" | "volet";
   hachures?: boolean;
+  opacite?: number;
+  /** traits de détail (vantaux, lames, rainures...) : [x1, z1, x2, z2] */
+  details?: [number, number, number, number][];
 };
 
 export type Elevation = { rectangles: Rectangle[]; xmin: number; xmax: number; zmin: number; zmax: number };
@@ -69,7 +74,51 @@ function coinsMorceau(projet: Projet, murId: string, d1: number, d2: number): Po
   ];
 }
 
-/** Rectangles « vus » de tous les murs, portes, fenêtres et dalles selon un repère */
+/** Face d'un mur tournée vers l'observateur */
+function faceVue(mur: Mur, r: Repere): "gauche" | "droite" {
+  const o = { x: 0, y: 0 };
+  const gx = r.p({ x: 1, y: 0 }) - r.p(o);
+  const gy = r.p({ x: 0, y: 1 }) - r.p(o);
+  const u = directionMur(mur);
+  return gx * -u.y + gy * u.x < 0 ? "gauche" : "droite";
+}
+
+/** Traits de détail d'une porte ou d'une fenêtre (vus de face), entre x1 et x2 */
+function detailsOuverture(
+  o: { type: "porte" | "fenetre"; typeId?: string; allege: number; hauteur: number },
+  x1: number,
+  x2: number,
+): [number, number, number, number][] {
+  const d: [number, number, number, number][] = [];
+  const z1 = o.allege;
+  const z2 = o.allege + o.hauteur;
+  const l = x2 - x1;
+  if (o.type === "porte") {
+    const t = typePorte(o.typeId);
+    const f = t?.fonctionnement ?? "battant";
+    if (f === "double-battant") d.push([x1 + l / 2, z1, x1 + l / 2, z2]);
+    if (f === "sectionnelle") for (let k = 1; k < 5; k++) d.push([x1, z1 + (k * o.hauteur) / 5, x2, z1 + (k * o.hauteur) / 5]);
+    if (f === "basculante") d.push([x1 + 0.08, z1 + 0.08, x2 - 0.08, z1 + 0.08], [x1 + 0.08, z2 - 0.08, x2 - 0.08, z2 - 0.08]);
+    if (f === "pliant") for (let k = 1; k < 4; k++) d.push([x1 + (k * l) / 4, z1, x1 + (k * l) / 4, z2]);
+    if ((t?.vitrage ?? 0) > 0) {
+      const bas = z2 - o.hauteur * (t?.vitrage ?? 0);
+      const ix = f === "double-battant" ? [[x1 + 0.08, x1 + l / 2 - 0.06], [x1 + l / 2 + 0.06, x2 - 0.08]] : [[x1 + 0.1, x2 - 0.1]];
+      for (const [a, b] of ix) d.push([a, bas, b, bas], [a, z2 - 0.1, b, z2 - 0.1], [a, bas, a, z2 - 0.1], [b, bas, b, z2 - 0.1]);
+    }
+    // poignée
+    if (f === "battant") d.push([x2 - 0.12, z1 + 1.0, x2 - 0.06, z1 + 1.0]);
+  } else {
+    const t = typeFenetre(o.typeId);
+    const f = t?.fonctionnement ?? "battant";
+    const n = t?.vantaux ?? 2;
+    for (let k = 1; k < n; k++) d.push([x1 + (k * l) / n, z1, x1 + (k * l) / n, z2]);
+    if (f === "nacos") for (let z = z1 + 0.1; z < z2 - 0.04; z += 0.1) d.push([x1 + 0.05, z, x2 - 0.05, z]);
+    if (f === "oscillo-battant" || f === "soufflet") d.push([x1 + 0.06, z1 + 0.06, x1 + l / (2 * n), z2 - 0.06], [x1 + l / (2 * n), z2 - 0.06, x1 + l / n - 0.06, z1 + 0.06]);
+  }
+  return d;
+}
+
+/** Rectangles « vus » de tous les murs, portes, fenêtres, dalles et meubles selon un repère */
 function rectanglesVus(projet: Projet, r: Repere, filtre?: (coins: Point[]) => boolean): Rectangle[] {
   const res: Rectangle[] = [];
 
@@ -89,6 +138,8 @@ function rectanglesVus(projet: Projet, r: Repere, filtre?: (coins: Point[]) => b
   }
 
   for (const mur of projet.murs) {
+    const face = faceVue(mur, r);
+    const exterieur = coteExterieur(projet, mur) === face;
     for (const m of morceauxDeMur(projet, mur)) {
       const coins = coinsMorceau(projet, mur.id, m.debut, m.fin);
       if (filtre && !filtre(coins)) continue;
@@ -101,7 +152,7 @@ function rectanglesVus(projet: Projet, r: Repere, filtre?: (coins: Point[]) => b
         z1: m.bas,
         z2: m.haut,
         profondeur: Math.min(...ps),
-        remplissage: couleurMateriau(mur.materiau),
+        remplissage: couleurFace(mur, face),
         contour: "#3c444c",
         type: "mur",
       });
@@ -114,15 +165,61 @@ function rectanglesVus(projet: Projet, r: Repere, filtre?: (coins: Point[]) => b
       const h1 = r.h(a);
       const h2 = r.h(b);
       if (Math.abs(h2 - h1) < 0.005) continue;
+      const x1 = Math.min(h1, h2);
+      const x2 = Math.max(h1, h2);
+      const prof = Math.min(r.p(a), r.p(b));
+      const cadre = (o.type === "porte" ? typePorte(o.typeId)?.couleur : typeFenetre(o.typeId)?.couleur) ?? couleurMateriau(o.materiau);
       res.push({
-        x1: Math.min(h1, h2),
-        x2: Math.max(h1, h2),
+        x1,
+        x2,
         z1: o.allege,
         z2: o.allege + o.hauteur,
-        profondeur: Math.min(r.p(a), r.p(b)) + 0.001,
-        remplissage: o.type === "fenetre" ? "#bcdcf2" : couleurMateriau(o.materiau),
-        contour: "#3c444c",
+        profondeur: prof + 0.001,
+        remplissage: o.type === "fenetre" ? "#bcdcf2" : cadre,
+        contour: o.type === "fenetre" ? melanger(cadre, "#000000", 0.35) : "#3c444c",
         type: o.type,
+        details: detailsOuverture(o, x1, x2),
+      });
+      // Protections (vues seulement de l'extérieur)
+      const protection = o.type === "fenetre" ? (o.protection ?? typeFenetre(o.typeId)?.protection ?? "aucune") : "aucune";
+      if (!exterieur || protection === "aucune") continue;
+      const z1 = o.allege;
+      const z2 = o.allege + o.hauteur;
+      const volet = (xa: number, xb: number, za: number, zb: number, details: [number, number, number, number][] = []) =>
+        res.push({ x1: xa, x2: xb, z1: za, z2: zb, profondeur: prof - mur.epaisseur / 2 - 0.02, remplissage: "#7d8f6b", contour: "#3c444c", type: "volet", details });
+      if (protection === "volets") {
+        const lames = (xa: number, xb: number) => Array.from({ length: 6 }, (_, k): [number, number, number, number] => [xa, z1 + ((k + 1) * (z2 - z1)) / 7, xb, z1 + ((k + 1) * (z2 - z1)) / 7]);
+        volet(x1 - o.largeur / 2, x1, z1, z2, lames(x1 - o.largeur / 2, x1));
+        volet(x2, x2 + o.largeur / 2, z1, z2, lames(x2, x2 + o.largeur / 2));
+      } else if (protection === "volet-roulant") {
+        volet(x1, x2, z2, Math.min(mur.hauteur, z2 + 0.2));
+      } else if (protection === "grille") {
+        const barres: [number, number, number, number][] = [];
+        for (let x = x1 + 0.1; x < x2 - 0.05; x += 0.12) barres.push([x, z1, x, z2]);
+        res.push({ x1, x2, z1, z2, profondeur: prof - mur.epaisseur / 2 - 0.02, remplissage: "none", contour: "#2f3439", type: "volet", details: barres });
+      }
+    }
+  }
+
+  // Meubles et décoration : chaque solide devient un rectangle
+  for (const m of projet.mobilier) {
+    const { solides } = formeMobilier(m);
+    const alt = dimensionsMobilier(m).altitude;
+    for (const s of solides) {
+      const coins = coinsSolide(m, s);
+      if (filtre && !filtre(coins)) continue;
+      const hs = coins.map(r.h);
+      const haut = s.t === "b" ? s.dz : s.h;
+      res.push({
+        x1: Math.min(...hs),
+        x2: Math.max(...hs),
+        z1: alt + s.z,
+        z2: alt + s.z + haut,
+        profondeur: Math.min(...coins.map(r.p)),
+        remplissage: s.couleur,
+        contour: melanger(s.couleur, "#000000", 0.45),
+        type: "mobilier",
+        opacite: s.opacite,
       });
     }
   }
@@ -170,7 +267,16 @@ export function calculerCoupe(projet: Projet, A: Point, B: Point): Elevation {
     x1: Math.max(rect.x1, 0),
     x2: Math.min(rect.x2, L),
     profondeur: Math.max(rect.profondeur, 0.02),
-    remplissage: rect.type === "fenetre" ? "#e3eef7" : rect.type === "dalle" ? "#e6e7e8" : "#eef0f1",
+    remplissage:
+      rect.type === "mobilier" || rect.type === "volet"
+        ? rect.remplissage === "none"
+          ? "none"
+          : melanger(rect.remplissage, "#ffffff", 0.45)
+        : rect.type === "fenetre"
+          ? "#e3eef7"
+          : rect.type === "dalle"
+            ? "#e6e7e8"
+            : melanger(rect.remplissage, "#ffffff", 0.75),
     contour: "#8b949c",
   }));
 

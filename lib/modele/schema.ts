@@ -21,25 +21,28 @@
  */
 
 import { z } from "zod";
+import { verifierIdsCatalogue } from "../catalogue";
 
 // -----------------------------------------------------------------------------
-// Les matériaux proposés dans le panneau des propriétés
+// Matériaux, types et revêtements : ce sont des IDENTIFIANTS du catalogue
+// (dossier « catalogue/ »). Les anciens noms (« béton », « parquet »...) restent acceptés.
 // -----------------------------------------------------------------------------
-export const MATERIAUX = [
-  "béton",
-  "brique",
-  "parpaing",
-  "pierre",
-  "bois",
-  "plâtre",
-  "verre",
-  "aluminium",
-  "carrelage",
-  "parquet",
-] as const;
 
-// Un matériau inconnu (proposé par l'IA par exemple) est remplacé par « béton »
-const Materiau = z.string().catch("béton");
+// Un matériau absent ou illisible est remplacé par « beton »
+const Materiau = z.string().min(1).max(60).catch("beton");
+
+/** Revêtement posé sur une face de mur : identifiant du catalogue + couleur choisie (peinture) */
+export const RevetementSchema = z.object({
+  id: z.string().min(1).max(60),
+  couleur: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional()
+    .catch(undefined),
+});
+
+/** Protections possibles d'une fenêtre */
+export const PROTECTIONS = ["aucune", "volets", "volet-roulant", "grille"] as const;
 
 // Un nombre de mètres : positif, avec une valeur par défaut si absent
 const metres = (defaut: number, min = 0.01, max = 200) =>
@@ -72,7 +75,10 @@ export const MurSchema = z.object({
   fin: PointSchema,
   epaisseur: metres(0.2, 0.05, 1.5),
   hauteur: metres(2.7, 0.3, 15),
-  materiau: Materiau.default("parpaing"),
+  materiau: Materiau.default("parpaing"), // matériau principal (structure)
+  typeId: z.string().max(60).optional(), // type de mur du catalogue (composition en couches)
+  revetementGauche: RevetementSchema.nullable().optional(), // face à gauche du sens début → fin
+  revetementDroite: RevetementSchema.nullable().optional(), // face à droite du sens début → fin
 });
 
 // Porte et fenêtre ont la même forme : une « ouverture » dans un mur
@@ -84,6 +90,8 @@ export const OuvertureSchema = z.object({
   hauteur: metres(2.1, 0.3, 10),
   allege: z.coerce.number().min(0).max(10).default(0), // hauteur du bas de l'ouverture (m)
   materiau: Materiau.default("bois"),
+  typeId: z.string().max(60).optional(), // type de porte ou de fenêtre du catalogue
+  protection: z.enum(PROTECTIONS).optional().catch(undefined), // fenêtres : volets, grille...
 });
 
 export const DalleSchema = z.object({
@@ -99,7 +107,31 @@ export const PieceSchema = z.object({
   niveauId: Id,
   nom: z.string().min(1).max(60).default("Pièce"),
   contour: z.array(PointSchema).min(3), // polygone qui suit l'axe des murs
-  materiauSol: Materiau.default("carrelage"),
+  materiauSol: Materiau.default("sol-carrelage-45x45"), // revêtement de sol du catalogue
+});
+
+/**
+ * Meuble ou objet de décoration posé sur le plan.
+ * (x, y) = centre de l'objet ; rotation en degrés, sens inverse des aiguilles d'une montre.
+ * À rotation 0, le DOS de l'objet est au nord et sa face avant regarde le sud.
+ * Les dimensions absentes reprennent celles du catalogue.
+ */
+export const MobilierSchema = z.object({
+  id: Id,
+  niveauId: Id,
+  catalogueId: z.string().min(1).max(60),
+  x: z.coerce.number().min(-1000).max(1000),
+  y: z.coerce.number().min(-1000).max(1000),
+  rotation: z.coerce.number().min(-3600).max(3600).default(0),
+  largeur: z.coerce.number().min(0.02).max(30).optional(),
+  profondeur: z.coerce.number().min(0.01).max(30).optional(),
+  hauteur: z.coerce.number().min(0.005).max(15).optional(),
+  altitude: z.coerce.number().min(0).max(15).optional(),
+  couleur: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional()
+    .catch(undefined),
 });
 
 // -----------------------------------------------------------------------------
@@ -116,6 +148,7 @@ export const ProjetSchema = z.object({
   fenetres: z.array(OuvertureSchema).default([]),
   dalles: z.array(DalleSchema).default([]),
   pieces: z.array(PieceSchema).default([]),
+  mobilier: z.array(MobilierSchema).default([]),
 });
 
 // Les « types » TypeScript, déduits automatiquement des schémas
@@ -125,10 +158,14 @@ export type Mur = z.infer<typeof MurSchema>;
 export type Ouverture = z.infer<typeof OuvertureSchema>;
 export type Dalle = z.infer<typeof DalleSchema>;
 export type Piece = z.infer<typeof PieceSchema>;
+export type Mobilier = z.infer<typeof MobilierSchema>;
+export type Revetement = z.infer<typeof RevetementSchema>;
+export type Protection = (typeof PROTECTIONS)[number];
 export type Projet = z.infer<typeof ProjetSchema>;
 
 // Les familles d'éléments sélectionnables dans l'éditeur
-export type Famille = "murs" | "portes" | "fenetres" | "dalles" | "pieces";
+export type Famille = "murs" | "portes" | "fenetres" | "dalles" | "pieces" | "mobilier";
+export const FAMILLES: Famille[] = ["murs", "portes", "fenetres", "dalles", "pieces", "mobilier"];
 export type Selection = { famille: Famille; id: string } | null;
 
 // -----------------------------------------------------------------------------
@@ -152,7 +189,7 @@ export function verifierProjet(donnees: unknown): ResultatVerification {
 
   // 1. Les identifiants doivent être uniques
   const vus = new Set<string>();
-  for (const famille of ["niveaux", "murs", "portes", "fenetres", "dalles", "pieces"] as const) {
+  for (const famille of ["niveaux", "murs", "portes", "fenetres", "dalles", "pieces", "mobilier"] as const) {
     for (const el of projet[famille]) {
       if (vus.has(el.id)) erreurs.push(`identifiant en double : « ${el.id} »`);
       vus.add(el.id);
@@ -162,7 +199,7 @@ export function verifierProjet(donnees: unknown): ResultatVerification {
   // 2. Les références doivent exister
   const niveaux = new Set(projet.niveaux.map((n) => n.id));
   const murs = new Map(projet.murs.map((m) => [m.id, m]));
-  for (const el of [...projet.murs, ...projet.dalles, ...projet.pieces]) {
+  for (const el of [...projet.murs, ...projet.dalles, ...projet.pieces, ...projet.mobilier]) {
     if (!niveaux.has(el.niveauId)) erreurs.push(`« ${el.id} » : niveau « ${el.niveauId} » inconnu`);
   }
   for (const m of projet.murs) {
@@ -188,6 +225,9 @@ export function verifierProjet(donnees: unknown): ResultatVerification {
       erreurs.push(`« ${o.id} » : l'ouverture est plus haute que le mur « ${mur.id} »`);
     }
   }
+
+  // 4. Les éléments du catalogue doivent exister (meubles inconnus...)
+  erreurs.push(...verifierIdsCatalogue(projet));
 
   return erreurs.length ? { ok: false, erreurs: erreurs.slice(0, 15) } : { ok: true, projet };
 }

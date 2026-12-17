@@ -13,18 +13,29 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import type { Projet, Selection } from "@/lib/modele/schema";
-import { boiteEnglobante, directionMur, morceauxDeMur, ouverturesDuMur, pointSurMur } from "@/lib/modele/geometrie";
+import type { Mur, Projet, Selection } from "@/lib/modele/schema";
+import { boiteEnglobante, coteExterieur, directionMur, morceauxDeMur, ouverturesDuMur, pointSurMur } from "@/lib/modele/geometrie";
 import { couleurMateriau } from "@/lib/vues/couleurs";
+import {
+  couleurFace,
+  dimensionsMobilier,
+  formeMobilier,
+  localVersPlan,
+  melanger,
+  trouverSol,
+  typeFenetre,
+  typePorte,
+} from "@/lib/catalogue";
 
 type Props = {
   projet: Projet;
   selection: Selection;
   animation: boolean; // true = visite animée (caméra qui tourne autour du bâtiment)
+  fond?: string; // couleur du ciel (suit le thème)
   onSelection: (s: Selection) => void;
 };
 
-export default function Vue3D({ projet, selection, animation, onSelection }: Props) {
+export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", onSelection }: Props) {
   const conteneur = useRef<HTMLDivElement>(null);
   // Les objets three.js survivent entre deux affichages React
   const moteur = useRef<{
@@ -130,6 +141,14 @@ export default function Vue3D({ projet, selection, animation, onSelection }: Pro
     m.dessiner();
   }, [projet, selection]);
 
+  // --- Couleur du fond (thème)
+  useEffect(() => {
+    const m = moteur.current;
+    if (!m) return;
+    m.scene.background = new THREE.Color(fond);
+    m.dessiner();
+  }, [fond]);
+
   // --- 3. Animation de visite (projet validé)
   useEffect(() => {
     const m = moteur.current;
@@ -171,12 +190,49 @@ function viderGroupe(groupe: THREE.Group) {
     groupe.remove(objet);
     if (objet instanceof THREE.Mesh) {
       objet.geometry.dispose();
-      (objet.material as THREE.Material).dispose();
+      const mats = Array.isArray(objet.material) ? objet.material : [objet.material];
+      mats.forEach((m: THREE.Material) => m.dispose()); // les textures de sol, partagées, sont gardées
     }
   }
 }
 
-/** Crée les objets 3D (murs, portes, fenêtres, dalles, sols des pièces) */
+/** Texture de sol (carreaux, lames...) dessinée sur un petit canevas : légère, sans fichier externe */
+const texturesSol = new Map<string, THREE.CanvasTexture>();
+function textureSol(id: string): THREE.CanvasTexture | null {
+  const sol = trouverSol(id);
+  if (!sol || sol.motif === "uni" || typeof document === "undefined") return null;
+  const deja = texturesSol.get(sol.id);
+  if (deja) return deja;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = sol.couleur;
+  ctx.fillRect(0, 0, 64, 64);
+  ctx.strokeStyle = melanger(sol.couleur, "#000000", 0.3);
+  ctx.fillStyle = melanger(sol.couleur, "#000000", 0.3);
+  ctx.lineWidth = 2;
+  if (sol.motif === "carreaux" || sol.motif === "dalles") ctx.strokeRect(0, 0, 64, 64);
+  else if (sol.motif === "lames") {
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.lineTo(64, 0); ctx.moveTo(0, 32); ctx.lineTo(64, 32);
+    ctx.moveTo(0, 0); ctx.lineTo(0, 32); ctx.moveTo(32, 32); ctx.lineTo(32, 64);
+    ctx.stroke();
+  } else {
+    for (const [x, y, r] of [[8, 10, 2], [40, 20, 1.5], [22, 44, 2.5], [54, 52, 1.5], [30, 6, 1]]) {
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  const [fx, fy] = sol.format ?? [0.4, 0.4];
+  // carreaux : 1 carreau par motif ; lames : le motif contient 2 rangées
+  t.repeat.set(sol.motif === "lames" ? 1 / fy : 1 / fx, sol.motif === "lames" ? 1 / (2 * fx) : 1 / fy);
+  t.colorSpace = THREE.SRGBColorSpace;
+  texturesSol.set(sol.id, t);
+  return t;
+}
+
+/** Crée les objets 3D (murs, portes, fenêtres, dalles, sols des pièces, mobilier) */
 function construireBatiment(projet: Projet, selection: Selection, groupe: THREE.Group) {
   const estSelectionne = (famille: string, id: string) => selection?.famille === famille && selection.id === id;
   const materiau = (couleur: string, choisi: boolean, opacite = 1) =>
@@ -187,49 +243,108 @@ function construireBatiment(projet: Projet, selection: Selection, groupe: THREE.
       emissive: choisi ? new THREE.Color("#163f73") : new THREE.Color("#000000"),
     });
 
-  /** Boîte orientée le long d'un mur : de d1 à d2 (le long), de z1 à z2 (hauteur) */
-  const boite = (murId: string, d1: number, d2: number, z1: number, z2: number, epaisseur: number, mat: THREE.Material) => {
-    const mur = projet.murs.find((m) => m.id === murId)!;
+  /**
+   * Boîte orientée le long d'un mur : de d1 à d2 (le long), de z1 à z2 (hauteur),
+   * d'épaisseur `epaisseur`, décalée de `decalage` vers la gauche du mur.
+   */
+  const boite = (
+    mur: Mur,
+    d1: number,
+    d2: number,
+    z1: number,
+    z2: number,
+    epaisseur: number,
+    mat: THREE.Material | THREE.Material[],
+    decalage = 0,
+  ) => {
     const u = directionMur(mur);
     const centre = pointSurMur(mur, (d1 + d2) / 2);
-    const g = new THREE.BoxGeometry(Math.max(d2 - d1, 0.001), Math.max(z2 - z1, 0.001), epaisseur);
+    const g = new THREE.BoxGeometry(Math.max(d2 - d1, 0.001), Math.max(z2 - z1, 0.001), Math.max(epaisseur, 0.001));
     const mesh = new THREE.Mesh(g, mat);
-    mesh.position.set(centre.x, (z1 + z2) / 2, -centre.y);
+    mesh.position.set(centre.x - u.y * decalage, (z1 + z2) / 2, -(centre.y + u.x * decalage));
     mesh.rotation.y = Math.atan2(u.y, u.x); // tourne la boîte dans l'axe du mur
     return mesh;
+  };
+  const ajouter = (mesh: THREE.Mesh, sel: Selection) => {
+    mesh.userData.selection = sel;
+    groupe.add(mesh);
   };
 
   for (const mur of projet.murs) {
     const choisi = estSelectionne("murs", mur.id);
+    const sel: Selection = { famille: "murs", id: mur.id };
+    // Faces de la boîte : [+x, -x, +y, -y, +z (face droite), -z (face gauche)]
+    const tranche = materiau(couleurMateriau(mur.materiau), choisi);
+    const mats = [tranche, tranche, tranche, tranche, materiau(couleurFace(mur, "droite"), choisi), materiau(couleurFace(mur, "gauche"), choisi)];
     for (const m of morceauxDeMur(projet, mur)) {
-      const mesh = boite(mur.id, m.debut, m.fin, m.bas, m.haut, mur.epaisseur, materiau(couleurMateriau(mur.materiau), choisi));
-      mesh.userData.selection = { famille: "murs", id: mur.id };
-      groupe.add(mesh);
+      ajouter(boite(mur, m.debut, m.fin, m.bas, m.haut, mur.epaisseur, mats), sel);
     }
+    const sExt = coteExterieur(projet, mur) === "gauche" ? 1 : -1;
+    const e2 = mur.epaisseur / 2;
     for (const o of ouverturesDuMur(projet, mur.id)) {
       const famille = o.type === "porte" ? "portes" : "fenetres";
+      const s2: Selection = { famille, id: o.id };
       const choisi2 = estSelectionne(famille, o.id);
       const d1 = o.position - o.largeur / 2;
       const d2 = o.position + o.largeur / 2;
+      const z1 = o.allege;
+      const z2 = o.allege + o.hauteur;
       if (o.type === "porte") {
-        const mesh = boite(mur.id, d1, d2, o.allege, o.allege + o.hauteur, 0.05, materiau(couleurMateriau(o.materiau), choisi2));
-        mesh.userData.selection = { famille, id: o.id };
-        groupe.add(mesh);
-      } else {
-        // cadre + vitre transparente
-        const cadre = materiau(couleurMateriau(o.materiau), choisi2);
-        const ep = 0.07;
-        const parties = [
-          boite(mur.id, d1, d2, o.allege, o.allege + ep, ep, cadre),
-          boite(mur.id, d1, d2, o.allege + o.hauteur - ep, o.allege + o.hauteur, ep, cadre.clone()),
-          boite(mur.id, d1, d1 + ep, o.allege, o.allege + o.hauteur, ep, cadre.clone()),
-          boite(mur.id, d2 - ep, d2, o.allege, o.allege + o.hauteur, ep, cadre.clone()),
-          boite(mur.id, d1 + ep, d2 - ep, o.allege + ep, o.allege + o.hauteur - ep, 0.02, materiau("#8fc3ea", choisi2, 0.45)),
-        ];
-        for (const p of parties) {
-          p.userData.selection = { famille, id: o.id };
-          groupe.add(p);
+        const t = typePorte(o.typeId);
+        const f = t?.fonctionnement ?? "battant";
+        const couleur = t?.couleur ?? couleurMateriau(o.materiau);
+        const panneau = materiau(couleur, choisi2);
+        const vitrage = t?.vitrage ?? 0;
+        const vantaux = f === "double-battant" ? [[d1, o.position - 0.005], [o.position + 0.005, d2]] : f === "pliant" ? [0, 1, 2, 3].map((k) => [d1 + (k * o.largeur) / 4 + 0.004, d1 + ((k + 1) * o.largeur) / 4 - 0.004]) : [[d1, d2]];
+        for (const [a, b] of vantaux) {
+          if (vitrage > 0) {
+            const zv = z2 - o.hauteur * vitrage;
+            ajouter(boite(mur, a, b, z1, zv, 0.05, panneau), s2);
+            ajouter(boite(mur, a, b, zv, z2, 0.05, panneau), s2); // cadre (masqué par la vitre)
+            ajouter(boite(mur, a + 0.06, b - 0.06, zv + 0.04, z2 - 0.06, 0.06, materiau("#8fc3ea", choisi2, 0.5)), s2);
+          } else ajouter(boite(mur, a, b, z1, z2, 0.05, panneau), s2);
         }
+        if (f === "sectionnelle") {
+          for (let k = 1; k < 5; k++) {
+            const z = z1 + (k * o.hauteur) / 5;
+            ajouter(boite(mur, d1, d2, z - 0.01, z + 0.01, 0.07, materiau(melanger(couleur, "#000000", 0.25), choisi2)), s2);
+          }
+        }
+      } else {
+        const t = typeFenetre(o.typeId);
+        const f = t?.fonctionnement ?? "battant";
+        const couleur = t?.couleur ?? couleurMateriau(o.materiau);
+        const cadre = materiau(couleur, choisi2);
+        const ep = 0.07;
+        const verre = materiau("#8fc3ea", choisi2, 0.45);
+        const parties = [
+          boite(mur, d1, d2, z1, z1 + ep, ep, cadre),
+          boite(mur, d1, d2, z2 - ep, z2, ep, cadre),
+          boite(mur, d1, d1 + ep, z1, z2, ep, cadre),
+          boite(mur, d2 - ep, d2, z1, z2, ep, cadre),
+        ];
+        const n = t?.vantaux ?? 2;
+        for (let k = 1; k < n; k++) {
+          const x = d1 + (k * o.largeur) / n;
+          parties.push(boite(mur, x - ep / 2, x + ep / 2, z1, z2, ep, cadre));
+        }
+        if (f === "nacos") {
+          for (let z = z1 + ep + 0.05; z < z2 - ep; z += 0.1) parties.push(boite(mur, d1 + ep, d2 - ep, z - 0.035, z + 0.035, 0.012, verre));
+        } else parties.push(boite(mur, d1 + ep, d2 - ep, z1 + ep, z2 - ep, 0.02, verre));
+        // Protections, côté extérieur
+        const protection = o.protection ?? t?.protection ?? "aucune";
+        const dec = sExt * (e2 + 0.03);
+        const bois = materiau("#7d8f6b", choisi2);
+        if (protection === "volets") {
+          parties.push(boite(mur, d1 - o.largeur / 2, d1, z1, z2, 0.03, bois, dec), boite(mur, d2, d2 + o.largeur / 2, z1, z2, 0.03, bois, dec));
+        } else if (protection === "volet-roulant") {
+          parties.push(boite(mur, d1, d2, z2 - 0.02, Math.min(mur.hauteur, z2 + 0.2), 0.2, materiau("#d8dcdf", choisi2), sExt * (e2 + 0.1)));
+        } else if (protection === "grille") {
+          const fer = materiau("#2f3439", choisi2);
+          for (let x = d1 + 0.1; x < d2 - 0.05; x += 0.12) parties.push(boite(mur, x - 0.008, x + 0.008, z1, z2, 0.016, fer, dec));
+          parties.push(boite(mur, d1, d2, z1 + 0.1, z1 + 0.12, 0.016, fer, dec), boite(mur, d1, d2, z2 - 0.12, z2 - 0.1, 0.016, fer, dec));
+        }
+        for (const p of parties) ajouter(p, s2);
       }
     }
   }
@@ -240,20 +355,46 @@ function construireBatiment(projet: Projet, selection: Selection, groupe: THREE.
     const g = new THREE.ExtrudeGeometry(forme, { depth: d.epaisseur, bevelEnabled: false });
     g.rotateX(-Math.PI / 2); // le plan (x, y) devient horizontal ; y du plan → -z
     g.translate(0, -d.epaisseur, 0);
-    const mesh = new THREE.Mesh(g, materiau(couleurMateriau(d.materiau), estSelectionne("dalles", d.id)));
-    mesh.userData.selection = { famille: "dalles", id: d.id };
-    groupe.add(mesh);
+    ajouter(new THREE.Mesh(g, materiau(couleurMateriau(d.materiau), estSelectionne("dalles", d.id))), { famille: "dalles", id: d.id });
   }
 
-  // Sols des pièces : une fine surface colorée selon le revêtement
+  // Sols des pièces : une fine surface avec la texture du revêtement
   for (const p of projet.pieces) {
     const forme = new THREE.Shape(p.contour.map((q) => new THREE.Vector2(q.x, q.y)));
     const g = new THREE.ShapeGeometry(forme);
     g.rotateX(-Math.PI / 2);
     g.translate(0, 0.02, 0); // légèrement au-dessus de la dalle
-    const mesh = new THREE.Mesh(g, materiau(couleurMateriau(p.materiauSol), estSelectionne("pieces", p.id)));
-    (mesh.material as THREE.Material).side = THREE.DoubleSide;
-    mesh.userData.selection = { famille: "pieces", id: p.id };
-    groupe.add(mesh);
+    const choisi = estSelectionne("pieces", p.id);
+    const mat = materiau(couleurMateriau(p.materiauSol), choisi);
+    const tex = choisi ? null : textureSol(p.materiauSol);
+    if (tex) {
+      mat.map = tex;
+      mat.color.set("#ffffff");
+    }
+    mat.side = THREE.DoubleSide;
+    ajouter(new THREE.Mesh(g, mat), { famille: "pieces", id: p.id });
+  }
+
+  // Mobilier : des boîtes et des cylindres assemblés (formes du catalogue)
+  for (const m of projet.mobilier) {
+    const choisi = estSelectionne("mobilier", m.id);
+    const sel: Selection = { famille: "mobilier", id: m.id };
+    const { solides } = formeMobilier(m);
+    const alt = dimensionsMobilier(m).altitude;
+    const angle = (m.rotation * Math.PI) / 180;
+    for (const s of solides) {
+      const centre = localVersPlan(m, s.cx, s.cy);
+      const mat = materiau(s.couleur, choisi, s.opacite);
+      let mesh: THREE.Mesh;
+      if (s.t === "b") {
+        mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(s.dx, 0.002), Math.max(s.dz, 0.002), Math.max(s.dy, 0.002)), mat);
+        mesh.position.set(centre.x, alt + s.z + s.dz / 2, -centre.y);
+      } else {
+        mesh = new THREE.Mesh(new THREE.CylinderGeometry(s.r, s.r, Math.max(s.h, 0.002), s.r > 0.3 ? 24 : 14), mat);
+        mesh.position.set(centre.x, alt + s.z + s.h / 2, -centre.y);
+      }
+      mesh.rotation.y = angle;
+      ajouter(mesh, sel);
+    }
   }
 }

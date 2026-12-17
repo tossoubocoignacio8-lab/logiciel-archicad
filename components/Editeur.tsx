@@ -8,12 +8,17 @@
  *   - l'élément sélectionné, l'outil actif, l'onglet affiché, le mode de travail ;
  *   - l'état du moteur IA.
  * Il sauvegarde automatiquement le projet dans le navigateur (localStorage).
+ * L'apparence (thème, disposition des panneaux...) vient de « Personnaliser mon espace ».
  */
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { verifierProjet, type Point, type Projet, type Selection } from "@/lib/modele/schema";
-import { projetExemple, projetVide, supprimer } from "@/lib/modele/operations";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { verifierProjet, type Famille, type Point, type Projet, type Selection } from "@/lib/modele/schema";
+import { dupliquer, migrerProjet, projetExemple, projetVide, supprimer, tourner } from "@/lib/modele/operations";
+import { DEFAUTS, objetCatalogue, typeFenetre, typeMur, typePorte, type Genre } from "@/lib/catalogue";
+import { palettePlan } from "@/lib/espace/themes";
+import { useEspace } from "@/lib/espace/useEspace";
 import { formatM } from "@/lib/modele/geometrie";
 import { genererIFC } from "@/lib/export/ifc";
 import { planSVGExport } from "@/lib/vues/plan-svg";
@@ -28,6 +33,7 @@ import {
 } from "@/lib/navigateur";
 import Plan2D, { type Outil } from "./Plan2D";
 import PanneauProprietes from "./PanneauProprietes";
+import Bibliotheque from "./Bibliotheque";
 import { ConceptionIA, DemandeIA, type EtatIA } from "./PanneauIA";
 import { VueCoupe, VueFacades } from "./VuesElevation";
 import { Icone, Logo } from "./Icones";
@@ -92,7 +98,22 @@ const ONGLETS: { id: Onglet; nom: string }[] = [
   { id: "coupe", nom: "Coupe" },
 ];
 
+const NOMS_FAMILLES: Record<Famille, string> = {
+  murs: "mur",
+  portes: "porte",
+  fenetres: "fenêtre",
+  dalles: "dalle",
+  pieces: "pièce",
+  mobilier: "meuble",
+};
+
 export default function Editeur() {
+  const [prefs, modifierPrefs] = useEspace();
+  const couleursPlan = useMemo(() => palettePlan(prefs), [prefs]);
+  const [genreBiblio, setGenreBiblio] = useState<Genre>("mobilier");
+  const [aPoser, setAPoser] = useState<string | null>(null); // élément de la bibliothèque « en main »
+  const [typesOutils, setTypesOutils] = useState({ mur: DEFAUTS.mur as string, porte: DEFAUTS.porte as string, fenetre: DEFAUTS.fenetre as string });
+  const [toast, setToast] = useState<{ texte: string; erreur: boolean } | null>(null);
   const [h, envoyer] = useReducer(reducteur, null, () => ({ passe: [], present: projetExemple(), futur: [] }));
   const projet = h.present;
   const [charge, setCharge] = useState(false);
@@ -112,6 +133,36 @@ export default function Editeur() {
 
   const lectureSeule = projet.statut === "valide";
 
+  // --- Petit message temporaire en haut du plan
+  const message = useCallback((texte: string, erreur = false) => setToast({ texte, erreur }), []);
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), toast.erreur ? 4500 : 2600);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  // --- Choix d'un élément dans la bibliothèque
+  const choisirCatalogue = (genre: Genre, id: string) => {
+    setMode("dessin");
+    setOnglet("plan");
+    if (genre === "murs" || genre === "portes" || genre === "fenetres") {
+      const cle = genre === "murs" ? "mur" : genre === "portes" ? "porte" : "fenetre";
+      setTypesOutils((t) => ({ ...t, [cle]: id }));
+      setOutil(cle);
+      setAPoser(null);
+      const nom = (genre === "murs" ? typeMur(id) : genre === "portes" ? typePorte(id) : typeFenetre(id))?.nom;
+      message(genre === "murs" ? `Outil Mur : ${nom}. Cliquez sur le plan pour dessiner.` : `${nom} : cliquez sur un mur pour la poser.`);
+      return;
+    }
+    if (aPoser === id) {
+      setAPoser(null);
+      return;
+    }
+    setAPoser(id);
+    setOutil("selection");
+    message("Cliquez sur le plan pour poser l'élément (ou glissez-le directement).");
+  };
+
   // --- Actions sur le projet
   const appliquer = useCallback((p: Projet, historique = true) => envoyer({ type: "appliquer", projet: p, historique }), []);
   const debutGeste = useCallback(() => envoyer({ type: "geste" }), []);
@@ -121,7 +172,7 @@ export default function Editeur() {
   // --- Chargement du projet sauvegardé (une fois, au démarrage)
   useEffect(() => {
     const local = chargerProjetLocal();
-    if (local) envoyer({ type: "remplacer", projet: local });
+    if (local) envoyer({ type: "remplacer", projet: migrerProjet(local) });
     setLigneCoupe(chargerCoupeLocale());
     setCharge(true);
     setCadrage((c) => c + 1);
@@ -164,6 +215,14 @@ export default function Editeur() {
       } else if (ctrl && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) {
         e.preventDefault();
         retablir();
+      } else if (ctrl && e.key.toLowerCase() === "d" && selection?.famille === "mobilier" && !lectureSeule) {
+        e.preventDefault();
+        const r = dupliquer(projet, "mobilier", selection.id);
+        appliquer(r.projet);
+        if (r.id) setSelection({ famille: "mobilier", id: r.id });
+      } else if (!ctrl && e.key.toLowerCase() === "t" && selection?.famille === "mobilier" && !lectureSeule) {
+        e.preventDefault();
+        appliquer(tourner(projet, selection.id, e.shiftKey ? -15 : 15));
       } else if ((e.key === "Delete" || e.key === "Backspace") && selection && !lectureSeule) {
         e.preventDefault();
         appliquer(supprimer(projet, selection.famille, selection.id));
@@ -172,6 +231,7 @@ export default function Editeur() {
         const o = OUTILS.find((x) => x.touche === e.key.toUpperCase());
         if (o) {
           setOutil(o.id);
+          setAPoser(null);
           setOnglet("plan");
         }
       }
@@ -203,7 +263,7 @@ export default function Editeur() {
       // Double vérification côté navigateur, par sécurité
       const verif = verifierProjet(donnees.projet);
       if (!verif.ok) throw new Error("Le plan reçu est invalide. Reformulez votre demande et réessayez.");
-      appliquer({ ...verif.projet, statut: "brouillon" });
+      appliquer({ ...migrerProjet(verif.projet), statut: "brouillon" });
       setSelection(null);
       setVerification(true);
       setMode("dessin");
@@ -243,7 +303,7 @@ export default function Editeur() {
     try {
       const verif = verifierProjet(JSON.parse(await fichier.text()));
       if (!verif.ok) return alert(`Fichier invalide :\n- ${verif.erreurs.slice(0, 5).join("\n- ")}`);
-      appliquer(verif.projet);
+      appliquer(migrerProjet(verif.projet));
       setSelection(null);
       setCadrage((c) => c + 1);
     } catch {
@@ -269,10 +329,36 @@ export default function Editeur() {
 
   const selectionTexte = (() => {
     if (!selection) return null;
-    const noms = { murs: "mur", portes: "porte", fenetres: "fenêtre", dalles: "dalle", pieces: "pièce" } as const;
     const piece = selection.famille === "pieces" ? projet.pieces.find((p) => p.id === selection.id) : null;
-    return piece ? `pièce « ${piece.nom} »` : `${noms[selection.famille]} (${selection.id})`;
+    if (piece) return `pièce « ${piece.nom} »`;
+    const meuble = selection.famille === "mobilier" ? projet.mobilier.find((m) => m.id === selection.id) : null;
+    if (meuble) return `${objetCatalogue(meuble.catalogueId)?.nom ?? "meuble"} (${meuble.id})`;
+    return `${NOMS_FAMILLES[selection.famille]} (${selection.id})`;
   })();
+
+  /** La barre d'outils de dessin (verticale ou horizontale) */
+  const barreOutils = (horizontale: boolean) => (
+    <nav className={`outils${horizontale ? " horizontale" : ""}`} aria-label="Outils de dessin">
+      {OUTILS.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          className={outil === o.id && onglet === "plan" && !aPoser ? "actif" : ""}
+          disabled={lectureSeule}
+          onClick={() => {
+            setOutil(o.id);
+            setAPoser(null);
+            setOnglet("plan");
+          }}
+          title={`${o.nom} (${o.touche})`}
+          data-outil={o.id}
+        >
+          {Icone[o.id]()}
+          <span>{o.nom}</span>
+        </button>
+      ))}
+    </nav>
+  );
 
   return (
     <div className="app">
@@ -354,6 +440,9 @@ export default function Editeur() {
               }}
             />
           </div>
+          <Link href="/personnaliser" className="icone" title="Personnaliser mon espace (thème, couleurs, disposition)" aria-label="Personnaliser mon espace" data-testid="lien-personnaliser">
+            <Icone.reglages />
+          </Link>
           {lectureSeule ? (
             <button type="button" className="bouton" onClick={() => appliquer({ ...projet, statut: "brouillon" })}>
               Reprendre la modification
@@ -389,36 +478,45 @@ export default function Editeur() {
         </div>
       )}
 
-      <div className="corps">
-        {/* ===================== Colonne de gauche ===================== */}
-        <aside className={`gauche ${mode === "ia" ? "large" : ""}`}>
-          {mode === "ia" ? (
+      <div className={`corps${prefs.proprietes === "gauche" ? " proprietes-gauche" : ""}`}>
+        {/* ===================== Outils (à gauche, si choisi) ===================== */}
+        {mode === "dessin" && prefs.barreOutils === "gauche" && <aside className="cote-outils">{barreOutils(false)}</aside>}
+
+        {/* ===================== Bibliothèque (ou conception par l'IA) ===================== */}
+        {mode === "ia" ? (
+          <aside className="colonne-biblio large">
             <ConceptionIA etat={etatIA} onEnvoyer={(t) => demanderIA("concevoir", t)} />
-          ) : (
-            <nav className="outils" aria-label="Outils de dessin">
-              {OUTILS.map((o) => (
-                <button
-                  key={o.id}
-                  type="button"
-                  className={outil === o.id && onglet === "plan" ? "actif" : ""}
-                  disabled={lectureSeule}
-                  onClick={() => {
-                    setOutil(o.id);
-                    setOnglet("plan");
-                  }}
-                  title={`${o.nom} (${o.touche})`}
-                  data-outil={o.id}
-                >
-                  {Icone[o.id]()}
-                  <span>{o.nom}</span>
-                </button>
-              ))}
-            </nav>
-          )}
-        </aside>
+          </aside>
+        ) : prefs.biblioRepliee ? (
+          <aside className="colonne-biblio replie">
+            <button type="button" className="bouton-replier" onClick={() => modifierPrefs({ biblioRepliee: false })} title="Ouvrir la bibliothèque" aria-label="Ouvrir la bibliothèque">
+              <Icone.bibliotheque />
+            </button>
+            <button type="button" className="etiquette-verticale" onClick={() => modifierPrefs({ biblioRepliee: false })}>
+              Bibliothèque
+            </button>
+          </aside>
+        ) : (
+          <aside className="colonne-biblio">
+            <div className="entete-panneau">
+              <h2>Bibliothèque</h2>
+              <button type="button" className="bouton-replier" onClick={() => modifierPrefs({ biblioRepliee: true })} title="Replier la bibliothèque" aria-label="Replier la bibliothèque">
+                <Icone.replier />
+              </button>
+            </div>
+            <Bibliotheque
+              genre={genreBiblio}
+              onGenre={setGenreBiblio}
+              actifs={[aPoser ?? "", ...(outil === "mur" ? [typesOutils.mur] : outil === "porte" ? [typesOutils.porte] : outil === "fenetre" ? [typesOutils.fenetre] : [])]}
+              desactive={lectureSeule}
+              onChoisir={choisirCatalogue}
+            />
+          </aside>
+        )}
 
         {/* ===================== Zone centrale : les vues ===================== */}
         <main className="centre">
+          {mode === "dessin" && prefs.barreOutils === "haut" && barreOutils(true)}
           <nav className="onglets" role="tablist" aria-label="Vues">
             {ONGLETS.map((o) => (
               <button key={o.id} type="button" role="tab" aria-selected={onglet === o.id} className={onglet === o.id ? "actif" : ""} onClick={() => setOnglet(o.id)}>
@@ -427,6 +525,11 @@ export default function Editeur() {
             ))}
           </nav>
           <div className="vue">
+            {toast && (
+              <div className={`toast${toast.erreur ? " erreur" : ""}`} role="status" data-testid="toast">
+                {toast.texte}
+              </div>
+            )}
             {onglet === "plan" && (
               <Plan2D
                 key={cadrage}
@@ -444,9 +547,19 @@ export default function Editeur() {
                   if (l) setOnglet("coupe");
                 }}
                 onCurseur={setCurseur}
+                couleurs={couleursPlan}
+                pasGrille={prefs.pasGrille}
+                typeMurOutil={typesOutils.mur}
+                typePorteOutil={typesOutils.porte}
+                typeFenetreOutil={typesOutils.fenetre}
+                aPoser={aPoser}
+                onPose={() => setAPoser(null)}
+                onMessage={message}
               />
             )}
-            {onglet === "3d" && <Vue3D key={cadrage} projet={projet} selection={selection} animation={lectureSeule} onSelection={setSelection} />}
+            {onglet === "3d" && (
+              <Vue3D key={cadrage} projet={projet} selection={selection} animation={lectureSeule} onSelection={setSelection} fond={prefs.couleurs.fond} />
+            )}
             {onglet === "facades" && <VueFacades projet={projet} />}
             {onglet === "coupe" && (
               <VueCoupe
@@ -462,20 +575,41 @@ export default function Editeur() {
           </div>
         </main>
 
-        {/* ===================== Colonne de droite ===================== */}
-        <aside className="droite">
-          <PanneauProprietes
-            projet={projet}
-            selection={selection}
-            lectureSeule={lectureSeule}
-            onAppliquer={(p) => appliquer(p)}
-            onSelection={setSelection}
-            onNouveau={nouveau}
-          />
-          {mode === "dessin" && !lectureSeule && (
-            <DemandeIA etat={etatIA} selectionTexte={selectionTexte} onEnvoyer={(t) => demanderIA("modifier", t)} />
-          )}
-        </aside>
+        {/* ===================== Propriétés ===================== */}
+        {prefs.proprietesRepliee ? (
+          <aside className="droite replie">
+            <button type="button" className="bouton-replier" onClick={() => modifierPrefs({ proprietesRepliee: false })} title="Ouvrir les propriétés" aria-label="Ouvrir les propriétés">
+              <Icone.replier sens="ouvrir" />
+            </button>
+            <button type="button" className="etiquette-verticale" onClick={() => modifierPrefs({ proprietesRepliee: false })}>
+              Propriétés
+            </button>
+          </aside>
+        ) : (
+          <aside className="droite">
+            <div className="entete-panneau">
+              <span />
+              <button type="button" className="bouton-replier" onClick={() => modifierPrefs({ proprietesRepliee: true })} title="Replier les propriétés" aria-label="Replier les propriétés">
+                <Icone.replier />
+              </button>
+            </div>
+            <PanneauProprietes
+              projet={projet}
+              selection={selection}
+              lectureSeule={lectureSeule}
+              onAppliquer={(p) => appliquer(p)}
+              onSelection={setSelection}
+              onNouveau={nouveau}
+              onOuvrirBibliotheque={(g) => {
+                setGenreBiblio(g);
+                if (prefs.biblioRepliee) modifierPrefs({ biblioRepliee: false });
+              }}
+            />
+            {mode === "dessin" && !lectureSeule && (
+              <DemandeIA etat={etatIA} selectionTexte={selectionTexte} onEnvoyer={(t) => demanderIA("modifier", t)} />
+            )}
+          </aside>
+        )}
       </div>
 
       {/* ===================== Barre du bas ===================== */}
@@ -483,7 +617,7 @@ export default function Editeur() {
         <span className="coord">{curseur ? `x ${formatM(curseur.x)} m · y ${formatM(curseur.y)} m` : "—"}</span>
         <label className="bascule">
           <input type="checkbox" checked={aimantation} onChange={(e) => setAimantation(e.target.checked)} />
-          <Icone.aimant /> Aimantation (trame 10 cm)
+          <Icone.aimant /> Aimantation (trame {formatM(prefs.pasGrille * 100, 0)} cm)
         </label>
         <span className={`sauvegarde ${sauvegarde}`} data-testid="sauvegarde">
           {sauvegarde === "ok" ? "✓ Enregistré dans ce navigateur" : sauvegarde === "attente" ? "Enregistrement…" : "⚠ Sauvegarde impossible (navigation privée ?)"}

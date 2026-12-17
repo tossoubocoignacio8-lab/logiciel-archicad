@@ -1,0 +1,26 @@
+{
+  "$commentaire": "Revêtements de sol. motif : carreaux | lames | uni | terrazzo | dalles. format = [largeur, longueur] d'un carreau ou d'une lame, en mètres. alias = anciens noms acceptés.",
+  "elements": [
+    { "id": "sol-carrelage-20x20", "nom": "Carrelage 20 × 20 cm (terre cuite)", "categorie": "Carrelage", "couleur": "#C9785A", "motif": "carreaux", "format": [0.2, 0.2], "epaisseur": 0.012, "ifc": { "materiau": "Carrelage terre cuite" } },
+    { "id": "sol-carrelage-30x30", "nom": "Carrelage 30 × 30 cm", "categorie": "Carrelage", "couleur": "#D8CDBB", "motif": "carreaux", "format": [0.3, 0.3], "epaisseur": 0.01, "ifc": { "materiau": "Carrelage céramique" } },
+    { "id": "sol-carrelage-45x45", "nom": "Carrelage 45 × 45 cm", "categorie": "Carrelage", "couleur": "#D9D2C3", "motif": "carreaux", "format": [0.45, 0.45], "epaisseur": 0.01, "alias": ["carrelage"], "ifc": { "materiau": "Carrelage céramique" } },
+    { "id": "sol-carrelage-60x60", "nom": "Carrelage 60 × 60 cm", "categorie": "Carrelage", "couleur": "#E3DED4", "motif": "carreaux", "format": [0.6, 0.6], "epaisseur": 0.01, "ifc": { "materiau": "Carrelage céramique" } },
+    { "id": "sol-carrelage-30x60", "nom": "Carrelage 30 × 60 cm", "categorie": "Carrelage", "couleur": "#CFC8BC", "motif": "carreaux", "format": [0.3, 0.6], "epaisseur": 0.01, "ifc": { "materiau": "Carrelage céramique" } },
+    { "id": "sol-gres-60x60", "nom": "Grès cérame 60 × 60 cm gris", "categorie": "Grès cérame", "couleur": "#B9BBB8", "motif": "carreaux", "format": [0.6, 0.6], "epaisseur": 0.01, "ifc": { "materiau": "Grès cérame" } },
+    { "id": "sol-gres-60x120", "nom": "Grès cérame 60 × 120 cm effet marbre", "categorie": "Grès cérame", "couleur": "#EEEBE6", "motif": "carreaux", "format": [0.6, 1.2], "epaisseur": 0.01, "ifc": { "materiau": "Grès cérame" } },
+    { "id": "sol-gres-bois-20x120", "nom": "Grès cérame imitation bois 20 × 120 cm", "categorie": "Grès cérame", "couleur": "#B48B62", "motif": "lames", "format": [0.2, 1.2], "epaisseur": 0.01, "ifc": { "materiau": "Grès cérame" } },
+    { "id": "sol-parquet-chene", "nom": "Parquet chêne", "categorie": "Parquet", "couleur": "#D4A96A", "motif": "lames", "format": [0.14, 1.2], "epaisseur": 0.014, "alias": ["parquet"], "ifc": { "materiau": "Parquet chêne" } },
+    { "id": "sol-parquet-iroko", "nom": "Parquet iroko", "categorie": "Parquet", "couleur": "#A5713E", "motif": "lames", "format": [0.12, 0.9], "epaisseur": 0.014, "ifc": { "materiau": "Parquet iroko" } },
+    { "id": "sol-parquet-teck", "nom": "Parquet teck", "categorie": "Parquet", "couleur": "#B98450", "motif": "lames", "format": [0.12, 0.9], "epaisseur": 0.014, "ifc": { "materiau": "Parquet teck" } },
+    { "id": "sol-beton-cire-gris", "nom": "Béton ciré gris", "categorie": "Béton ciré", "couleur": "#9EA2A4", "motif": "uni", "epaisseur": 0.003, "ifc": { "materiau": "Béton ciré" } },
+    { "id": "sol-beton-cire-clair", "nom": "Béton ciré clair", "categorie": "Béton ciré", "couleur": "#D3CFC8", "motif": "uni", "epaisseur": 0.003, "ifc": { "materiau": "Béton ciré" } },
+    { "id": "sol-terrazzo", "nom": "Terrazzo blanc", "categorie": "Terrazzo", "couleur": "#E7E2DA", "motif": "terrazzo", "format": [0.4, 0.4], "epaisseur": 0.02, "ifc": { "materiau": "Terrazzo" } },
+    { "id": "sol-terrazzo-gris", "nom": "Terrazzo gris", "categorie": "Terrazzo", "couleur": "#BDBAB3", "motif": "terrazzo", "format": [0.4, 0.4], "epaisseur": 0.02, "ifc": { "materiau": "Terrazzo" } },
+    { "id": "sol-pierre-travertin", "nom": "Pierre naturelle – travertin", "categorie": "Pierre naturelle", "couleur": "#E0CDAE", "motif": "dalles", "format": [0.4, 0.6], "epaisseur": 0.015, "ifc": { "materiau": "Travertin" } },
+    { "id": "sol-pierre-ardoise", "nom": "Pierre naturelle – ardoise", "categorie": "Pierre naturelle", "couleur": "#5D6268", "motif": "dalles", "format": [0.3, 0.6], "epaisseur": 0.012, "ifc": { "materiau": "Ardoise" } },
+    { "id": "sol-vinyle-lames", "nom": "Vinyle en lames", "categorie": "Vinyle", "couleur": "#C7A57E", "motif": "lames", "format": [0.18, 1.2], "epaisseur": 0.005, "ifc": { "materiau": "Vinyle" } },
+    { "id": "sol-vinyle-uni", "nom": "Vinyle en rouleau uni", "categorie": "Vinyle", "couleur": "#B8C2C9", "motif": "uni", "epaisseur": 0.003, "ifc": { "materiau": "Vinyle" } },
+    { "id": "sol-moquette-grise", "nom": "Moquette grise", "categorie": "Moquette", "couleur": "#8F949A", "motif": "uni", "epaisseur": 0.008, "ifc": { "materiau": "Moquette" } },
+    { "id": "sol-moquette-beige", "nom": "Moquette beige", "categorie": "Moquette", "couleur": "#CBB99D", "motif": "uni", "epaisseur": 0.008, "ifc": { "materiau": "Moquette" } }
+  ]
+}

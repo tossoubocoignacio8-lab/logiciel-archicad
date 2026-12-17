@@ -86,6 +86,23 @@ export const Icone = {
       <path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z" />
     </svg>
   ),
+  bibliotheque: () => (
+    <svg {...base}>
+      <path d="M4 4h4v16H4zM10 4h4v16h-4zM16 5l3.5-1 3 15-3.5 1z" />
+    </svg>
+  ),
+  reglages: () => (
+    <svg {...base}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" />
+    </svg>
+  ),
+  /** Flèche « replier » (vers la gauche) ou « ouvrir » (vers la droite) */
+  replier: ({ sens = "replier" }: { sens?: "replier" | "ouvrir" } = {}) => (
+    <svg {...base} width={16} height={16}>
+      <path d={sens === "replier" ? "M14 6l-6 6 6 6" : "M10 6l6 6-6 6"} />
+    </svg>
+  ),
   ia: () => (
     <svg {...base}>
       <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" />
@@ -98,10 +115,9 @@ export const Icone = {
 export function Logo() {
   return (
     <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden>
-      <rect x="1" y="1" width="30" height="30" rx="8" fill="#14365d" />
-      <path d="M7 15l9-7 9 7v10H7z" fill="none" stroke="#7cc4ff" strokeWidth="2" strokeLinejoin="round" />
-      <path d="M7 15h18M12 25V15M20 25V15" stroke="#ffffff" strokeWidth="1.5" />
-      <circle cx="16" cy="11.5" r="1.6" fill="#ffd166" />
+      <rect className="logo-fond" x="1" y="1" width="30" height="30" rx="8" fill="#2563eb" />
+      <path className="logo-trait" d="M7 15l9-7 9 7v10H7z" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinejoin="round" />
+      <path className="logo-trait" d="M7 15h18M12 25V15M20 25V15" stroke="#ffffff" strokeWidth="1.5" strokeOpacity=".75" />
     </svg>
   );
 }
