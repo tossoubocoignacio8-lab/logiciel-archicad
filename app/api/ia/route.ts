@@ -12,8 +12,9 @@ import { genererProjet, messageErreur } from "@/lib/ia/moteur";
 import { descriptionFournisseur } from "@/lib/ia/fournisseur";
 import { FAMILLES, ProjetSchema, type Famille } from "@/lib/modele/schema";
 
-// Laisse jusqu'à 60 secondes à l'IA (une maison complète peut prendre du temps)
-export const maxDuration = 60;
+// Laisse jusqu'à 120 secondes à l'IA (une maison complète, meublée, peut prendre du temps).
+// Possible sur l'offre gratuite de Vercel grâce à « Fluid compute » (activé par défaut).
+export const maxDuration = 120;
 export const dynamic = "force-dynamic";
 
 // Forme attendue de la requête envoyée par le navigateur

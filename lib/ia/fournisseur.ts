@@ -45,14 +45,14 @@ const MODELES_SECOURS = ["gemini-2.5-flash", "gemini-flash-lite-latest"];
 const BUDGET_REFLEXION = Number(process.env.GEMINI_THINKING_BUDGET ?? 1024);
 
 /** Temps maximum accordé au modèle principal : au-delà, on passe au modèle de secours le plus rapide */
-const PLAFOND_PRINCIPAL_MS = 38_000;
+const PLAFOND_PRINCIPAL_MS = 75_000;
 
 /** Nom du modèle Claude (utilisé seulement si FOURNISSEUR = "claude") */
 const MODELE_CLAUDE = "claude-opus-5-5";
 
 /** Temps maximum laissé à l'IA pour répondre, toutes tentatives comprises (millisecondes).
- *  Doit rester sous la limite de Vercel (maxDuration = 60 s dans app/api/ia/route.ts). */
-export const DELAI_MAX_MS = 55_000;
+ *  Doit rester sous la limite de Vercel (maxDuration = 120 s dans app/api/ia/route.ts). */
+export const DELAI_MAX_MS = 110_000;
 
 // ============================================================================
 // Les erreurs possibles, avec un code simple que l'interface sait expliquer

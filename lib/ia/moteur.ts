@@ -205,7 +205,7 @@ export async function genererProjet(d: DemandeIA): Promise<ReponseIA> {
     message += `\nConçois un nouveau projet complet à partir de zéro.\n`;
   }
 
-  // Heure limite commune à toutes les tentatives (Vercel coupe la fonction à 60 s)
+  // Heure limite commune à toutes les tentatives (Vercel coupe la fonction à 120 s)
   const finAvant = Date.now() + DELAI_MAX_MS;
   let erreursPrecedentes: string[] = [];
   let dernierProjet: unknown = null;

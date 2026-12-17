@@ -83,7 +83,7 @@ vantaux des fenêtres, volets, hachures d'isolant), en **3D**, sur les **façade
 1. Cliquez sur **L'IA conçoit**.
 2. Décrivez le projet en français, par exemple :
    *« maison de plain-pied de 120 m², 3 chambres, salon ouvert sur la cuisine, 2 salles d'eau »*.
-3. Cliquez sur **Concevoir le plan** (10 à 60 secondes).
+3. Cliquez sur **Concevoir le plan** (10 secondes à 2 minutes).
 4. L'IA dessine le plan complet puis vous rend la main en **mode vérification** (bandeau orange) :
    modifiez à la main avec les outils, ou redemandez à l'IA. « Refuser la proposition » revient au plan précédent.
 
