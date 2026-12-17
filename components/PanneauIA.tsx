@@ -45,7 +45,7 @@ function Statut({ etat }: { etat: EtatIA }) {
       {etat.enCours && (
         <p className="attente" role="status">
           <span className="rouage" aria-hidden /> L&apos;IA travaille… {secondes} s
-          {secondes > 15 && <em> (une maison complète peut prendre jusqu&apos;à une minute)</em>}
+          {secondes > 15 && <em> (une maison complète peut prendre jusqu&apos;à deux minutes)</em>}
         </p>
       )}
       {etat.erreur && (
