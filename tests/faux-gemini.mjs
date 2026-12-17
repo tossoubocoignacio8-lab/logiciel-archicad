@@ -11,6 +11,7 @@
 //   « tout-surcharge »   → tous les modèles répondent 503
 //   « invalide-puis-ok » → 1re réponse incohérente, 2e réponse correcte
 //   « toujours-invalide »→ réponses toujours incohérentes
+//   « lent »             → le modèle principal ne répond pas avant 50 s, le modèle « lite » répond vite
 //   « carrelage 60 »     → (modifier) sol en carrelage 60×60 dans le séjour / salon
 //   « meuble »           → (modifier) un lit, deux chevets et un meuble INVENTÉ (qui doit être retiré)
 //   sinon                → une maison simple (mode concevoir) ou le projet + une fenêtre (mode modifier)
@@ -80,6 +81,8 @@ createServer((req, res) => {
       res.writeHead(503, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { code: 503, status: "UNAVAILABLE", message: "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later." } }));
     };
+    if (demande.includes("lent") && !req.url.includes("lite")) return setTimeout(() => repondreTexte(res, JSON.stringify({ message: "trop tard", projet: maison() })), 50000);
+    if (requete.generationConfig?.thinkingConfig?.thinkingBudget === undefined) console.log("(sans réglage de réflexion)");
     if (demande.includes("tout-surcharge")) return surcharge503();
     if (demande.includes("surcharge") && !req.url.includes("gemini-2.5-flash")) return surcharge503();
 

@@ -219,7 +219,14 @@ export async function genererProjet(d: DemandeIA): Promise<ReponseIA> {
         `Renvoie le JSON complet corrigé, en respectant strictement le format.`;
     }
 
-    const texte = await appelerIA(CONSIGNE, texteMessage, finAvant);
+    let texte: string;
+    try {
+      texte = await appelerIA(CONSIGNE, texteMessage, finAvant);
+    } catch (e) {
+      // Plus de temps pour un 2e essai : on tente la réparation du 1er plan (plus bas)
+      if (tentative === 2 && e instanceof ErreurIA && e.code === "delai" && dernierProjet) break;
+      throw e;
+    }
 
     let brut: unknown;
     try {

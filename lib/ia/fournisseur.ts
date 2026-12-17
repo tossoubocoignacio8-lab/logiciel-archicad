@@ -37,6 +37,16 @@ const MODELE_GEMINI = process.env.GEMINI_MODEL || "gemini-flash-latest";
  */
 const MODELES_SECOURS = ["gemini-2.5-flash", "gemini-flash-lite-latest"];
 
+/**
+ * « Réflexion » de Gemini avant de répondre (en jetons). Sans limite, les modèles Flash récents
+ * réfléchissent longtemps et dépassent le délai de Vercel. 0 = pas de réflexion (plus rapide).
+ * Modifiable sans toucher au code avec la variable GEMINI_THINKING_BUDGET.
+ */
+const BUDGET_REFLEXION = Number(process.env.GEMINI_THINKING_BUDGET ?? 1024);
+
+/** Temps maximum accordé au modèle principal : au-delà, on passe au modèle de secours le plus rapide */
+const PLAFOND_PRINCIPAL_MS = 38_000;
+
 /** Nom du modèle Claude (utilisé seulement si FOURNISSEUR = "claude") */
 const MODELE_CLAUDE = "claude-opus-5-5";
 
@@ -103,16 +113,28 @@ async function appelerGemini(consigne: string, message: string, finAvant: number
   if (!cle) throw new ErreurIA("cle_absente", "Clé GEMINI_API_KEY absente");
 
   const essais = [MODELE_GEMINI, MODELE_GEMINI, ...MODELES_SECOURS.filter((m) => m !== MODELE_GEMINI)];
+  const plusRapide = MODELES_SECOURS.at(-1)!;
   let derniere: ErreurIA | null = null;
   for (let i = 0; i < essais.length; i++) {
     const modele = essais[i];
     const secours = i >= 2;
+    // Le modèle principal ne doit pas consommer tout le temps : on garde de quoi essayer le secours
+    const limite = secours ? finAvant : Math.min(finAvant, Date.now() + PLAFOND_PRINCIPAL_MS);
     try {
-      return await appelerUnModeleGemini(consigne, message, modele, cle, finAvant);
+      return await appelerUnModeleGemini(consigne, message, modele, cle, limite);
     } catch (e) {
       if (!(e instanceof ErreurIA)) throw e;
       // Un modèle de secours inexistant : on passe au suivant
       if (secours && e.code === "modele_introuvable") continue;
+      // Trop lent : on tente directement le modèle le plus rapide avec le temps qui reste
+      if (e.code === "delai" && modele !== plusRapide && finAvant - Date.now() > 10_000) {
+        console.warn(`[IA] ${modele} trop lent, passage à ${plusRapide}…`);
+        try {
+          return await appelerUnModeleGemini(consigne, message, plusRapide, cle, finAvant);
+        } catch (e2) {
+          throw e2 instanceof ErreurIA && e2.code === "modele_introuvable" ? e : e2;
+        }
+      }
       // Toute autre erreur que la surcharge passagère est définitive (quota, clé...)
       if (!e.reessayable) throw e;
       derniere = e;
@@ -134,9 +156,8 @@ async function appelerUnModeleGemini(
   const base = process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta";
   const url = `${base}/models/${encodeURIComponent(modele)}:generateContent`;
 
-  let reponse: Response;
-  try {
-    reponse = await fetch(url, {
+  const envoyer = (avecReflexion: boolean) =>
+    fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": cle },
       body: JSON.stringify({
@@ -146,10 +167,20 @@ async function appelerUnModeleGemini(
           responseMimeType: "application/json", // on demande du JSON pur
           temperature: 0.4,
           maxOutputTokens: 32768,
+          ...(avecReflexion ? { thinkingConfig: { thinkingBudget: BUDGET_REFLEXION } } : {}),
         },
       }),
       signal: AbortSignal.timeout(tempsRestant(finAvant)),
     });
+
+  let reponse: Response;
+  try {
+    reponse = await envoyer(Number.isFinite(BUDGET_REFLEXION) && BUDGET_REFLEXION >= 0);
+    // Un modèle qui ne connaît pas le réglage de réflexion : on renvoie la demande sans lui
+    if (reponse.status === 400) {
+      const t = await reponse.clone().text();
+      if (/thinking/i.test(t)) reponse = await envoyer(false);
+    }
   } catch (e) {
     if (e instanceof ErreurIA) throw e;
     if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) {
