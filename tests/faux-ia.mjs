@@ -12,7 +12,7 @@
 //   panne       → 503 « surchargé »
 //   lent        → répond après 3 s (au-delà du délai réglé pour les tests)
 //   invalide    → texte qui n'est pas du JSON
-//   introuvable → 404 pour les identifiants « v4-flash » / « kimi-k2.5 » (les suivants répondent)
+//   introuvable → 404 pour les identifiants « v4.1-flash » / « kimi-k3.1 » (les suivants répondent)
 // GET /journal : la liste des appels reçus (fournisseur, modèle) ; DELETE /journal la vide.
 
 import { createServer } from "node:http";
@@ -77,7 +77,7 @@ createServer((req, res) => {
     if (mode === "minute") return json(res, 429, { error: { message: "Rate limit reached: requests per minute. Please try again in 20s." } });
     if (mode === "credit") return json(res, 402, { error: { message: "Insufficient credits" } });
     if (mode === "panne") return json(res, 503, { error: { message: "Service overloaded" } });
-    if (mode === "introuvable" && /v4-flash|kimi-k2\.5|glm-4\.7-flash|gpt-oss/.test(r.model)) return json(res, 404, { error: { message: `The model ${r.model} does not exist` } });
+    if (mode === "introuvable" && /v4\.1-flash|kimi-k3\.1|glm-4\.7-flash|gpt-oss/.test(r.model)) return json(res, 404, { error: { message: `The model ${r.model} does not exist` } });
     if (mode === "invalide") return repondre("Désolé, je ne peux pas répondre en JSON aujourd'hui.");
     if (mode === "lent") return setTimeout(() => repondre(reponseOK(consigne, message)), 3000);
     // Z.ai : une seule requête à la fois (on mesure si le relais respecte la file)

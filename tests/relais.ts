@@ -79,7 +79,7 @@ async function main() {
     await regler({ ...TOUS_OK, nvidia: "introuvable" });
     reinitialiserSuivi();
     r = await conception();
-    ok(r.ia.fournisseur === "NVIDIA" && !r.ia.id.includes("v4-flash"), `identifiant de modèle introuvable → identifiant suivant (${r.ia.id})`);
+    ok(r.ia.fournisseur === "NVIDIA" && !r.ia.id.includes("v4.1-flash"), `identifiant de modèle introuvable → identifiant suivant (${r.ia.id})`);
 
     await regler({ ...TOUS_OK, nvidia: "credit", groq: "minute" });
     reinitialiserSuivi();

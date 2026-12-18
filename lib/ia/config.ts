@@ -123,27 +123,29 @@ export const MODELES: Modele[] = [
     cle: "nvidia-deepseek",
     fournisseur: "nvidia",
     nom: "DeepSeek V4",
-    ids: ["deepseek-ai/deepseek-v4-flash", "deepseek-ai/deepseek-v4-pro", "deepseek-ai/deepseek-v4", "deepseek-ai/deepseek-v3.2", "deepseek-ai/deepseek-v3.1-terminus", "deepseek-ai/deepseek-v3.1"],
+    // Décembre 2026 : deepseek-v4-flash est en fin de vie (410) et aucun DeepSeek n'est plus annoncé
+    // dans le catalogue NVIDIA. On essaie les noms probables ; s'ils n'existent pas, le relais passe à Kimi.
+    ids: ["deepseek-ai/deepseek-v4.1-flash", "deepseek-ai/deepseek-v4-pro"],
     extra: { chat_template_kwargs: { thinking: false } },
   },
   {
     cle: "nvidia-kimi",
     fournisseur: "nvidia",
     nom: "Kimi",
-    ids: ["moonshotai/kimi-k2.5", "moonshotai/kimi-k2-instruct-0905", "moonshotai/kimi-k2-instruct"],
+    ids: ["moonshotai/kimi-k3.1-pro"], // vérifié dans le catalogue NVIDIA (décembre 2026)
   },
   {
     cle: "nvidia-glm",
     fournisseur: "nvidia",
     nom: "GLM-5",
-    ids: ["z-ai/glm-5", "zai-org/glm-5", "z-ai/glm4.7", "zai-org/glm-4.7"],
+    ids: ["z-ai/glm-5.3-flash"], // vérifié dans le catalogue NVIDIA (décembre 2026)
     extra: { chat_template_kwargs: { enable_thinking: false } },
   },
   {
     cle: "nvidia-qwen",
     fournisseur: "nvidia",
     nom: "Qwen",
-    ids: ["qwen/qwen3.5-397b-a17b", "qwen/qwen3-next-80b-a3b-instruct", "qwen/qwen3-235b-a22b"],
+    ids: ["qwen/qwen4-35b-a3b"], // vérifié dans le catalogue NVIDIA (décembre 2026)
   },
   {
     cle: "groq-gpt-oss",
@@ -174,7 +176,8 @@ export const MODELES: Modele[] = [
     fournisseur: "openrouter",
     nom: "OpenRouter (gratuit)",
     // UNIQUEMENT des identifiants qui finissent par « :free » (vérifié dans le code)
-    ids: ["deepseek/deepseek-chat-v3.1:free", "qwen/qwen3-235b-a22b:free", "meta-llama/llama-3.3-70b-instruct:free", "openai/gpt-oss-120b:free", "z-ai/glm-4.5-air:free"],
+    // vérifiés dans le catalogue OpenRouter (décembre 2026)
+    ids: ["z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free"],
   },
   {
     cle: "gemini-flash",
