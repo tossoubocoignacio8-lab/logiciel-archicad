@@ -158,7 +158,7 @@ Renvoie un programme corrigé.`,
       throw e2;
     }
   }
-  if (plan.avertissements.length) message += ` ${plan.avertissements.join(" ")}`;
+  if (plan.avertissements.length) message = `${message.trim().replace(/[.!?…]?$/, ".")} ${plan.avertissements.join(" ")}`;
   return { projet: plan.projet, message, tentatives, verification: plan.verification, ia, depuisCache, programme, variante: plan.variante, nbVariantes: NB_VARIANTES, retourVers };
 }
 
