@@ -1,0 +1,69 @@
+{
+  "statut": 200,
+  "totalNavigateurMs": 10644,
+  "dureeServeurMs": 10313,
+  "ia": {
+    "fournisseur": "Groq",
+    "modele": "gpt-oss-120b",
+    "id": "openai/gpt-oss-120b"
+  },
+  "appels": 2,
+  "essais": [
+    "DeepSeek V4 : aucun identifiant de modèle valide",
+    "Kimi (moonshotai/kimi-k3.1-pro) : delai — aucun morceau de réponse en 8 s (moonshotai/kimi-k3.1-pro)",
+    "gpt-oss-120b (openai/gpt-oss-120b) : OK en 1.2 s"
+  ],
+  "depuisCache": false,
+  "tentatives": 1,
+  "message": "Maison plain-pied de 120 m² avec salon ouvert sur la cuisine, 3 chambres et 2 salles d'eau. Faute de place, non posé : Table de chevet (Chambre 1).",
+  "rapport": {
+    "nbErreurs": 0,
+    "nbAvertissements": 3,
+    "problemes": [
+      "avertissement — Lit double « meuble-8 » : un seul côté accessible (70 cm conseillés des deux côtés).",
+      "avertissement — Armoire 2 portes « meuble-16 » masque en partie la fenêtre « fenetre-13 ».",
+      "avertissement — Armoire 2 portes « meuble-20 » masque en partie la fenêtre « fenetre-14 »."
+    ],
+    "controles": [
+      "OK — Murs sans doublon ni croisement",
+      "OK — Portes et fenêtres entièrement dans leur mur, loin des angles",
+      "OK — Aucune porte ou fenêtre superposée",
+      "OK — Fenêtres seulement dans les murs extérieurs",
+      "OK — Meubles entièrement dans leur pièce, hors des murs",
+      "OK — Meubles sans chevauchement",
+      "OK — Ouverture des portes dégagée",
+      "avertissement — Fenêtres non masquées par un meuble haut",
+      "avertissement — Dégagements (lit 70 cm, cuisine 1 m, sanitaires)",
+      "OK — Passages de 90 cm entre les portes",
+      "OK — Chaque pièce a une porte",
+      "OK — Chambres et séjour avec une fenêtre",
+      "OK — Surfaces minimales (chambre 9 m², séjour 18 m²)",
+      "OK — Toutes les pièces accessibles depuis l'entrée",
+      "OK — Salle d'eau proche des chambres"
+    ]
+  },
+  "corrections": [],
+  "programme": [
+    "sejour-cuisine 60 m²",
+    "chambre 12 m²",
+    "chambre 12 m²",
+    "chambre 12 m²",
+    "salle-eau 5 m²",
+    "salle-eau 5 m²",
+    "wc 2 m²"
+  ],
+  "pieces": [
+    "Séjour-cuisine",
+    "Chambre 1",
+    "Salle d'eau 1",
+    "Chambre 2",
+    "Chambre 3",
+    "Salle d'eau 2",
+    "WC",
+    "Dégagement"
+  ],
+  "nbMurs": 11,
+  "nbPortes": 8,
+  "nbFenetres": 7,
+  "nbMeubles": 23
+}
