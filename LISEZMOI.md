@@ -289,11 +289,23 @@ par les routes serveur `/api/ia`, `/api/discussion` et `/api/meuble`.
 | **Discussion génie civil** | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA (DeepSeek, Kimi, Qwen) |
 | **Meuble sur mesure** | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA |
 
-On passe à l'IA suivante en cas d'erreur **429** (trop de demandes), **402** (crédit épuisé), **503** (surcharge),
-de **délai de plus de 40 s**, ou de **réponse invalide** (JSON illisible ou refusé par la vérification Zod).
-Une IA en erreur est mise de côté **10 minutes** (ou le temps d'attente qu'elle annonce), et **jusqu'au
-renouvellement de son quota** si c'est son quota du jour. Si un identifiant de modèle n'existe pas (ou plus),
-l'identifiant suivant de la liste est essayé automatiquement (y compris pour un modèle « en fin de vie », erreur 410).
+Les réponses arrivent **en streaming** (morceau par morceau). On passe à l'IA suivante :
+- si **aucun morceau de réponse n'arrive en 8 s** (variable `IA_PREMIER_MORCEAU_MS`) ;
+- si la réponse complète dépasse **20 s** pour les retouches, la discussion et les meubles, **45 s** pour la conception ;
+- en cas d'erreur **429** (trop de demandes), **402** (crédit épuisé), **503** (surcharge) ou de **réponse invalide**
+  (JSON illisible ou refusé par la vérification Zod).
+
+Mise de côté :
+- **429 / 402 / clé refusée** : tout de suite, **10 minutes** (ou le temps d'attente annoncé), et **jusqu'au
+  renouvellement du quota** si c'est le quota du jour ;
+- **délai, surcharge, réponse invalide** : seulement après **2 échecs d'affilée**, pendant 10 minutes. Le compteur
+  repart à zéro à la première réponse correcte.
+
+Si un identifiant de modèle n'existe pas (ou plus), l'identifiant suivant de la liste est essayé automatiquement
+(y compris pour un modèle « en fin de vie », erreur 410).
+La **réflexion** (« thinking ») est désactivée pour Z.ai GLM-4.7-Flash (`thinking: {type: "disabled"}`) et Kimi :
+elle ralentit beaucoup la réponse sans améliorer un JSON court. Si un fournisseur refuse le mode JSON, le client
+réessaie sans mode JSON en **gardant** la réflexion désactivée.
 Un quota ou un crédit épuisé chez NVIDIA ou OpenRouter met tout le fournisseur de côté (leurs quotas sont
 partagés entre modèles) ; une lenteur ou une surcharge ne met de côté que le modèle concerné.
 
@@ -339,13 +351,19 @@ sont alors utilisées automatiquement, sans changer le code.
 Pour le diagnostic : `/api/etat-ia?catalogues=1` liste les modèles annoncés par chaque fournisseur (et dit si les
 identifiants de `config.ts` y figurent) ; `/api/etat-ia?essai=1` envoie un tout petit message à chaque modèle.
 
+**Bouton « Tester »** (une colonne du tableau des fournisseurs) : envoie une petite requête à chaque modèle du
+fournisseur, hors relais (sans cache ni mise de côté), et affiche : réponse OK ou erreur précise, temps du
+**premier morceau**, **temps total**, identifiant du **modèle utilisé**, réglage accepté et « réflexion reçue » le
+cas échéant. Même chose en ligne de commande : `/api/etat-ia?essai=zai` (ou `nvidia`, `groq`, `openrouter`, `gemini`).
+
 ### Changer un modèle
 
 **Tout est dans un seul fichier : `lib/ia/config.ts`.**
 - `MODELES` : pour chaque modèle, `ids` est la liste des identifiants à essayer **dans l'ordre** (le premier qui
   existe sert), avec ses limites (`requetesParJour`, `tokensParMinute`…) et ses réglages (`extra`).
 - `ROUTES` : l'ordre du relais pour chaque tâche.
-- `REGLAGES` : délai par fournisseur (40 s, ou variable `IA_DELAI_FOURNISSEUR_MS`), durée d'exclusion, cache,
+- `REGLAGES` : délais par tâche (`delaiParTacheMs` : 20 s ou 45 s), délai du premier morceau (8 s),
+  nombre d'échecs avant mise de côté (2), durée d'exclusion, cache,
   limites par utilisateur, nombre de tokens par réponse.
 - Pour Gemini, la variable Vercel **GEMINI_MODEL** remplace le modèle Flash sans toucher au code.
 - L'ancienne méthode (l'IA dessine tout le plan) reste disponible en secours : variable Vercel

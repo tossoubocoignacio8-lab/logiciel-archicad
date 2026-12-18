@@ -82,6 +82,17 @@ export async function exclure(m: Modele, jusqua: number, raison: string, niveau:
   await stockage().set(`${P}ex:${cleExclusion(m, niveau)}`, JSON.stringify({ jusqua, raison }), Math.max(1, (jusqua - Date.now()) / 1000));
 }
 
+/**
+ * Échecs passagers d'affilée (délai, surcharge, réponse invalide) : un modèle n'est mis de côté
+ * qu'au 2e échec consécutif. Le compteur est remis à zéro à la première réponse correcte.
+ */
+export async function noterEchecPassager(m: Modele): Promise<number> {
+  return stockage().incrby(`${P}ec:${m.cle}`, 1, 3600);
+}
+export async function effacerEchecs(m: Modele) {
+  await stockage().set(`${P}ec:${m.cle}`, "0", 60);
+}
+
 /** Retient qu'un identifiant de modèle n'existe pas (24 h) */
 export async function noterIntrouvable(m: Modele, id: string) {
   await stockage().set(`${P}nf:${m.cle}:${id}`, "1", 24 * 3600);

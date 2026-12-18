@@ -10,8 +10,12 @@
 //   minute      → 429 « trop de requêtes par minute »
 //   credit      → 402 « crédit épuisé »
 //   panne       → 503 « surchargé »
-//   lent        → répond après 3 s (au-delà du délai réglé pour les tests)
+//   lent        → le premier morceau arrive après 3 s (au-delà du délai réglé pour les tests)
+//   reflexion   → envoie de la « réflexion » (reasoning_content) pendant 3 s si la réflexion n'est pas
+//                 désactivée (thinking: {type: "disabled"}), puis la réponse
+//   bavard      → premier morceau tout de suite, puis la fin après 3 s (délai global dépassé)
 //   invalide    → texte qui n'est pas du JSON
+//   refuse-json → 400 si response_format est présent (le client doit réessayer sans)
 //   introuvable → 404 pour les identifiants « v4.1-flash » / « kimi-k3.1 » (les suivants répondent)
 // GET /journal : la liste des appels reçus (fournisseur, modèle) ; DELETE /journal la vide.
 
@@ -72,14 +76,39 @@ createServer((req, res) => {
     const message = r.messages?.find((m) => m.role === "user")?.content ?? "";
     const mode = reglages[f];
     journal.push({ fournisseur: f, modele: r.model, mode });
-    const repondre = (texte) => json(res, 200, { choices: [{ message: { role: "assistant", content: texte }, finish_reason: "stop" }], usage: { total_tokens: 1234 } });
+    journal[journal.length - 1].reflexionDesactivee = r.thinking?.type === "disabled" || r.chat_template_kwargs?.thinking === false;
+    journal[journal.length - 1].json = !!r.response_format;
+    journal[journal.length - 1].stream = !!r.stream;
+    // réponse en streaming (SSE) comme les vrais fournisseurs ; `attente` avant la fin
+    const repondre = (texte, { reflexionMs = 0, attente = 0 } = {}) => {
+      if (!r.stream) return json(res, 200, { choices: [{ message: { role: "assistant", content: texte }, finish_reason: "stop" }], usage: { total_tokens: 1234 } });
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const envoyer = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+      const contenu = () => {
+        const milieu = Math.ceil(texte.length / 2);
+        envoyer({ choices: [{ delta: { content: texte.slice(0, milieu) } }] });
+        setTimeout(() => {
+          envoyer({ choices: [{ delta: { content: texte.slice(milieu) }, finish_reason: "stop" }], usage: { total_tokens: 1234 } });
+          res.end("data: [DONE]\n\n");
+        }, attente);
+      };
+      if (!reflexionMs) return contenu();
+      const t = setInterval(() => envoyer({ choices: [{ delta: { reasoning_content: "Je réfléchis… " } }] }), 300);
+      setTimeout(() => (clearInterval(t), contenu()), reflexionMs);
+    };
     if (mode === "epuise") return json(res, 429, { error: { message: "Rate limit reached: tokens per day (TPD) exceeded. Please try again tomorrow." } });
     if (mode === "minute") return json(res, 429, { error: { message: "Rate limit reached: requests per minute. Please try again in 20s." } });
     if (mode === "credit") return json(res, 402, { error: { message: "Insufficient credits" } });
     if (mode === "panne") return json(res, 503, { error: { message: "Service overloaded" } });
     if (mode === "introuvable" && /v4\.1-flash|kimi-k3\.1|glm-4\.7-flash|gpt-oss/.test(r.model)) return json(res, 404, { error: { message: `The model ${r.model} does not exist` } });
     if (mode === "invalide") return repondre("Désolé, je ne peux pas répondre en JSON aujourd'hui.");
+    if (mode === "refuse-json" && r.response_format) return json(res, 400, { error: { message: "response_format is not supported" } });
     if (mode === "lent") return setTimeout(() => repondre(reponseOK(consigne, message)), 3000);
+    if (mode === "bavard") return repondre(reponseOK(consigne, message), { attente: 3000 });
+    if (mode === "reflexion") {
+      const desactivee = journal[journal.length - 1].reflexionDesactivee;
+      return repondre(reponseOK(consigne, message), { reflexionMs: desactivee ? 0 : 3000 });
+    }
     // Z.ai : une seule requête à la fois (on mesure si le relais respecte la file)
     if (f === "zai") {
       enCours.zai++;

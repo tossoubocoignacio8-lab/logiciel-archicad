@@ -68,6 +68,9 @@ export type ReponseIA = {
   variante?: number;
   nbVariantes?: number;
   retourVers?: string; // toutes les IA épuisées : heure de retour (ISO)
+  appels?: number; // requêtes réellement envoyées aux IA (0 : cache ou sans IA)
+  essais?: string[]; // journal du relais (« Groq (id) : delai », « OpenRouter (id) : OK en 3,2 s »…)
+  dureeMs?: number; // temps total côté serveur
 };
 
 // ---------------------------------------------------------------------------
@@ -109,7 +112,10 @@ function depuisGenerateur(programme: ProgrammeNormalise, variante = 0) {
 const heureParis = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
 
 async function concevoirParProgramme(d: DemandeIA, utilisateur?: string): Promise<ReponseIA> {
-  const finAvant = Date.now() + 200_000;
+  const debut = Date.now();
+  const finAvant = debut + 200_000;
+  let appels = 0;
+  const essais: string[] = [];
   let ia: InfoIA | null = null;
   let depuisCache = false;
   let programme: ProgrammeNormalise;
@@ -120,6 +126,8 @@ async function concevoirParProgramme(d: DemandeIA, utilisateur?: string): Promis
     ({ programme, message } = r.resultat);
     ia = r.ia;
     depuisCache = r.depuisCache;
+    appels += r.appels;
+    essais.push(...r.essais);
   } catch (e) {
     // Plus aucune IA disponible : on déduit le programme du texte, sans IA
     if (!(e instanceof ErreurIA) || !["tous_epuises", "cle_absente"].includes(e.code)) throw e;
@@ -151,6 +159,8 @@ Renvoie un programme corrigé.`,
     );
     ({ programme, message } = r.resultat);
     ia = r.ia;
+    appels += r.appels;
+    essais.push(...r.essais);
     try {
       plan = depuisGenerateur(programme);
     } catch (e2) {
@@ -159,7 +169,7 @@ Renvoie un programme corrigé.`,
     }
   }
   if (plan.avertissements.length) message = `${message.trim().replace(/[.!?…]?$/, ".")} ${plan.avertissements.join(" ")}`;
-  return { projet: plan.projet, message, tentatives, verification: plan.verification, ia, depuisCache, programme, variante: plan.variante, nbVariantes: NB_VARIANTES, retourVers };
+  return { projet: plan.projet, message, tentatives, verification: plan.verification, ia, depuisCache, programme, variante: plan.variante, nbVariantes: NB_VARIANTES, retourVers, appels, essais, dureeMs: Date.now() - debut };
 }
 
 // ---------------------------------------------------------------------------
@@ -362,7 +372,17 @@ export async function genererProjet(d: DemandeIA, utilisateur?: string): Promise
   }
   ia = r.ia;
   const peaufine = await peaufiner(r.resultat.projet, d, debut);
-  return { projet: peaufine.projet, message: r.resultat.explication, tentatives: 1, verification: peaufine.verification, ia, depuisCache: r.depuisCache };
+  return {
+    projet: peaufine.projet,
+    message: r.resultat.explication,
+    tentatives: 1,
+    verification: peaufine.verification,
+    ia,
+    depuisCache: r.depuisCache,
+    appels: r.appels + peaufine.appels,
+    essais: [...r.essais, ...peaufine.essais],
+    dureeMs: Date.now() - debut,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -384,13 +404,15 @@ const MAX_TOURS_IA = 1;
  *   2. s'il reste des erreurs : on ne renvoie à l'IA que la liste des erreurs et le projet compacté (1 tour) ;
  *   3. on garde la meilleure version (le moins d'erreurs).
  */
-export async function peaufiner(projet: Projet, d: DemandeIA, debut: number): Promise<{ projet: Projet; verification: InfosVerification }> {
+export async function peaufiner(projet: Projet, d: DemandeIA, debut: number): Promise<{ projet: Projet; verification: InfosVerification; appels: number; essais: string[] }> {
   const options = optionsPour(d.demande, d.mode);
   const finTotale = debut + 280_000;
   let courant = projet;
   let corrections: string[] = [];
   let meilleur: { projet: Projet; rapport: Rapport; corrections: string[] } | null = null;
   let tours = 0;
+  let appels = 0;
+  const essais: string[] = [];
   for (let tour = 0; tour <= MAX_TOURS_IA; tour++) {
     const c = corrigerPlan(courant, options);
     corrections = [...corrections, ...c.corrections];
@@ -415,12 +437,14 @@ export async function peaufiner(projet: Projet, d: DemandeIA, debut: number): Pr
       });
       courant = r.resultat;
       tours++;
+      appels += r.appels;
+      essais.push(...r.essais);
     } catch (e) {
       console.warn("[IA] tour de correction interrompu :", e instanceof Error ? e.message : e);
       break;
     }
   }
-  return { projet: meilleur!.projet, verification: { rapport: meilleur!.rapport, corrections: meilleur!.corrections, tours } };
+  return { projet: meilleur!.projet, verification: { rapport: meilleur!.rapport, corrections: meilleur!.corrections, tours }, appels, essais };
 }
 
 /** Traduit une erreur en message clair pour l'utilisateur */

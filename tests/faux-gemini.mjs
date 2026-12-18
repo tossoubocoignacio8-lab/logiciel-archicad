@@ -65,15 +65,23 @@ const maison = () => ({
   ],
 });
 
+// streamGenerateContent?alt=sse : la réponse part en deux morceaux SSE (comme le vrai Gemini)
 const repondreTexte = (res, texte) => {
-  res.writeHead(200, { "content-type": "application/json" });
-  res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: texte }] }, finishReason: "STOP" }] }));
+  if (!res.sse) {
+    res.writeHead(200, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: texte }] }, finishReason: "STOP" }] }));
+  }
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  const milieu = Math.ceil(texte.length / 2);
+  res.write(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: texte.slice(0, milieu) }] } }] })}\r\n\r\n`);
+  res.end(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: texte.slice(milieu) }] }, finishReason: "STOP" }], usageMetadata: { totalTokenCount: 900 } })}\r\n\r\n`);
 };
 
 createServer((req, res) => {
   let corps = "";
   req.on("data", (c) => (corps += c));
   req.on("end", () => {
+    res.sse = req.url.includes("streamGenerateContent");
     if (req.headers["x-goog-api-key"] !== "test") {
       res.writeHead(400, { "content-type": "application/json" });
       return res.end(JSON.stringify({ error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } }));

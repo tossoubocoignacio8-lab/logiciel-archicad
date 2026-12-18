@@ -6,10 +6,12 @@
  *   1. cache : une demande identique déjà traitée ne rappelle pas l'IA ;
  *   2. essaie les modèles dans l'ordre de ROUTES[tache] (config.ts), en sautant ceux
  *      sans clé, exclus (épuisés), ou dont la limite par minute / par jour est atteinte ;
- *   3. passe au suivant en cas de 429, 402, 503, délai de plus de 40 s,
- *      ou de réponse invalide (JSON illisible ou refusé par la vérification Zod) ;
- *   4. exclut un fournisseur en erreur pendant 10 minutes, ou jusqu'au lendemain
- *      si c'est son quota du jour ;
+ *   3. passe au suivant en cas de 429, 402, 503, de réponse invalide (JSON illisible ou refusé
+ *      par la vérification Zod), si aucun morceau de réponse n'arrive en 8 s (streaming),
+ *      ou si la réponse complète dépasse le délai de la tâche (20 s ; 45 s pour la conception) ;
+ *   4. met de côté : tout de suite après un 429 / 402 / clé refusée (10 min, ou jusqu'au
+ *      renouvellement du quota du jour) ; après 2 échecs passagers d'affilée (délai, surcharge,
+ *      réponse invalide) pendant 10 minutes ;
  *   5. si personne ne répond : erreur « tous_epuises » avec l'heure approximative de retour.
  */
 
@@ -25,6 +27,8 @@ import {
   exclure,
   lireCache,
   noterDepart,
+  effacerEchecs,
+  noterEchecPassager,
   noterErreur,
   noterIntrouvable,
   noterSucces,
@@ -50,7 +54,21 @@ export type OptionsRelais<T> = {
   json?: boolean;
 };
 
-export type ResultatRelais<T> = { resultat: T; ia: InfoIA; depuisCache: boolean; essais: string[] };
+export type ResultatRelais<T> = {
+  resultat: T;
+  ia: InfoIA;
+  depuisCache: boolean;
+  /** journal des essais (« Groq (id) : delai », « Gemini (id) : OK »…) */
+  essais: string[];
+  /** nombre de requêtes réellement envoyées aux IA pour cette demande */
+  appels: number;
+  /** durée de la réponse retenue (ms) et temps de son premier morceau */
+  dureeMs?: number;
+  premierMorceauMs?: number;
+};
+
+/** Échecs « passagers » : comptés, mais un seul ne suffit pas à mettre le modèle de côté */
+const PASSAGERS = ["delai", "surcharge", "reponse_invalide"];
 
 // --- File d'attente des modèles « une requête à la fois » (Z.ai)
 const files = new Map<string, Promise<unknown>>();
@@ -86,7 +104,7 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
     const c = await lireCache(cle);
     if (c) {
       try {
-        return { resultat: o.valider(c.texte), ia: c.ia, depuisCache: true, essais: [] };
+        return { resultat: o.valider(c.texte), ia: c.ia, depuisCache: true, essais: [], appels: 0 };
       } catch {
         /* réponse en cache devenue invalide : on rappelle l'IA */
       }
@@ -107,6 +125,16 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
   const essais: string[] = [];
   let retour = Infinity; // heure de retour la plus proche (si tout est épuisé)
   let derniere: ErreurIA | null = null;
+  let appels = 0;
+
+  /** Échec passager : exclusion seulement au 2e d'affilée */
+  const echecPassager = async (m: Modele, code: string): Promise<number | null> => {
+    const n = await noterEchecPassager(m);
+    if (n < REGLAGES.echecsAvantExclusion) return null;
+    const jusqua = Date.now() + REGLAGES.exclusionMs;
+    await exclure(m, jusqua, `${code} (${n} échecs d'affilée)`, "modele");
+    return jusqua;
+  };
 
   for (const m of avecCle) {
     const f = fournisseurDe(m);
@@ -140,17 +168,23 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
     for (const id of ids) {
       const reste = finAvant - Date.now();
       if (reste < 4000) throw derniere ?? new ErreurIA("delai", "Délai dépassé");
-      const delaiMs = Math.min(m.delaiMs ?? REGLAGES.delaiParFournisseurMs, REGLAGES.delaiParFournisseurMs, reste);
+      const delaiMs = Math.min(m.delaiMs ?? Infinity, REGLAGES.delaiParTacheMs[tache], REGLAGES.delaiMaxMs, reste);
       let texte: string;
       let tokens: number;
+      let mesures: { totalMs: number; premierMorceauMs: number };
       try {
         const appel = f.format === "gemini" ? appelerGemini : appelerOpenAI;
         noterDepart(m, tokensPrevus);
-        ({ texte, tokens } = await dansLaFile(m, () => appel(f, m, id, consigne, message, { json, tokensMax: REGLAGES.tokensMax[tache], delaiMs })));
+        const r = await dansLaFile(m, () => {
+          appels++;
+          return appel(f, m, id, consigne, message, { json, tokensMax: REGLAGES.tokensMax[tache], delaiMs });
+        });
+        ({ texte, tokens } = r);
+        mesures = r;
       } catch (err) {
         const ex = err instanceof ErreurIA ? err : new ErreurIA("surcharge", String(err));
         derniere = ex;
-        essais.push(`${m.nom} (${id}) : ${ex.code}`);
+        essais.push(`${m.nom} (${id}) : ${ex.code}${ex.code === "delai" ? ` — ${ex.message.replace(/^[^:]*: /, "")}` : ""}`);
         console.warn(`[IA] ${tache} — ${f.nom} ${id} : ${ex.code} — ${ex.message.slice(0, 160)}`);
         if (ex.code === "modele_introuvable") {
           await Promise.all([noterIntrouvable(m, id), noterErreur(m, id, ex.code, ex.message, false)]);
@@ -159,21 +193,17 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
         let jusqua: number | null = null;
         if (ex.code === "quota_jour") jusqua = prochainRenouvellement(f);
         else if (ex.code === "cle_invalide") jusqua = Date.now() + REGLAGES.exclusionLongueMs;
-        else if (["limite_minute", "credit", "surcharge", "delai"].includes(ex.code)) {
-          // file d'attente pleine : pas d'exclusion, la file se vide d'elle-même
-          // limite par minute avec délai annoncé : on attend ce délai (au moins 20 s), pas 10 minutes
-          jusqua = ex.message.includes("file d'attente")
-            ? null
-            : ex.code === "limite_minute" && ex.attenteSecondes
-              ? Date.now() + Math.min(REGLAGES.exclusionMs, Math.max(20, ex.attenteSecondes) * 1000)
-              : Date.now() + REGLAGES.exclusionMs;
-        }
+        else if (ex.code === "limite_minute" && ex.message.includes("file d'attente")) jusqua = null; // la file se vide d'elle-même
+        else if (ex.code === "limite_minute" && ex.attenteSecondes) jusqua = Date.now() + Math.min(REGLAGES.exclusionMs, Math.max(20, ex.attenteSecondes) * 1000);
+        else if (["limite_minute", "credit"].includes(ex.code)) jusqua = Date.now() + REGLAGES.exclusionMs;
         if (jusqua) {
-          retour = Math.min(retour, jusqua);
           // quota, crédit ou clé : tout le fournisseur s'il partage son quota ; sinon ce modèle seulement
           const partage = QUOTA_PARTAGE.includes(m.fournisseur) && ["quota_jour", "limite_minute", "credit", "cle_invalide"].includes(ex.code);
           await exclure(m, jusqua, ex.code, partage || ex.code === "cle_invalide" ? "fournisseur" : "modele");
+        } else if (PASSAGERS.includes(ex.code)) {
+          jusqua = await echecPassager(m, ex.code);
         }
+        if (jusqua) retour = Math.min(retour, jusqua);
         await noterErreur(m, id, ex.code, ex.message, ex.code !== "cle_invalide");
         break; // modèle suivant
       }
@@ -181,14 +211,16 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
       try {
         const resultat = o.valider(texte);
         const ia: InfoIA = { fournisseur: f.nom, modele: m.nom, id };
-        await noterSucces(m, id, tokens, tache);
+        await Promise.all([noterSucces(m, id, tokens, tache), effacerEchecs(m)]);
         if (o.cache !== false) await ecrireCache(cle, texte, ia);
-        essais.push(`${m.nom} (${id}) : OK`);
-        return { resultat, ia, depuisCache: false, essais };
+        essais.push(`${m.nom} (${id}) : OK en ${(mesures.totalMs / 1000).toFixed(1)} s`);
+        return { resultat, ia, depuisCache: false, essais, appels, dureeMs: mesures.totalMs, premierMorceauMs: mesures.premierMorceauMs };
       } catch (err) {
         derniere = err instanceof ErreurIA ? err : new ErreurIA("reponse_invalide", `${f.nom} : ${err instanceof Error ? err.message : "réponse invalide"}`);
         essais.push(`${m.nom} (${id}) : réponse invalide`);
         console.warn(`[IA] ${tache} — ${f.nom} ${id} : réponse invalide — ${derniere.message.slice(0, 160)}`);
+        const jusqua = await echecPassager(m, "reponse_invalide");
+        if (jusqua) retour = Math.min(retour, jusqua);
         await Promise.all([noterSucces(m, id, tokens, tache), noterErreur(m, id, "reponse_invalide", derniere.message, false)]);
         break; // modèle suivant
       }

@@ -3,18 +3,28 @@
  * ==========================================================================
  *
  *   - format « openai » : Z.ai, NVIDIA, Groq, OpenRouter (même API « chat/completions ») ;
- *   - format « gemini » : Google Gemini (API « generateContent »).
+ *   - format « gemini » : Google Gemini (API « streamGenerateContent »).
  *
- * Chaque appel renvoie le texte de la réponse et le nombre de tokens consommés,
- * ou lève une ErreurIA avec un code clair (quota, surcharge, délai...).
+ * Les réponses arrivent en STREAMING (morceau par morceau). Deux délais :
+ *   - premier morceau : si rien n'arrive en 8 s, on abandonne (le relais passe au fournisseur suivant) ;
+ *   - délai global : la réponse complète doit arriver avant `delaiMs`.
+ * Chaque appel renvoie le texte, les tokens consommés et quelques mesures (temps du premier morceau,
+ * « réflexion » observée, réglages refusés), ou lève une ErreurIA avec un code clair.
  */
 
 import "server-only";
 import { ErreurIA } from "./erreurs";
-import { baseDe, type Fournisseur, type Modele } from "./config";
+import { baseDe, REGLAGES, type Fournisseur, type Modele } from "./config";
 
-export type ReponseClient = { texte: string; tokens: number };
-export type OptionsAppel = { json: boolean; tokensMax: number; delaiMs: number };
+export type ReponseClient = {
+  texte: string;
+  tokens: number;
+  premierMorceauMs: number; // temps jusqu'au premier morceau de réponse
+  totalMs: number;
+  reflexion: boolean; // des morceaux de « réflexion » (thinking) ont été reçus
+  reglages: string; // réglages finalement acceptés (ex. « json + extras », « sans extras »)
+};
+export type OptionsAppel = { json: boolean; tokensMax: number; delaiMs: number; premierMorceauMs?: number };
 
 /** Estimation grossière du nombre de tokens d'un texte (≈ 3,5 caractères par token en français) */
 export const estimerTokens = (t: string) => Math.ceil(t.length / 3.5);
@@ -49,26 +59,118 @@ function erreurHTTP(f: Fournisseur, id: string, statut: number, corps: string): 
   return new ErreurIA("surcharge", quoi, undefined, statut >= 500 || statut === 408);
 }
 
-async function envoyer(url: string, init: RequestInit, delaiMs: number, f: Fournisseur): Promise<Response> {
+/**
+ * Envoie la requête et lit le flux SSE. `lire(json)` reçoit chaque événement et renvoie
+ * « contenu » / « reflexion » / null selon ce qu'il contient.
+ */
+async function enFlux(
+  f: Fournisseur,
+  id: string,
+  url: string,
+  init: RequestInit,
+  o: OptionsAppel,
+  lire: (evenement: unknown) => "contenu" | "reflexion" | null,
+): Promise<{ statut: number; corpsErreur?: string; premierMorceauMs: number; reflexion: boolean }> {
+  const debut = Date.now();
+  const premier = o.premierMorceauMs ?? REGLAGES.premierMorceauMs;
+  const ctrl = new AbortController();
+  let cause: "delai" | "premier" | null = null;
+  const tGlobal = setTimeout(() => ((cause = "delai"), ctrl.abort()), o.delaiMs);
+  const tPremier = setTimeout(() => ((cause = cause ?? "premier"), ctrl.abort()), Math.min(premier, o.delaiMs));
+  let premierMorceauMs = -1;
+  let reflexion = false;
+  const delai = () =>
+    cause === "premier"
+      ? new ErreurIA("delai", `${f.nom} : aucun morceau de réponse en ${Math.round(premier / 1000)} s (${id})`)
+      : new ErreurIA("delai", `${f.nom} : réponse incomplète après ${Math.round(o.delaiMs / 1000)} s (${id})`);
   try {
-    return await fetch(url, { ...init, signal: AbortSignal.timeout(delaiMs) });
-  } catch (e) {
-    if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) throw new ErreurIA("delai", `${f.nom} : pas de réponse en ${Math.round(delaiMs / 1000)} s`);
-    throw new ErreurIA("surcharge", `${f.nom} injoignable`, undefined, true);
+    let rep: Response;
+    try {
+      rep = await fetch(url, { ...init, signal: ctrl.signal, cache: "no-store" });
+    } catch (e) {
+      if (cause) throw delai();
+      throw new ErreurIA("surcharge", `${f.nom} injoignable (${e instanceof Error ? e.message : e})`, undefined, true);
+    }
+    if (!rep.ok) {
+      clearTimeout(tPremier);
+      return { statut: rep.status, corpsErreur: await rep.text().catch(() => ""), premierMorceauMs, reflexion };
+    }
+    if (!rep.body) throw new ErreurIA("reponse_invalide", `${f.nom} : réponse vide`);
+    const lecteur = rep.body.getReader();
+    const decodeur = new TextDecoder();
+    let tampon = "";
+    try {
+      for (;;) {
+        const { done, value } = await lecteur.read();
+        if (done) break;
+        tampon += decodeur.decode(value, { stream: true });
+        let i: number;
+        while ((i = tampon.indexOf("\n")) >= 0) {
+          const ligne = tampon.slice(0, i).trim();
+          tampon = tampon.slice(i + 1);
+          if (!ligne.startsWith("data:")) continue;
+          const donnee = ligne.slice(5).trim();
+          if (!donnee || donnee === "[DONE]") continue;
+          let ev: unknown;
+          try {
+            ev = JSON.parse(donnee);
+          } catch {
+            continue;
+          }
+          const err = (ev as { error?: { message?: string; code?: number } }).error;
+          if (err) throw erreurHTTP(f, id, Number(err.code) || 503, JSON.stringify(ev));
+          const genre = lire(ev);
+          if (genre && premierMorceauMs < 0) {
+            premierMorceauMs = Date.now() - debut;
+            clearTimeout(tPremier);
+          }
+          if (genre === "reflexion") reflexion = true;
+        }
+      }
+    } catch (e) {
+      if (e instanceof ErreurIA) throw e;
+      if (cause) throw delai();
+      throw new ErreurIA("surcharge", `${f.nom} : flux interrompu`, undefined, true);
+    }
+    return { statut: 200, premierMorceauMs, reflexion };
+  } finally {
+    clearTimeout(tGlobal);
+    clearTimeout(tPremier);
   }
 }
 
 // ============================================================================
-// Format OpenAI (chat/completions)
+// Format OpenAI (chat/completions, stream: true)
 // ============================================================================
+
+type MorceauOpenAI = {
+  choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null }; finish_reason?: string | null }[];
+  usage?: { total_tokens?: number } | null;
+};
 
 export async function appelerOpenAI(f: Fournisseur, m: Modele, id: string, consigne: string, message: string, o: OptionsAppel): Promise<ReponseClient> {
   const cle = process.env[f.cle];
   if (!cle) throw new ErreurIA("cle_absente", `Clé ${f.cle} absente`);
   if (f.id === "openrouter" && !id.endsWith(":free")) throw new ErreurIA("modele_introuvable", `OpenRouter : « ${id} » n'est pas un modèle gratuit (:free)`);
   const debut = Date.now();
-  const corpsDe = (avecExtras: boolean) =>
-    JSON.stringify({
+  const entetes: Record<string, string> = { "content-type": "application/json", authorization: `Bearer ${cle}` };
+  if (f.id === "openrouter") entetes["x-title"] = "Ossature";
+  const url = `${baseDe(f)}/chat/completions`;
+
+  // Réglages essayés dans l'ordre si le fournisseur en refuse un (400/422) :
+  // 1. mode JSON + extras (réflexion désactivée…) ; 2. extras seuls (on garde « réflexion désactivée ») ; 3. rien.
+  const essais: { nom: string; json: boolean; extras: boolean }[] = [
+    { nom: "json + extras", json: o.json && !!m.json, extras: !!m.extra },
+    { nom: "extras sans mode JSON", json: false, extras: !!m.extra },
+    { nom: "sans extras", json: false, extras: false },
+  ].filter((e, i, l) => l.findIndex((x) => x.json === e.json && x.extras === e.extras) === i);
+
+  for (let k = 0; k < essais.length; k++) {
+    const e = essais[k];
+    let texte = "";
+    let fin: string | null | undefined;
+    let tokens = 0;
+    const corps = JSON.stringify({
       model: id,
       messages: [
         { role: "system", content: consigne },
@@ -76,79 +178,99 @@ export async function appelerOpenAI(f: Fournisseur, m: Modele, id: string, consi
       ],
       temperature: 0.3,
       max_tokens: o.tokensMax,
-      stream: false,
-      ...(avecExtras && o.json && m.json ? { response_format: { type: "json_object" } } : {}),
-      ...(avecExtras ? (m.extra ?? {}) : {}),
+      stream: true,
+      ...(e.json ? { response_format: { type: "json_object" } } : {}),
+      ...(e.extras ? m.extra : {}),
     });
-  const entetes: Record<string, string> = { "content-type": "application/json", authorization: `Bearer ${cle}` };
-  if (f.id === "openrouter") entetes["x-title"] = "Ossature";
-
-  const url = `${baseDe(f)}/chat/completions`;
-  let rep = await envoyer(url, { method: "POST", headers: entetes, body: corpsDe(true) }, o.delaiMs, f);
-  // Paramètre refusé (réflexion, mode JSON...) : on renvoie la demande sans les extras
-  if (rep.status === 400 || rep.status === 422) {
-    const t = await rep.clone().text();
-    if (!/api key|unauthorized|model.*(not|n't).*(exist|found)/i.test(t)) {
-      rep = await envoyer(url, { method: "POST", headers: entetes, body: corpsDe(false) }, Math.max(3000, o.delaiMs - (Date.now() - debut)), f);
+    const reste = o.delaiMs - (Date.now() - debut);
+    if (reste < 1000) throw new ErreurIA("delai", `${f.nom} : délai dépassé (${id})`);
+    const r = await enFlux(f, id, url, { method: "POST", headers: entetes, body: corps }, { ...o, delaiMs: reste }, (ev) => {
+      const x = ev as MorceauOpenAI;
+      if (x.usage?.total_tokens) tokens = x.usage.total_tokens;
+      const c = x.choices?.[0];
+      if (!c) return null;
+      if (c.finish_reason) fin = c.finish_reason;
+      if (c.delta?.content) {
+        texte += c.delta.content;
+        return "contenu";
+      }
+      if (c.delta?.reasoning_content || c.delta?.reasoning) return "reflexion";
+      return null;
+    });
+    if (r.statut !== 200) {
+      const t = r.corpsErreur ?? "";
+      // paramètre refusé : réglage suivant (sauf clé ou modèle en cause)
+      if ((r.statut === 400 || r.statut === 422) && k < essais.length - 1 && !/api key|unauthorized|model.*(not|n't).*(exist|found)/i.test(t)) continue;
+      throw erreurHTTP(f, id, r.statut, t);
     }
+    const propre = nettoyerTexte(texte);
+    if (!propre) throw new ErreurIA("reponse_invalide", `${f.nom} : réponse vide${fin === "length" ? " (trop longue)" : ""}${r.reflexion ? " (uniquement de la réflexion)" : ""}`);
+    if (fin === "length") throw new ErreurIA("reponse_invalide", `${f.nom} : réponse coupée (trop longue)`);
+    return { texte: propre, tokens: tokens || estimerTokens(consigne + message + texte), premierMorceauMs: r.premierMorceauMs, totalMs: Date.now() - debut, reflexion: r.reflexion, reglages: e.nom };
   }
-  const corps = await rep.text();
-  if (!rep.ok) throw erreurHTTP(f, id, rep.status, corps);
-  let d: { choices?: { message?: { content?: string | null }; finish_reason?: string }[]; usage?: { total_tokens?: number } };
-  try {
-    d = JSON.parse(corps);
-  } catch {
-    throw new ErreurIA("reponse_invalide", `${f.nom} : réponse illisible`);
-  }
-  const choix = d.choices?.[0];
-  const texte = nettoyerTexte(choix?.message?.content ?? "");
-  if (!texte) throw new ErreurIA("reponse_invalide", `${f.nom} : réponse vide${choix?.finish_reason === "length" ? " (trop longue)" : ""}`);
-  return { texte, tokens: d.usage?.total_tokens ?? estimerTokens(consigne + message + texte) };
+  throw new ErreurIA("surcharge", `${f.nom} : aucun réglage accepté (${id})`);
 }
 
 // ============================================================================
-// Format Gemini (generateContent)
+// Format Gemini (streamGenerateContent, SSE)
 // ============================================================================
 
 /** « Réflexion » de Gemini (tokens). 0 = aucune. Modifiable avec GEMINI_THINKING_BUDGET. */
 const BUDGET_REFLEXION = Number(process.env.GEMINI_THINKING_BUDGET ?? 512);
 
+type MorceauGemini = {
+  candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[];
+  usageMetadata?: { totalTokenCount?: number };
+};
+
 export async function appelerGemini(f: Fournisseur, _m: Modele, id: string, consigne: string, message: string, o: OptionsAppel): Promise<ReponseClient> {
   const cle = process.env[f.cle];
   if (!cle) throw new ErreurIA("cle_absente", `Clé ${f.cle} absente`);
-  const url = `${baseDe(f)}/models/${encodeURIComponent(id)}:generateContent`;
+  const url = `${baseDe(f)}/models/${encodeURIComponent(id)}:streamGenerateContent?alt=sse`;
   const debut = Date.now();
-  const corpsDe = (reflexion: boolean) =>
-    JSON.stringify({
+  const entetes = { "content-type": "application/json", "x-goog-api-key": cle };
+  const avecReflexion = Number.isFinite(BUDGET_REFLEXION) && BUDGET_REFLEXION >= 0;
+  for (const reflexionDemandee of avecReflexion ? [true, false] : [false]) {
+    let texte = "";
+    let fin: string | undefined;
+    let tokens = 0;
+    const corps = JSON.stringify({
       systemInstruction: { parts: [{ text: consigne }] },
       contents: [{ role: "user", parts: [{ text: message }] }],
       generationConfig: {
         ...(o.json ? { responseMimeType: "application/json" } : {}),
         temperature: 0.3,
-        maxOutputTokens: o.tokensMax + (reflexion ? BUDGET_REFLEXION : 0),
-        ...(reflexion ? { thinkingConfig: { thinkingBudget: BUDGET_REFLEXION } } : {}),
+        maxOutputTokens: o.tokensMax + (reflexionDemandee ? BUDGET_REFLEXION : 0),
+        ...(reflexionDemandee ? { thinkingConfig: { thinkingBudget: BUDGET_REFLEXION } } : {}),
       },
     });
-  const entetes = { "content-type": "application/json", "x-goog-api-key": cle };
-  const avecReflexion = Number.isFinite(BUDGET_REFLEXION) && BUDGET_REFLEXION >= 0;
-  let rep = await envoyer(url, { method: "POST", headers: entetes, body: corpsDe(avecReflexion) }, o.delaiMs, f);
-  if (rep.status === 400 && /thinking/i.test(await rep.clone().text())) {
-    rep = await envoyer(url, { method: "POST", headers: entetes, body: corpsDe(false) }, Math.max(3000, o.delaiMs - (Date.now() - debut)), f);
+    const reste = o.delaiMs - (Date.now() - debut);
+    if (reste < 1000) throw new ErreurIA("delai", `${f.nom} : délai dépassé (${id})`);
+    const r = await enFlux(f, id, url, { method: "POST", headers: entetes, body: corps }, { ...o, delaiMs: reste }, (ev) => {
+      const x = ev as MorceauGemini;
+      if (x.usageMetadata?.totalTokenCount) tokens = x.usageMetadata.totalTokenCount;
+      const c = x.candidates?.[0];
+      if (c?.finishReason) fin = c.finishReason;
+      let genre: "contenu" | "reflexion" | null = null;
+      for (const p of c?.content?.parts ?? []) {
+        if (p.thought) genre = genre ?? "reflexion";
+        else if (typeof p.text === "string" && p.text) {
+          texte += p.text;
+          genre = "contenu";
+        }
+      }
+      return genre;
+    });
+    if (r.statut !== 200) {
+      if (r.statut === 400 && reflexionDemandee && /thinking/i.test(r.corpsErreur ?? "")) continue;
+      throw erreurHTTP(f, id, r.statut, r.corpsErreur ?? "");
+    }
+    if (fin === "MAX_TOKENS") throw new ErreurIA("reponse_invalide", "Gemini : réponse trop longue");
+    const propre = nettoyerTexte(texte);
+    if (!propre) throw new ErreurIA("reponse_invalide", "Gemini : réponse vide");
+    return { texte: propre, tokens: tokens || estimerTokens(consigne + message + texte), premierMorceauMs: r.premierMorceauMs, totalMs: Date.now() - debut, reflexion: r.reflexion, reglages: reflexionDemandee ? `réflexion ${BUDGET_REFLEXION} tokens` : "sans réflexion" };
   }
-  const corps = await rep.text();
-  if (!rep.ok) throw erreurHTTP(f, id, rep.status, corps);
-  type Partie = { text?: string; thought?: boolean };
-  let d: { candidates?: { content?: { parts?: Partie[] }; finishReason?: string }[]; usageMetadata?: { totalTokenCount?: number } };
-  try {
-    d = JSON.parse(corps);
-  } catch {
-    throw new ErreurIA("reponse_invalide", "Gemini : réponse illisible");
-  }
-  const c = d.candidates?.[0];
-  if (c?.finishReason === "MAX_TOKENS") throw new ErreurIA("reponse_invalide", "Gemini : réponse trop longue");
-  const texte = nettoyerTexte((c?.content?.parts ?? []).filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join(""));
-  if (!texte) throw new ErreurIA("reponse_invalide", "Gemini : réponse vide");
-  return { texte, tokens: d.usageMetadata?.totalTokenCount ?? estimerTokens(consigne + message + texte) };
+  throw new ErreurIA("surcharge", "Gemini : aucun réglage accepté");
 }
 
 /** Liste des modèles annoncés par un fournisseur (page « État des IA » : vérifier les identifiants) */

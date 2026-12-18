@@ -34,6 +34,23 @@ type Etat = {
   limiteParJour: Record<string, number>;
 };
 
+type ResultatEssai = {
+  cle: string;
+  modele: string;
+  fournisseur: string;
+  ok: boolean;
+  id?: string;
+  ms?: number;
+  premierMorceauMs?: number;
+  reflexion?: boolean;
+  reglages?: string;
+  code?: string;
+  erreur?: string;
+};
+type Essai = { enCours: boolean; resultats?: ResultatEssai[]; erreur?: string };
+
+const secondes = (ms?: number) => (ms === undefined || ms < 0 ? "—" : `${(ms / 1000).toFixed(1).replace(".", ",")} s`);
+
 const heure = (t: number | string) => new Date(t).toLocaleString("fr-FR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
 const nombre = (n: number) => n.toLocaleString("fr-FR");
 const TACHES: Record<string, string> = { conception: "Conception", retouche: "Retouches", discussion: "Génie civil", meuble: "Meuble sur mesure" };
@@ -42,6 +59,19 @@ export default function EtatIA() {
   useEspace(); // applique le thème choisi
   const [etat, setEtat] = useState<Etat | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [essais, setEssais] = useState<Record<string, Essai>>({});
+
+  /** Bouton « Tester » : petite requête à chaque modèle du fournisseur (hors relais) */
+  const tester = useCallback((fournisseur: string) => {
+    setEssais((e) => ({ ...e, [fournisseur]: { enCours: true } }));
+    fetch(`/api/etat-ia?essai=${encodeURIComponent(fournisseur)}`)
+      .then(async (r) => {
+        const d = (await r.json().catch(() => ({}))) as { essais?: ResultatEssai[] | string; erreur?: string };
+        if (!r.ok || !Array.isArray(d.essais)) throw new Error(typeof d.essais === "string" ? d.essais : (d.erreur ?? `erreur ${r.status}`));
+        setEssais((e) => ({ ...e, [fournisseur]: { enCours: false, resultats: d.essais as ResultatEssai[] } }));
+      })
+      .catch((err: Error) => setEssais((e) => ({ ...e, [fournisseur]: { enCours: false, erreur: err.message } })));
+  }, []);
 
   const charger = useCallback(() => {
     fetch("/api/etat-ia")
@@ -111,6 +141,7 @@ export default function EtatIA() {
                       <th>Requêtes du jour</th>
                       <th>Tokens du jour</th>
                       <th>Erreurs</th>
+                      <th>Test</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -145,6 +176,13 @@ export default function EtatIA() {
                               {m.limites.tokensParJour ? ` / ${nombre(m.limites.tokensParJour)}` : ""}
                             </td>
                             <td>{m.erreurs}</td>
+                            {i === 0 && (
+                              <td rowSpan={f.modeles.length}>
+                                <button type="button" className="bouton" data-testid={`tester-${f.id}`} disabled={!f.cle || essais[f.id]?.enCours} onClick={() => tester(f.id)}>
+                                  {essais[f.id]?.enCours ? "Test…" : "Tester"}
+                                </button>
+                              </td>
+                            )}
                           </tr>
                         );
                       }),
@@ -153,6 +191,70 @@ export default function EtatIA() {
                 </table>
               </div>
             </section>
+
+            {Object.keys(essais).length > 0 && (
+              <section className="carte" data-testid="resultats-essais">
+                <h2>Résultats des tests</h2>
+                <p className="note">Petite requête envoyée hors relais (sans cache ni mise de côté). « Premier morceau » : temps avant le début de la réponse.</p>
+                <div className="table-defile">
+                  <table className="table-etat">
+                    <thead>
+                      <tr>
+                        <th>Fournisseur</th>
+                        <th>Modèle utilisé</th>
+                        <th>Résultat</th>
+                        <th>Premier morceau</th>
+                        <th>Temps total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Object.entries(essais).flatMap(([fid, e]) =>
+                        e.enCours
+                          ? [
+                              <tr key={fid}>
+                                <td colSpan={5}>{etat.fournisseurs.find((f) => f.id === fid)?.nom ?? fid} : test en cours…</td>
+                              </tr>,
+                            ]
+                          : e.erreur
+                            ? [
+                                <tr key={fid} className="epuise">
+                                  <td colSpan={5}>
+                                    {etat.fournisseurs.find((f) => f.id === fid)?.nom ?? fid} : {e.erreur}
+                                  </td>
+                                </tr>,
+                              ]
+                            : (e.resultats ?? []).map((r) => (
+                                <tr key={r.cle} className={r.ok ? "actif" : "epuise"} data-testid={`essai-${r.cle}`}>
+                                  <td>{r.fournisseur}</td>
+                                  <td>
+                                    {r.modele}
+                                    {r.id && (
+                                      <div className="note">
+                                        <code>{r.id}</code>
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td>
+                                    <span className={`pastille-etat ${r.ok ? "vert" : "orange"}`}>{r.ok ? "réponse OK" : (r.code ?? "erreur")}</span>
+                                    {r.ok ? (
+                                      <div className="note">
+                                        {r.reglages}
+                                        {r.reflexion ? " — réflexion reçue" : ""}
+                                      </div>
+                                    ) : (
+                                      <div className="note">{r.erreur}</div>
+                                    )}
+                                  </td>
+                                  <td>{secondes(r.premierMorceauMs)}</td>
+                                  <td>{secondes(r.ms)}</td>
+                                </tr>
+                              )),
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
 
             <section className="carte">
               <h2>Ordre du relais</h2>

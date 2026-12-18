@@ -136,7 +136,7 @@ export const MODELES: Modele[] = [
     nom: "Kimi",
     ids: ["moonshotai/kimi-k3.1-pro"], // vérifié dans le catalogue NVIDIA (décembre 2026)
     extra: { chat_template_kwargs: { thinking: false } },
-    delaiMs: 30_000, // souvent lent : on n'attend pas plus de 30 s
+    delaiMs: 30_000, // souvent lent : on n'attend pas plus de 30 s (même en conception)
   },
   {
     cle: "nvidia-glm",
@@ -224,9 +224,17 @@ export const ROUTES: Record<Tache, string[]> = {
 // ============================================================================
 
 export const REGLAGES = {
-  /** Au-delà, on passe au fournisseur suivant (millisecondes) */
-  delaiParFournisseurMs: Number(process.env.IA_DELAI_FOURNISSEUR_MS) || 40_000,
-  /** Durée d'exclusion d'un fournisseur en erreur (429, 402, 503, délai) */
+  /**
+   * Délai global par fournisseur (ms) : au-delà, on passe au suivant.
+   * IA_DELAI_FOURNISSEUR_MS (tests) plafonne toutes les tâches.
+   */
+  delaiParTacheMs: { conception: 45_000, retouche: 20_000, discussion: 20_000, meuble: 20_000 } as Record<Tache, number>,
+  delaiMaxMs: Number(process.env.IA_DELAI_FOURNISSEUR_MS) || Infinity,
+  /** Si aucun morceau de réponse n'arrive dans ce délai (streaming), on passe au suivant */
+  premierMorceauMs: Number(process.env.IA_PREMIER_MORCEAU_MS) || 8_000,
+  /** Échecs passagers (délai, surcharge, réponse invalide) d'affilée avant de mettre un modèle de côté */
+  echecsAvantExclusion: 2,
+  /** Durée d'exclusion : après un 429 ou un 402 (tout de suite), ou après 2 échecs passagers d'affilée */
   exclusionMs: 10 * 60_000,
   /** Durée d'exclusion après une clé refusée ou un modèle introuvable */
   exclusionLongueMs: 60 * 60_000,

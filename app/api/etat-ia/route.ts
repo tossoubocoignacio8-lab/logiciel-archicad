@@ -4,14 +4,17 @@
  *   /api/etat-ia               → fournisseurs actifs ou épuisés, consommation du jour, dernière IA ayant répondu
  *   /api/etat-ia?catalogues=1  → en plus : les modèles annoncés par chaque fournisseur, pour vérifier
  *                                 les identifiants de lib/ia/config.ts
- *   /api/etat-ia?essai=1       → envoie un tout petit message à chaque modèle et dit lequel répond
+ *   /api/etat-ia?essai=1       → envoie un tout petit message à chaque modèle : OK ou erreur précise,
+ *                                 temps du premier morceau, temps total, modèle utilisé
+ *   /api/etat-ia?essai=zai     → idem pour un seul fournisseur (bouton « Tester ») ou un seul modèle
  *                                 (compte dans la limite quotidienne de l'utilisateur)
  *
  * Aucune clé n'est jamais renvoyée : seulement « clé présente : oui / non ».
  */
 
 import { listerModeles, appelerGemini, appelerOpenAI } from "@/lib/ia/clients";
-import { FOURNISSEURS, MODELES, REGLAGES, ROUTES, aUneCle, fournisseurDe } from "@/lib/ia/config";
+import { FOURNISSEURS, MODELES, REGLAGES, ROUTES, aUneCle, fournisseurDe, type Modele } from "@/lib/ia/config";
+import { ErreurIA } from "@/lib/ia/erreurs";
 import { compterUtilisateur, rapportEtat, reinitialiserSuivi, utilisateurDe } from "@/lib/ia/suivi";
 
 export const dynamic = "force-dynamic";
@@ -44,34 +47,46 @@ export async function GET(requete: Request) {
     res.catalogues = catalogues;
   }
 
-  if (url.searchParams.get("essai")) {
+  const essai = url.searchParams.get("essai");
+  if (essai) {
     const u = await compterUtilisateur(utilisateurDe(requete), "discussion");
     if (!u.ok) return Response.json({ ...res, essais: "limite quotidienne atteinte" }, { status: 429 });
-    const essais: Record<string, unknown> = {};
-    await Promise.all(
-      MODELES.filter((m) => aUneCle(fournisseurDe(m))).map(async (m) => {
-        const f = fournisseurDe(m);
-        const appel = f.format === "gemini" ? appelerGemini : appelerOpenAI;
-        const tentatives: unknown[] = [];
-        // on essaie les identifiants candidats tant que le modèle est « introuvable »
-        for (const id of m.ids) {
-          const debut = Date.now();
-          try {
-            const r = await appel(f, m, id, "Réponds uniquement par un objet JSON.", 'Renvoie {"ok":true}', { json: true, tokensMax: 300, delaiMs: 40_000 });
-            essais[m.cle] = { ok: true, id, ms: Date.now() - debut, texte: r.texte.slice(0, 80), avant: tentatives };
-            return;
-          } catch (e) {
-            const code = (e as { code?: string }).code ?? "";
-            tentatives.push({ id, code, erreur: e instanceof Error ? e.message.slice(0, 160) : "erreur" });
-            if (code !== "modele_introuvable") break;
-          }
-        }
-        essais[m.cle] = { ok: false, tentatives };
-      }),
-    );
-    res.essais = essais;
+    // « 1 » ou « tous » : tous les modèles ; sinon un fournisseur (« zai ») ou un modèle (« groq-qwen »)
+    const choisis = MODELES.filter((m) => ["1", "tous"].includes(essai) || m.fournisseur === essai || m.cle === essai);
+    if (!choisis.length) return Response.json({ erreur: `Fournisseur ou modèle inconnu : ${essai}` }, { status: 400 });
+    res.essais = await Promise.all(choisis.map(essayerModele));
   }
   return Response.json(res);
+}
+
+/**
+ * Envoie une toute petite requête à un modèle (sans passer par le relais : ni exclusion, ni cache)
+ * et mesure le temps du premier morceau, le temps total, la « réflexion » éventuelle et le réglage accepté.
+ * Les identifiants de secours sont essayés tant que le modèle est « introuvable ».
+ */
+async function essayerModele(m: Modele) {
+  const f = fournisseurDe(m);
+  const base = { cle: m.cle, modele: m.nom, fournisseur: f.nom };
+  if (!aUneCle(f)) return { ...base, ok: false, code: "cle_absente", erreur: `Clé ${f.cle} absente : fournisseur ignoré` };
+  const appel = f.format === "gemini" ? appelerGemini : appelerOpenAI;
+  const tentatives: { id: string; code: string; erreur: string; ms: number }[] = [];
+  for (const id of m.ids) {
+    const debut = Date.now();
+    try {
+      const r = await appel(f, m, id, "Réponds uniquement par un objet JSON.", 'Renvoie exactement {"ok":true}', {
+        json: true,
+        tokensMax: 300,
+        delaiMs: Math.min(m.delaiMs ?? Infinity, REGLAGES.delaiParTacheMs.conception),
+      });
+      return { ...base, ok: true, id, ms: r.totalMs, premierMorceauMs: r.premierMorceauMs, reflexion: r.reflexion, reglages: r.reglages, texte: r.texte.slice(0, 80), avant: tentatives };
+    } catch (e) {
+      const code = e instanceof ErreurIA ? e.code : "erreur";
+      tentatives.push({ id, code, erreur: e instanceof Error ? e.message.slice(0, 220) : "erreur", ms: Date.now() - debut });
+      if (code !== "modele_introuvable") break;
+    }
+  }
+  const der = tentatives[tentatives.length - 1];
+  return { ...base, ok: false, id: der?.id, ms: der?.ms, code: der?.code, erreur: der?.erreur, avant: tentatives.slice(0, -1) };
 }
 
 /** POST /api/etat-ia : remise à zéro des compteurs, réservée aux tests automatiques (IA_TESTS=1) */

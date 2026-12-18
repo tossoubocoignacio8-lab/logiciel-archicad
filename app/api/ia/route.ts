@@ -13,7 +13,7 @@ import { fournisseursActifs, REGLAGES } from "@/lib/ia/config";
 import { utilisateurDe } from "@/lib/ia/suivi";
 import { FAMILLES, ProjetSchema, type Famille } from "@/lib/modele/schema";
 
-// Laisse jusqu'à 300 secondes : relais entre fournisseurs (40 s max chacun) puis un tour de correction.
+// Laisse jusqu'à 300 secondes : relais entre fournisseurs (45 s max chacun en conception, 20 s en retouche) puis un tour de correction.
 // Possible sur l'offre gratuite de Vercel grâce à « Fluid compute » (activé par défaut).
 export const maxDuration = 300;
 export const dynamic = "force-dynamic";

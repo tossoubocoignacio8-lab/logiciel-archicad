@@ -13,7 +13,8 @@ for (const f of ["ZAI", "NVIDIA", "GROQ", "OPENROUTER"]) {
 delete process.env.GEMINI_API_KEY; // Gemini absent : il doit être ignoré sans erreur
 delete process.env.UPSTASH_REDIS_REST_URL;
 delete process.env.KV_REST_API_URL;
-process.env.IA_DELAI_FOURNISSEUR_MS = "1500"; // « lent » = 3 s : dépasse le délai
+process.env.IA_DELAI_FOURNISSEUR_MS = "1500"; // délai global réduit pour les tests (« bavard » finit en 3 s)
+process.env.IA_PREMIER_MORCEAU_MS = "1000"; // « lent » = premier morceau après 3 s : abandon à 1 s
 
 let echecs = 0;
 const ok = (condition: boolean, nom: string) => {
@@ -21,7 +22,8 @@ const ok = (condition: boolean, nom: string) => {
   if (!condition) echecs++;
 };
 const regler = (r: Record<string, string>) => fetch(`${base}/reglage`, { method: "POST", body: JSON.stringify(r) });
-const journal = async () => (await (await fetch(`${base}/journal`)).json()) as { journal: { fournisseur: string; modele: string }[]; maxSimultanesZai: number };
+type Appel = { fournisseur: string; modele: string; reflexionDesactivee?: boolean; json?: boolean; stream?: boolean };
+const journal = async () => (await (await fetch(`${base}/journal`)).json()) as { journal: Appel[]; maxSimultanesZai: number };
 const viderJournal = () => fetch(`${base}/journal`, { method: "DELETE" });
 const TOUS_OK = { zai: "ok", nvidia: "ok", groq: "ok", openrouter: "ok" };
 
@@ -65,11 +67,50 @@ async function main() {
 
     await regler({ ...TOUS_OK, nvidia: "panne", groq: "lent" });
     reinitialiserSuivi();
-    const t0 = Date.now();
+    let t0 = Date.now();
     r = await conception();
-    ok(r.ia.fournisseur === "OpenRouter", `NVIDIA en panne (503) + Groq lent (délai dépassé) → OpenRouter (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
-    const exclus = (await rapportEtat()).fournisseurs.find((f) => f.id === "groq")!.modeles.every((m) => m.exclusJusqua && m.exclusJusqua - Date.now() <= 10 * 60_000 + 1000);
-    ok(exclus, "fournisseur lent ou en panne : exclu 10 minutes");
+    const duree = (Date.now() - t0) / 1000;
+    ok(r.ia.fournisseur === "OpenRouter", `NVIDIA en panne (503) + Groq lent → OpenRouter (${duree.toFixed(1)} s)`);
+    ok(duree < 4, `streaming : Groq abandonné dès qu'aucun morceau n'arrive en 1 s, sans attendre ses 3 s (${duree.toFixed(1)} s pour 2 modèles Groq)`);
+    ok(r.appels === 5, `nombre d'appels à l'IA compté (${r.appels} : 2 NVIDIA, 2 Groq, 1 OpenRouter)`);
+    // (Groq atteint vite sa limite de tokens par minute dans ce test : on regarde NVIDIA, en panne)
+    const exclusGroq = async () => (await rapportEtat()).fournisseurs.find((f) => f.id === "nvidia")!.modeles.filter((m) => m.exclusJusqua && m.exclusJusqua > Date.now());
+    ok((await exclusGroq()).length === 0, "1 seul échec passager (lent, panne) : pas encore mis de côté");
+    r = await conception();
+    const ex = await exclusGroq();
+    ok(ex.length === 2 && ex.every((m) => m.exclusJusqua! - Date.now() <= 10 * 60_000 + 1000), "2 échecs d'affilée : mis de côté 10 minutes");
+    await viderJournal();
+    r = await conception();
+    ok(!(await journal()).journal.some((x) => x.fournisseur === "nvidia" && /deepseek|kimi/.test(x.modele)), "modèle mis de côté : plus appelé ensuite");
+
+    await regler({ ...TOUS_OK, nvidia: "bavard" });
+    reinitialiserSuivi();
+    t0 = Date.now();
+    r = await conception();
+    ok(r.ia.fournisseur === "Groq" && Date.now() - t0 < 4500, `réponse commencée mais trop longue (délai global) → suivant (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+
+    await regler({ ...TOUS_OK, nvidia: "panne" });
+    reinitialiserSuivi();
+    await conception();
+    await regler(TOUS_OK);
+    await conception();
+    await regler({ ...TOUS_OK, nvidia: "panne" });
+    await conception();
+    ok(!(await rapportEtat()).fournisseurs.find((f) => f.id === "nvidia")!.modeles[0].exclusJusqua, "échec, succès, échec : le compteur repart à zéro après une réponse correcte");
+
+    console.log("— Z.ai : réflexion désactivée, streaming");
+    await regler({ ...TOUS_OK, zai: "reflexion" });
+    reinitialiserSuivi();
+    await viderJournal();
+    t0 = Date.now();
+    let d = await appelerAvecRelais("discussion", "Consigne", `QUESTION DE L'UTILISATEUR ${Math.random()}`, { valider, cache: false });
+    let jz = (await journal()).journal.filter((x) => x.fournisseur === "zai");
+    ok(d.ia.fournisseur === "Z.ai" && jz[0]?.reflexionDesactivee === true && jz[0]?.stream === true, `Z.ai reçoit thinking: disabled et stream: true, répond sans réfléchir (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+    await regler({ ...TOUS_OK, zai: "refuse-json" });
+    await viderJournal();
+    d = await appelerAvecRelais("discussion", "Consigne", `QUESTION DE L'UTILISATEUR ${Math.random()}`, { valider, cache: false });
+    jz = (await journal()).journal.filter((x) => x.fournisseur === "zai");
+    ok(d.ia.fournisseur === "Z.ai" && jz.length === 2 && jz[0].json && !jz[1].json && jz[1].reflexionDesactivee === true, "mode JSON refusé (400) : nouvel essai sans mode JSON, réflexion toujours désactivée");
 
     await regler({ ...TOUS_OK, nvidia: "invalide" });
     reinitialiserSuivi();
@@ -131,7 +172,7 @@ async function main() {
     ok(c.ia?.fournisseur === "Groq" && c.verification!.rapport.nbErreurs === 0 && c.programme!.pieces.length === 6 && c.nbVariantes === 3, `programme de l'IA → plan dessiné en code, 0 erreur (${c.ia?.fournisseur}, ${c.projet.murs.length} murs, ${c.projet.mobilier.length} meubles)`);
 
     console.log("— Relais au hasard : il trouve toujours un fournisseur disponible");
-    const modes = ["ok", "epuise", "minute", "credit", "panne", "lent", "invalide", "introuvable"];
+    const modes = ["ok", "epuise", "minute", "credit", "panne", "lent", "bavard", "invalide", "introuvable", "refuse-json", "reflexion"];
     let trouves = 0;
     const N = 25;
     for (let i = 0; i < N; i++) {

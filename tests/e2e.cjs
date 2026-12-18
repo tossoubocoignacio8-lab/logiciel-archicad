@@ -465,6 +465,12 @@ const cliquerPlan = async (page, x, y) => {
   await page.waitForSelector('[data-testid="derniere-ia"]', { timeout: 15000 });
   const etatTexte = await page.locator('[data-testid="etat-ia"]').innerText();
   verifier(etatTexte.includes("Gemini") && etatTexte.includes("clé absente") && etatTexte.includes("NVIDIA"), "page « État des IA » : fournisseurs actifs et absents, dernière IA");
+  // bouton « Tester » (faux Gemini) : réponse OK, temps et modèle utilisé
+  await page.click('[data-testid="tester-gemini"]');
+  await page.waitForSelector('[data-testid="essai-gemini-flash"]', { timeout: 30000 });
+  const essaiTexte = await page.locator('[data-testid="resultats-essais"]').innerText();
+  verifier(/réponse OK/.test(essaiTexte) && /gemini-/.test(essaiTexte) && /\d,\d s/.test(essaiTexte), "bouton « Tester » : réponse OK, modèle utilisé et temps de réponse");
+  verifier(await page.locator('[data-testid="tester-nvidia"]').isDisabled(), "bouton « Tester » désactivé si la clé est absente");
   await page.screenshot({ path: path.join(captures, "16-etat-ia.png"), fullPage: true });
 
   verifier(erreursPage.length === 0, `aucune erreur JavaScript dans la page ${erreursPage.join(" | ")}`);
