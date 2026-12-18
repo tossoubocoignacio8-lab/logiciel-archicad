@@ -25,6 +25,7 @@ type ModeleEtat = {
 type FournisseurEtat = { id: string; nom: string; cle: boolean; remarque?: string; requetesParJour?: number; requetesParMinute?: number; modeles: ModeleEtat[] };
 type Etat = {
   stockage: string;
+  stockageOk: boolean;
   fournisseurs: FournisseurEtat[];
   derniere: { fournisseur: string; modele: string; id: string; tache: string; t: number } | null;
   erreurs: { t: number; modele: string; id: string; code: string; message: string }[];
@@ -87,7 +88,14 @@ export default function EtatIA() {
               )}
               <p className="note">
                 Conception : méthode « {etat.methodeConception === "programme" ? "l'IA programme, le code dessine" : "l'IA dessine tout le plan"} ». Compteurs :{" "}
-                {etat.stockage === "upstash" ? "Upstash Redis (partagés entre les serveurs)" : "en mémoire (remis à zéro à chaque redémarrage du serveur)"}.
+                <span data-testid="stockage-ia">
+                  {etat.stockage.includes("Upstash")
+                    ? etat.stockageOk
+                      ? "Upstash Redis, connecté (gardés et partagés entre les serveurs)"
+                      : "Upstash Redis configuré mais injoignable : repli en mémoire pour le moment"
+                    : "en mémoire (remis à zéro à chaque redémarrage du serveur)"}
+                </span>
+                .
               </p>
             </section>
 

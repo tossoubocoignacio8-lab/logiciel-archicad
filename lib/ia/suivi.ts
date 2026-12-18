@@ -200,6 +200,7 @@ export async function rapportEtat() {
   }).filter(Boolean);
   return {
     stockage: s.nom,
+    stockageOk: await s.verifier(),
     fournisseurs: FOURNISSEURS.map((f) => ({
       id: f.id,
       nom: f.nom,

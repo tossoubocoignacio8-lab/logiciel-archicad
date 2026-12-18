@@ -15,6 +15,8 @@ import "server-only";
 
 export interface Stockage {
   nom: string;
+  /** La base répond-elle ? (toujours vrai pour la mémoire) */
+  verifier(): Promise<boolean>;
   mget(cles: string[]): Promise<(string | null)[]>;
   set(cle: string, valeur: string, ttlSecondes: number): Promise<void>;
   incrby(cle: string, n: number, ttlSecondes: number): Promise<number>;
@@ -28,6 +30,9 @@ export interface Stockage {
 
 class Memoire implements Stockage {
   nom = "mémoire du serveur";
+  async verifier() {
+    return true;
+  }
   private valeurs = new Map<string, { v: string | string[]; fin: number }>();
   private lire(cle: string) {
     const e = this.valeurs.get(cle);
@@ -90,6 +95,14 @@ class Upstash implements Stockage {
     });
     if (!rep.ok) throw new Error(`Upstash ${rep.status}`);
     return ((await rep.json()) as { result: unknown }[]).map((r) => r.result);
+  }
+  async verifier() {
+    try {
+      const [r] = await this.pipeline([["PING"]]);
+      return r === "PONG";
+    } catch {
+      return false;
+    }
   }
   async mget(cles: string[]) {
     if (!cles.length) return [];
