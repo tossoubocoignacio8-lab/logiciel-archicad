@@ -72,16 +72,16 @@ async function main() {
     const duree = (Date.now() - t0) / 1000;
     ok(r.ia.fournisseur === "OpenRouter", `NVIDIA en panne (503) + Groq lent → OpenRouter (${duree.toFixed(1)} s)`);
     ok(duree < 4, `streaming : Groq abandonné dès qu'aucun morceau n'arrive en 1 s, sans attendre ses 3 s (${duree.toFixed(1)} s pour 2 modèles Groq)`);
-    ok(r.appels === 5, `nombre d'appels à l'IA compté (${r.appels} : 2 NVIDIA, 2 Groq, 1 OpenRouter)`);
+    ok(r.appels === 4, `nombre d'appels à l'IA compté (${r.appels} : 1 NVIDIA, 2 Groq, 1 OpenRouter)`);
     // (Groq atteint vite sa limite de tokens par minute dans ce test : on regarde NVIDIA, en panne)
     const exclusGroq = async () => (await rapportEtat()).fournisseurs.find((f) => f.id === "nvidia")!.modeles.filter((m) => m.exclusJusqua && m.exclusJusqua > Date.now());
     ok((await exclusGroq()).length === 0, "1 seul échec passager (lent, panne) : pas encore mis de côté");
     r = await conception();
     const ex = await exclusGroq();
-    ok(ex.length === 2 && ex.every((m) => m.exclusJusqua! - Date.now() <= 10 * 60_000 + 1000), "2 échecs d'affilée : mis de côté 10 minutes");
+    ok(ex.length === 1 && ex.every((m) => m.exclusJusqua! - Date.now() <= 10 * 60_000 + 1000), "2 échecs d'affilée : mis de côté 10 minutes");
     await viderJournal();
     r = await conception();
-    ok(!(await journal()).journal.some((x) => x.fournisseur === "nvidia" && /deepseek|kimi/.test(x.modele)), "modèle mis de côté : plus appelé ensuite");
+    ok(!(await journal()).journal.some((x) => x.fournisseur === "nvidia" && /deepseek/.test(x.modele)), "modèle mis de côté : plus appelé ensuite");
 
     await regler({ ...TOUS_OK, nvidia: "bavard" });
     reinitialiserSuivi();

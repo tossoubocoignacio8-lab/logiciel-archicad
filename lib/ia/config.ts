@@ -210,7 +210,8 @@ export const MODELES: Modele[] = [
 export const ROUTES: Record<Tache, string[]> = {
   // le programme du plan (court, demande du raisonnement)
   // l'ordre demandé, puis NVIDIA Qwen en tout dernier secours (rapide, vérifié en décembre 2026)
-  conception: ["nvidia-deepseek", "nvidia-kimi", "groq-gpt-oss", "groq-qwen", "gemini-flash", "openrouter-free", "nvidia-qwen"],
+  // (Kimi retiré le 18/12/2026 : aucun morceau de réponse en 8 s lors de chaque essai en ligne)
+  conception: ["nvidia-deepseek", "groq-gpt-oss", "groq-qwen", "gemini-flash", "openrouter-free", "nvidia-qwen"],
   // retouches d'un plan existant
   retouche: ["zai-glm-flash", "gemini-lite", "groq-qwen", "openrouter-free", "nvidia-deepseek", "nvidia-glm", "nvidia-qwen"],
   // discussion génie civil

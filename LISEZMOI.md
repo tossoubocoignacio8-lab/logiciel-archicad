@@ -284,10 +284,12 @@ par les routes serveur `/api/ia`, `/api/discussion` et `/api/meuble`.
 
 | Tâche | Ordre des IA essayées |
 |---|---|
-| **Conception** (programme du plan) | NVIDIA DeepSeek V4 → NVIDIA Kimi → Groq gpt-oss-120b → Groq Qwen → Gemini Flash → OpenRouter (gratuit) → NVIDIA Qwen (dernier secours) |
+| **Conception** (programme du plan) | NVIDIA DeepSeek V4 → Groq gpt-oss-120b → Groq Qwen → Gemini Flash → OpenRouter (gratuit) → NVIDIA Qwen (dernier secours) |
 | **Retouches** (« Demander à l'IA ») | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA (DeepSeek, GLM-5, Qwen) |
 | **Discussion génie civil** | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA (DeepSeek, Kimi, Qwen) |
 | **Meuble sur mesure** | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA |
+
+(NVIDIA Kimi a été retiré de la conception le 18 décembre 2026 : aucun morceau de réponse en 8 s à chaque essai. Il reste en secours pour la discussion.)
 
 Les réponses arrivent **en streaming** (morceau par morceau). On passe à l'IA suivante :
 - si **aucun morceau de réponse n'arrive en 8 s** (variable `IA_PREMIER_MORCEAU_MS`) ;
