@@ -1,15 +1,16 @@
 /**
  * ia/genie-civil.ts — L'ASSISTANT GÉNIE CIVIL (côté serveur)
  * ==========================================================
- * Même fournisseur d'IA que la conception (Gemini, remplaçable par Claude dans fournisseur.ts).
+ * Passe par le relais des IA gratuites (route « discussion » de config.ts).
  * L'assistant reçoit : sa consigne d'expert, le résumé du projet, l'étude de sol,
- * les derniers messages et la question. Il répond en JSON :
+ * les 6 derniers messages (courts) et la question. Il répond en JSON :
  *   { "reponse": "texte en français", "propositions": [ { libelle, action, params } ] }
  */
 
 import "server-only";
 import { z } from "zod";
-import { appelerIA, ErreurIA } from "./fournisseur";
+import { ErreurIA } from "./erreurs";
+import { appelerAvecRelais, lireJSON, type InfoIA } from "./relais";
 import { PropositionSchema, type MessageDiscussion, type Projet } from "../modele/schema";
 import { actionsPourIA, AVERTISSEMENT_GC, resumeProjet } from "../genie-civil";
 
@@ -32,35 +33,40 @@ const ReponseSchema = z.object({
   propositions: z.array(z.unknown()).max(6).default([]),
 });
 
-export type ReponseGenieCivil = { reponse: string; propositions: z.infer<typeof PropositionSchema>[] };
+export type ReponseGenieCivil = { reponse: string; propositions: z.infer<typeof PropositionSchema>[]; ia?: InfoIA };
 
-export async function demanderGenieCivil(question: string, projet: Projet, historique: MessageDiscussion[]): Promise<ReponseGenieCivil> {
+export async function demanderGenieCivil(question: string, projet: Projet, historique: MessageDiscussion[], utilisateur?: string): Promise<ReponseGenieCivil> {
+  // économie : seulement les 6 derniers messages, raccourcis, plus le résumé du projet
   const derniers = historique
-    .slice(-8)
-    .map((m) => `${m.role === "utilisateur" ? "UTILISATEUR" : "ASSISTANT"} : ${m.texte.slice(0, 1500)}`)
+    .slice(-6)
+    .map((m) => `${m.role === "utilisateur" ? "UTILISATEUR" : "ASSISTANT"} : ${m.texte.slice(0, 800)}`)
     .join("\n");
   const message =
     `PROJET ACTUEL :\n${resumeProjet(projet)}\n\n` +
     (derniers ? `DERNIERS ÉCHANGES :\n${derniers}\n\n` : "") +
     `QUESTION DE L'UTILISATEUR :\n${question.trim()}`;
-  const texte = await appelerIA(CONSIGNE, message, Date.now() + 100_000);
-  let brut: unknown;
-  try {
-    const t = texte.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
-    brut = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
-  } catch {
-    // réponse en texte simple : on la garde telle quelle
-    return { reponse: texte.trim().slice(0, 30000) || "Je n'ai pas pu formuler de réponse.", propositions: [] };
-  }
-  const lu = ReponseSchema.safeParse(brut);
-  if (!lu.success) throw new ErreurIA("reponse_invalide", "réponse de l'assistant illisible");
+  const valider = (texte: string) => {
+    let brut: unknown;
+    try {
+      brut = lireJSON(texte);
+    } catch {
+      // réponse en texte simple : on la garde telle quelle (si elle n'est pas vide)
+      const t = texte.trim();
+      if (t.length < 20) throw new ErreurIA("reponse_invalide", "réponse vide");
+      return { reponse: t.slice(0, 30000), propositions: [] as unknown[] };
+    }
+    const lu = ReponseSchema.safeParse(brut);
+    if (!lu.success) throw new ErreurIA("reponse_invalide", "réponse de l'assistant illisible");
+    return lu.data;
+  };
+  const r = await appelerAvecRelais("discussion", CONSIGNE, message, { valider, finAvant: Date.now() + 110_000, utilisateur });
   // on ne garde que les propositions valides (actions connues)
-  const propositions = lu.data.propositions
+  const propositions = r.resultat.propositions
     .map((p) => PropositionSchema.safeParse(p))
-    .filter((r) => r.success)
-    .map((r) => ({ ...r.data, etat: "proposee" as const }))
+    .filter((x) => x.success)
+    .map((x) => ({ ...x.data, etat: "proposee" as const }))
     .slice(0, 3);
-  let reponse = lu.data.reponse;
+  let reponse = r.resultat.reponse;
   if (!/laboratoire|ingénieur structure|bureau d'études/i.test(reponse)) reponse += `\n\n_${AVERTISSEMENT_GC}_`;
-  return { reponse, propositions };
+  return { reponse, propositions, ia: r.ia };
 }

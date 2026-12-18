@@ -2,7 +2,7 @@
 //
 // Prérequis (3 terminaux) :
 //   node tests/faux-gemini.mjs 4010
-//   npm run build && GEMINI_API_KEY=test GEMINI_BASE_URL=http://localhost:4010 npx next start -p 3000
+//   npm run build && IA_TESTS=1 GEMINI_API_KEY=test GEMINI_BASE_URL=http://localhost:4010 npx next start -p 3000
 //   npx next start -p 3001            (serveur SANS clé, pour tester le message « IA non configurée »)
 // Puis :  node tests/e2e.cjs [dossier-captures]
 
@@ -20,6 +20,9 @@ const verifier = (condition, nom) => {
   console.log(`${condition ? "✓" : "✗"} ${nom}`);
   if (!condition) echecs++;
 };
+
+/** Remet à zéro les compteurs et exclusions des IA du serveur de test (IA_TESTS=1) */
+const reinitialiserIA = () => fetch(`${URL1}/api/etat-ia`, { method: "POST" });
 
 /** Lit le projet sauvegardé dans le navigateur */
 const lireProjet = async (page) => {
@@ -258,17 +261,36 @@ const cliquerPlan = async (page, x, y) => {
   verifier((await fond()) === "rgb(20, 22, 26)", "le thème est gardé après rechargement");
   await page.screenshot({ path: path.join(captures, "10-theme-nuit.png") });
 
-  // 14. Mode « L'IA conçoit » (faux Gemini)
+  // 14. Mode « L'IA conçoit » (faux Gemini) : l'IA renvoie un PROGRAMME, le code dessine le plan
+  await reinitialiserIA();
   await page.click('button[role="tab"]:has-text("L\'IA conçoit")');
-  await page.fill('[data-testid="conception-ia"] textarea', "Maison de 80 m² avec 2 chambres");
+  await page.fill('[data-testid="conception-ia"] textarea', "Maison de 80 m² avec 2 chambres, meublée");
   await page.click("text=Concevoir le plan");
   await page.waitForSelector('[data-testid="bandeau-verification"]', { timeout: 30000 });
   projet = await lireProjet(page);
-  verifier(projet.pieces.length === 3 && projet.nom.includes("IA"), "l'IA a généré le plan complet (3 pièces)");
-  verifier(projet.murs[0].typeId === undefined && projet.murs[0].materiau === "parpaing", "un type de mur inventé par l'IA est retiré, les anciens noms sont convertis");
+  verifier(projet.pieces.length >= 6 && projet.nom.includes("IA") && projet.pieces.some((p) => p.nom === "Chambre parentale"), `programme de l'IA → plan dessiné par le code (${projet.pieces.length} pièces)`);
+  verifier(projet.mobilier.some((m) => m.catalogueId.startsWith("lit")) && projet.portes.length >= 6 && projet.fenetres.length >= 4, "portes, fenêtres et mobilier posés par règles");
   verifier(await page.locator('[data-outil="mur"]').isVisible(), "on revient en mode dessin (vérification)");
   verifier(await page.locator('[data-testid="rapport-verification"]').isVisible(), "le rapport de vérification s'affiche après la génération");
+  verifier((await page.locator('[data-testid="bandeau-verification"]').innerText()).includes("aucune erreur"), "plan généré : aucune erreur");
+  verifier((await page.locator('[data-testid="source-ia"]').innerText()).includes("Gemini"), "l'IA qui a répondu est indiquée (Gemini)");
   await page.screenshot({ path: path.join(captures, "06-ia-concoit.png") });
+  const mursAvant = JSON.stringify(projet.murs.map((m) => [m.debut, m.fin]));
+  await page.click('[data-testid="autre-variante"]');
+  projet = await lireProjet(page);
+  verifier(JSON.stringify(projet.murs.map((m) => [m.debut, m.fin])) !== mursAvant && projet.pieces.some((p) => p.nom === "Chambre parentale"), "« Autre variante » : nouvelle disposition, sans appel à l'IA");
+  verifier((await page.locator('[data-testid="bandeau-verification"]').innerText()).includes("aucune erreur"), "variante : aucune erreur");
+  await page.screenshot({ path: path.join(captures, "06c-autre-variante.png") });
+
+  // 14 bis. Programme impossible (terrain trop petit) : l'IA est rappelée une seule fois
+  await page.click("text=J'ai vérifié");
+  await page.click('button[role="tab"]:has-text("L\'IA conçoit")');
+  await page.fill('[data-testid="conception-ia"] textarea', "maison impossible de 80 m²");
+  await page.click("text=Concevoir le plan");
+  await page.waitForFunction(() => document.querySelector('[data-testid="message-ia"]')?.textContent?.includes("80 m²"), null, { timeout: 30000 });
+  projet = await lireProjet(page);
+  verifier(projet.pieces.length >= 6, "programme impossible → IA rappelée une fois → plan correct");
+  await page.click('button[role="tab"]:has-text("Je dessine")').catch(() => {});
 
   // 15. « Demander à l'IA » sur le plan en cours
   await page.fill('[data-testid="demande-ia"] textarea', "ajoute une fenêtre dans la chambre");
@@ -296,9 +318,13 @@ const cliquerPlan = async (page, x, y) => {
     return page.locator('[data-testid="erreur-ia"]').innerText();
   };
   const nbFenetres = projet.fenetres.length;
-  verifier((await erreurIA("test quota")).includes("quota gratuit"), "quota du jour : message clair");
-  verifier((await erreurIA("test minute")).includes("20 secondes"), "limite par minute : message clair");
-  verifier((await erreurIA("toujours-invalide")).includes("incohérent"), "plan invalide après 2 essais : message clair");
+  const quota = await erreurIA("test quota");
+  verifier(quota.includes("épuisées") && /vers \d{2}:\d{2} \(heure locale\)/.test(quota) && quota.includes("sans IA"), "quota du jour : message clair avec l'heure de retour");
+  await reinitialiserIA();
+  verifier((await erreurIA("test minute")).includes("épuisées"), "limite par minute : message clair");
+  await reinitialiserIA();
+  verifier((await erreurIA("toujours-invalide")).includes("incohérente"), "réponse invalide : message clair");
+  await reinitialiserIA();
   projet = await lireProjet(page);
   verifier(projet.fenetres.length === nbFenetres, "après une erreur, le plan n'est pas modifié");
   await page.screenshot({ path: path.join(captures, "07-erreur-quota.png") });
@@ -315,13 +341,16 @@ const cliquerPlan = async (page, x, y) => {
   await page.screenshot({ path: path.join(captures, "08-valide.png") });
   await page.click("text=Reprendre la modification");
 
-  // 17 bis. V1.3 — IA minutieuse : un plan plein d'erreurs est vérifié et corrigé avant d'arriver
-  await page.click('button[role="tab"]:has-text("L\'IA conçoit")');
-  await page.fill('[data-testid="conception-ia"] textarea', "plan fautif de 60 m²");
-  await page.click("text=Concevoir le plan");
+  // 17 bis. IA minutieuse (retouche) : un plan plein d'erreurs est vérifié et corrigé avant d'arriver
+  await page.fill('[data-testid="demande-ia"] textarea', "rends ce plan fautif");
+  await page.click('[data-testid="demande-ia"] button.principal');
+  await page.waitForSelector('[data-testid="bandeau-verification"]', { timeout: 60000 });
   await page.waitForSelector('[data-testid="rapport-verification"]', { timeout: 60000 });
   projet = await lireProjet(page);
-  verifier(!projet.fenetres.some((f) => f.id === "fenetre-cloison") && !projet.mobilier.some((m) => m.id === "lit-dans-mur" && m.x > 7.8), "plan « fautif » : erreurs retirées avant affichage");
+  verifier(
+    !projet.fenetres.some((f) => f.id === "fenetre-cloison" && f.murId === "mur-5") && (await page.locator('[data-testid="bandeau-verification"]').innerText()).includes("aucune erreur"),
+    "plan « fautif » : erreurs corrigées avant affichage (fenêtre sortie de la cloison, lit replacé)",
+  );
   verifier((await page.locator('[data-testid="resume-rapport"]').innerText()).length > 0, "rapport de vérification affiché");
   await page.screenshot({ path: path.join(captures, "11-rapport-verification.png") });
   await page.click("text=J'ai vérifié");
@@ -367,6 +396,7 @@ const cliquerPlan = async (page, x, y) => {
   await page.click('[data-testid="envoyer-gc"]');
   await page.waitForSelector('[data-testid="message-assistant"]', { timeout: 30000 });
   verifier((await page.locator('[data-testid="message-assistant"]').innerText()).includes("semelle filante"), "génie civil : réponse de l'assistant");
+  verifier((await page.locator('[data-testid="source-ia-gc"]').innerText()).includes("Gemini"), "génie civil : l'IA qui a répondu est indiquée");
   verifier((await page.locator('[data-testid="proposition"]').count()) >= 1, "génie civil : propositions affichées (action inventée écartée)");
   await page.locator('[data-testid="appliquer-proposition"]').first().click();
   projet = await lireProjet(page);
@@ -418,9 +448,24 @@ const cliquerPlan = async (page, x, y) => {
   await page2.fill('[data-testid="demande-ia"] textarea', "ajoute une fenêtre");
   await page2.click('[data-testid="demande-ia"] button.principal');
   await page2.waitForSelector('[data-testid="erreur-ia"]');
-  verifier((await page2.locator('[data-testid="erreur-ia"]').innerText()).includes("GEMINI_API_KEY"), "sans clé : message clair");
+  verifier((await page2.locator('[data-testid="erreur-ia"]').innerText()).includes("Aucune IA"), "sans clé : message clair");
+  await page2.click('button[role="tab"]:has-text("L\'IA conçoit")');
+  await page2.fill('[data-testid="conception-ia"] textarea', "T3 de 70 m² meublé");
+  await page2.click("text=Concevoir le plan");
+  await page2.waitForSelector('[data-testid="bandeau-verification"]', { timeout: 30000 });
+  const sansCle = await lireProjet(page2);
+  verifier(sansCle.pieces.length >= 6 && (await page2.locator('[data-testid="message-ia"]').innerText()).includes("sans IA"), "sans clé : « L'IA conçoit » dessine quand même le plan, sans IA");
+  await page2.click("text=J'ai vérifié");
+  await page2.click('button[role="tab"]:has-text("Je dessine")').catch(() => {});
   await page2.click('[data-outil="mur"]');
   verifier(await page2.locator('[data-outil="mur"]').evaluate((b) => b.classList.contains("actif")), "sans clé : le mode Je dessine fonctionne");
+
+  // 19. Page « État des IA »
+  await page.goto(`${URL1}/etat-ia`);
+  await page.waitForSelector('[data-testid="derniere-ia"]', { timeout: 15000 });
+  const etatTexte = await page.locator('[data-testid="etat-ia"]').innerText();
+  verifier(etatTexte.includes("Gemini") && etatTexte.includes("clé absente") && etatTexte.includes("NVIDIA"), "page « État des IA » : fournisseurs actifs et absents, dernière IA");
+  await page.screenshot({ path: path.join(captures, "16-etat-ia.png"), fullPage: true });
 
   verifier(erreursPage.length === 0, `aucune erreur JavaScript dans la page ${erreursPage.join(" | ")}`);
   await navigateur.close();

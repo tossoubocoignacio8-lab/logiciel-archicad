@@ -1701,3 +1701,66 @@ textarea {
 .mes-meubles .erreur { color: var(--danger); margin: 0; }
 .vignette { position: relative; }
 .vignette-retirer { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; line-height: 14px; padding: 0; border-radius: 50%; border: 1px solid var(--bordure); background: var(--fond); color: var(--texte); cursor: pointer; font-size: 13px; }
+
+/* IA ayant produit la réponse : discret */
+.source-ia {
+  opacity: 0.65;
+  font-size: 0.85em;
+  font-style: italic;
+}
+
+/* Page « État des IA » */
+.etat-ia {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 16px;
+  display: grid;
+  gap: 16px;
+}
+.table-defile {
+  overflow-x: auto;
+}
+.table-etat {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+.table-etat th,
+.table-etat td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--bordure, #ddd);
+  vertical-align: top;
+}
+.table-etat tr.inactif td {
+  opacity: 0.55;
+}
+.pastille-etat {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 0.85em;
+  color: #fff;
+  white-space: nowrap;
+}
+.pastille-etat.vert {
+  background: #2f8f4e;
+}
+.pastille-etat.orange {
+  background: #c27a12;
+}
+.pastille-etat.gris {
+  background: #888;
+}
+.erreurs-ia {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.88em;
+}
+a.ia-etat {
+  color: inherit;
+  text-decoration: none;
+}
+a.ia-etat:hover {
+  text-decoration: underline;
+}

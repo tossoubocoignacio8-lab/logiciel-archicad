@@ -2,35 +2,46 @@
  * moteur.ts — LE MOTEUR IA DE L'APPLICATION
  * =========================================
  *
- * Il transforme une demande en français en un modèle de bâtiment JSON valide.
+ * CONCEVOIR (méthode par défaut, « l'IA programme, le code dessine ») :
+ *   demande ──► IA (relais de fournisseurs gratuits) ──► PROGRAMME JSON court (pièces, surfaces…)
+ *           ──► vérification Zod ──► générateur en code (lib/generateur) ──► plan + mobilier
+ *           ──► vérificateur et correcteur ──► rapport.
+ *   L'IA n'est rappelée qu'une fois, si le programme est impossible à dessiner.
+ *   Si toutes les IA sont épuisées : programme déduit du texte, sans IA.
  *
- *   demande ──► consigne + message ──► IA ──► texte JSON
- *           ──► lecture + vérification (Zod + cohérence)
- *           ──► si invalide : on renvoie les erreurs à l'IA et on réessaie UNE fois
- *           ──► si encore invalide : petite réparation automatique, sinon erreur claire
+ * MODIFIER : l'IA reçoit le projet COMPACTÉ (sans discussion, cotes ni textes) et le renvoie modifié ;
+ *   le correcteur passe ensuite, puis un seul tour de correction par l'IA si besoin.
  *
- * Ce fichier ne dépend d'aucun fournisseur : il utilise appelerIA() (fournisseur.ts).
+ * L'ancienne méthode (l'IA dessine tout le plan) reste disponible : IA_METHODE_CONCEPTION=directe.
  */
 
 import "server-only";
-import { appelerIA, DELAI_MAX_MS, DELAI_TOTAL_MS, ErreurIA } from "./fournisseur";
+import { ErreurIA } from "./erreurs";
+import { appelerAvecRelais, lireJSON, type InfoIA } from "./relais";
+import { REGLAGES } from "./config";
 import { corrigerPlan, verifierPlan, type OptionsVerification, type Rapport } from "../verification";
 import { ProjetSchema, verifierProjet, type Projet, type Selection } from "../modele/schema";
 import { migrerProjet, recadrerOuvertures } from "../modele/operations";
+import { genererPlan, NB_VARIANTES, ProgrammeImpossible } from "../generateur/generer";
+import { normaliserProgramme, programmeDepuisTexte, ProgrammeSchema, TYPES_PIECE, type ProgrammeNormalise } from "../generateur/programme";
 import {
   DEFAUTS,
   enregistrerMeublesPerso,
   epaisseurType,
   materiauStructure,
+  MOBILIER,
   objetCatalogue,
   resumeCataloguePourIA,
   revetementMural,
   trouverMateriau,
   trouverSol,
   typeFenetre,
+  TYPES_MURS,
   typeMur,
   typePorte,
 } from "../catalogue";
+
+export { ErreurIA } from "./erreurs";
 
 export type DemandeIA = {
   mode: "concevoir" | "modifier"; // « L'IA conçoit » ou « Demander à l'IA » sur le plan en cours
@@ -43,13 +54,116 @@ export type DemandeIA = {
 export type InfosVerification = {
   rapport: Rapport; // l'état final : contrôles réussis / à revoir
   corrections: string[]; // corrections faites automatiquement en code
-  tours: number; // nombre de tours de correction demandés à l'IA (0 à 3)
+  tours: number; // nombre de tours de correction demandés à l'IA
 };
 
-export type ReponseIA = { projet: Projet; message: string; tentatives: number; verification?: InfosVerification };
+export type ReponseIA = {
+  projet: Projet;
+  message: string;
+  tentatives: number;
+  verification?: InfosVerification;
+  ia: InfoIA | null; // l'IA qui a répondu (null : plan dessiné sans IA)
+  depuisCache?: boolean;
+  programme?: ProgrammeNormalise; // pour générer d'autres variantes dans le navigateur, sans IA
+  variante?: number;
+  nbVariantes?: number;
+  retourVers?: string; // toutes les IA épuisées : heure de retour (ISO)
+};
 
 // ---------------------------------------------------------------------------
-// La consigne (« prompt système ») : elle explique à l'IA son rôle et le format
+// Méthode « programme » : consigne courte
+// ---------------------------------------------------------------------------
+
+const MEUBLES_COURANTS = MOBILIER.filter((o) => !/monde|exterieur|bureau-pro|commerce/i.test(o.categorie)).slice(0, 70).map((o) => o.id).join(", ");
+
+const CONSIGNE_PROGRAMME = `Tu es architecte. On te décrit une habitation en français. Tu ne dessines PAS le plan : tu renvoies seulement son PROGRAMME, en JSON, sans texte autour.
+FORMAT :
+{"message":"1 à 2 phrases en français","nom":"Maison T3","pieces":[{"type":"sejour","surface":28},{"type":"cuisine","surface":10},{"type":"chambre","surface":12,"meubles":["lit-160","chevet","chevet","armoire-2-portes"]},{"type":"salle-eau","surface":5},{"type":"wc"}],"voisinages":[["cuisine","sejour"]],"sejour":"sud","entree":"sud","terrain":{"largeur":15,"profondeur":20},"meuble":true,"murExterieur":"mur-parpaing-20-enduit"}
+RÈGLES :
+- "type" parmi : ${TYPES_PIECE.join(", ")}. Un studio = une "sejour-cuisine" + une "salle-eau".
+- "surface" en m² (ou "surfaceMin"/"surfaceMax"). La somme des pièces ≈ la surface demandée (sans couloir, ajouté automatiquement). Chambre ≥ 9.6, séjour ≥ 18.5.
+- "sejour" et "entree" : façade (sud, nord, est, ouest). "terrain" seulement s'il est donné.
+- "meuble": true seulement si l'utilisateur veut un plan meublé ; "meubles" facultatif, identifiants parmi : ${MEUBLES_COURANTS}.
+- "murExterieur" facultatif parmi : ${TYPES_MURS.filter((t) => t.ifc.exterieur).map((t) => t.id).join(", ")}.
+- Plain-pied uniquement. Pas de coordonnées.`;
+
+/** Lit et vérifie le programme renvoyé par l'IA (erreur = fournisseur suivant) */
+function validerProgramme(texte: string): { programme: ProgrammeNormalise; message: string } {
+  const brut = lireJSON(texte) as Record<string, unknown>;
+  const source = (brut.programme && typeof brut.programme === "object" ? { ...brut, ...(brut.programme as object) } : brut) as Record<string, unknown>;
+  const lu = ProgrammeSchema.safeParse(source);
+  if (!lu.success) throw new ErreurIA("reponse_invalide", `programme invalide : ${lu.error.issues[0]?.message}`);
+  const programme = normaliserProgramme(lu.data);
+  if (programme.pieces.length < 1) throw new ErreurIA("reponse_invalide", "programme sans pièce reconnue");
+  const message = typeof brut.message === "string" ? brut.message.slice(0, 500) : `Plan conçu : ${programme.pieces.length} pièces, ${Math.round(programme.surfaceTotale)} m².`;
+  return { programme, message };
+}
+
+/** Le projet produit par le générateur, au format de la réponse */
+function depuisGenerateur(programme: ProgrammeNormalise, variante = 0) {
+  const r = genererPlan(programme, variante);
+  const projet = { ...r.projet, nom: programme.nom };
+  return { projet, verification: { rapport: r.rapport, corrections: r.corrections, tours: 0 }, avertissements: r.avertissements, variante: r.variante };
+}
+
+const heureParis = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+
+async function concevoirParProgramme(d: DemandeIA, utilisateur?: string): Promise<ReponseIA> {
+  const finAvant = Date.now() + 200_000;
+  let ia: InfoIA | null = null;
+  let depuisCache = false;
+  let programme: ProgrammeNormalise;
+  let message: string;
+  let retourVers: string | undefined;
+  try {
+    const r = await appelerAvecRelais("conception", CONSIGNE_PROGRAMME, `DEMANDE : ${d.demande.trim()}`, { valider: validerProgramme, finAvant, utilisateur });
+    ({ programme, message } = r.resultat);
+    ia = r.ia;
+    depuisCache = r.depuisCache;
+  } catch (e) {
+    // Plus aucune IA disponible : on déduit le programme du texte, sans IA
+    if (!(e instanceof ErreurIA) || !["tous_epuises", "cle_absente"].includes(e.code)) throw e;
+    retourVers = e.retourVers;
+    programme = normaliserProgramme(programmeDepuisTexte(d.demande));
+    message =
+      (e.code === "cle_absente" ? "Aucune IA n'est configurée sur le serveur" : `Toutes les IA gratuites sont épuisées pour le moment${retourVers ? ` (retour prévu vers ${heureParis(retourVers)}, heure de Paris)` : ""}`) +
+      ` : plan dessiné directement à partir de votre texte, sans IA (${programme.pieces.length} pièces, ${Math.round(programme.surfaceTotale)} m²).`;
+  }
+
+  let tentatives = 1;
+  let plan: ReturnType<typeof depuisGenerateur>;
+  try {
+    plan = depuisGenerateur(programme);
+  } catch (e) {
+    if (!(e instanceof ProgrammeImpossible)) throw e;
+    if (!ia) throw new ErreurIA("programme_impossible", e.message);
+    // un seul rappel de l'IA, avec la raison
+    tentatives = 2;
+    const r = await appelerAvecRelais(
+      "conception",
+      CONSIGNE_PROGRAMME,
+      `DEMANDE : ${d.demande.trim()}
+
+TON PROGRAMME PRÉCÉDENT EST IMPOSSIBLE À DESSINER : ${e.message}
+PROGRAMME PRÉCÉDENT : ${JSON.stringify({ pieces: programme.pieces.map((p) => ({ type: p.type, surface: Math.round(p.cible * 10) / 10 })), terrain: programme.terrain })}
+Renvoie un programme corrigé.`,
+      { valider: validerProgramme, finAvant, cache: false },
+    );
+    ({ programme, message } = r.resultat);
+    ia = r.ia;
+    try {
+      plan = depuisGenerateur(programme);
+    } catch (e2) {
+      if (e2 instanceof ProgrammeImpossible) throw new ErreurIA("programme_impossible", e2.message);
+      throw e2;
+    }
+  }
+  if (plan.avertissements.length) message += ` ${plan.avertissements.join(" ")}`;
+  return { projet: plan.projet, message, tentatives, verification: plan.verification, ia, depuisCache, programme, variante: plan.variante, nbVariantes: NB_VARIANTES, retourVers };
+}
+
+// ---------------------------------------------------------------------------
+// Méthode « directe » (ancienne, désactivée par défaut) et mode « modifier »
 // ---------------------------------------------------------------------------
 
 const CONSIGNE_BASE = `Tu es le moteur de conception d'un logiciel d'architecture (BIM) francophone.
@@ -111,20 +225,6 @@ Réponds uniquement avec le JSON, sans texte autour et sans bloc de code.`;
 
 /** Consigne complète : règles + catalogue (construit une seule fois) */
 const CONSIGNE = `${CONSIGNE_BASE}\n\nCATALOGUE DISPONIBLE :\n${resumeCataloguePourIA()}`;
-
-// ---------------------------------------------------------------------------
-// Lecture du texte renvoyé par l'IA
-// ---------------------------------------------------------------------------
-
-/** Extrait l'objet JSON du texte (enlève les éventuels ```json ... ```) */
-function lireJSON(texte: string): unknown {
-  let t = texte.trim();
-  t = t.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
-  const debut = t.indexOf("{");
-  const fin = t.lastIndexOf("}");
-  if (debut === -1 || fin <= debut) throw new Error("aucun objet JSON trouvé");
-  return JSON.parse(t.slice(debut, fin + 1));
-}
 
 /**
  * Petites corrections automatiques sans risque, AVANT la vérification :
@@ -208,85 +308,61 @@ function nettoyerCatalogue(projet: Record<string, unknown>) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Fonction principale
-// ---------------------------------------------------------------------------
+/** Projet allégé envoyé à l'IA : on n'envoie jamais ce dont elle n'a pas besoin */
+function compacter(p: Projet) {
+  const { discussion: _d, cotes: _c, textes: _t, meublesPerso, etudeSol: _e, structure: _s, ...reste } = p;
+  return { ...reste, meublesPerso: meublesPerso.map((m) => ({ id: m.id, nom: m.nom, largeur: m.largeur, profondeur: m.profondeur, hauteur: m.hauteur })) };
+}
 
-export async function genererProjet(d: DemandeIA): Promise<ReponseIA> {
+/** Remet dans le projet modifié ce qui n'a pas été envoyé à l'IA */
+function restaurer(brut: unknown, original?: Projet): unknown {
+  if (!original || !brut || typeof brut !== "object") return brut;
+  const p = brut as Record<string, unknown>;
+  return { ...p, discussion: original.discussion, cotes: original.cotes, textes: original.textes, meublesPerso: original.meublesPerso, etudeSol: original.etudeSol, structure: original.structure };
+}
+
+export async function genererProjet(d: DemandeIA, utilisateur?: string): Promise<ReponseIA> {
   enregistrerMeublesPerso(d.projet?.meublesPerso);
-  // Le message envoyé à l'IA
+  if (d.mode === "concevoir" && REGLAGES.methodeConception === "programme") return concevoirParProgramme(d, utilisateur);
+
+  const tache = d.mode === "modifier" ? "retouche" : "conception";
   let message = `DEMANDE DE L'UTILISATEUR :\n${d.demande.trim()}\n`;
   if (d.mode === "modifier" && d.projet) {
-    message += `\nPROJET ACTUEL (à modifier) :\n${JSON.stringify(d.projet)}\n`;
-    if (d.selection) {
-      message += `\nÉLÉMENT SÉLECTIONNÉ : ${d.selection.famille} « ${d.selection.id} »\n`;
-    }
+    message += `\nPROJET ACTUEL (à modifier) :\n${JSON.stringify(compacter(d.projet))}\n`;
+    if (d.selection) message += `\nÉLÉMENT SÉLECTIONNÉ : ${d.selection.famille} « ${d.selection.id} »\n`;
   } else {
     message += `\nConçois un nouveau projet complet à partir de zéro.\n`;
   }
 
-  // Heure limite commune aux tentatives de génération ; les tours de vérification ont leur propre limite
   const debut = Date.now();
-  const finAvant = debut + DELAI_MAX_MS;
-  let erreursPrecedentes: string[] = [];
+  const finAvant = debut + 200_000;
+  let ia: InfoIA | null = null;
+  // La validation (JSON + Zod + cohérence) fait partie du relais : réponse invalide = fournisseur suivant
   let dernierProjet: unknown = null;
-
-  for (let tentative = 1; tentative <= 2; tentative++) {
-    let texteMessage = message;
-    if (tentative === 2) {
-      // Deuxième essai : on montre à l'IA ce qui n'allait pas
-      texteMessage +=
-        `\nTA RÉPONSE PRÉCÉDENTE ÉTAIT INVALIDE. Erreurs à corriger :\n- ${erreursPrecedentes.join("\n- ")}\n` +
-        `Renvoie le JSON complet corrigé, en respectant strictement le format.`;
-    }
-
-    let texte: string;
-    try {
-      texte = await appelerIA(CONSIGNE, texteMessage, finAvant);
-    } catch (e) {
-      // Plus de temps pour un 2e essai : on tente la réparation du 1er plan (plus bas)
-      if (tentative === 2 && e instanceof ErreurIA && e.code === "delai" && dernierProjet) break;
-      throw e;
-    }
-
-    let brut: unknown;
-    try {
-      brut = lireJSON(texte);
-    } catch (e) {
-      erreursPrecedentes = [`le texte n'est pas du JSON valide (${(e as Error).message})`];
-      continue;
-    }
-
-    const { message: explication, projet } = normaliser(brut);
+  const valider = (texte: string) => {
+    const { message: explication, projet } = normaliser(restaurer(lireJSON(texte), d.projet));
     dernierProjet = projet;
-    const verif = verifierProjet(projet);
-    if (verif.ok) {
-      const peaufine = await peaufiner(migrerProjet(verif.projet), d, debut);
-      return { projet: peaufine.projet, message: explication, tentatives: tentative, verification: peaufine.verification };
+    const v = verifierProjet(projet);
+    if (v.ok) return { explication, projet: migrerProjet(v.projet) };
+    // dernière chance : ouvertures recadrées dans leur mur
+    const forme = ProjetSchema.safeParse(projet);
+    if (forme.success) {
+      const recadre = recadrerOuvertures(forme.data);
+      const r = verifierProjet(recadre);
+      if (r.ok && recadre.portes.length === forme.data.portes.length && recadre.fenetres.length === forme.data.fenetres.length) return { explication, projet: r.projet };
     }
-    erreursPrecedentes = verif.erreurs;
+    throw new ErreurIA("reponse_invalide", v.erreurs.slice(0, 3).join(" ; "));
+  };
+  let r;
+  try {
+    r = await appelerAvecRelais(tache, CONSIGNE, message, { valider, finAvant, utilisateur });
+  } catch (e) {
+    if (dernierProjet) console.error("[IA] dernier projet invalide reçu");
+    throw e;
   }
-
-  // Dernière chance : réparation automatique simple (ouvertures recadrées dans leur mur)
-  const forme = ProjetSchema.safeParse(dernierProjet);
-  if (forme.success) {
-    const recadre = recadrerOuvertures(forme.data);
-    const rienPerdu =
-      recadre.portes.length === forme.data.portes.length && recadre.fenetres.length === forme.data.fenetres.length;
-    const repare = verifierProjet(recadre);
-    if (rienPerdu && repare.ok) {
-      const peaufine = await peaufiner(repare.projet, d, debut);
-      return {
-        projet: peaufine.projet,
-        verification: peaufine.verification,
-        message: "Plan généré (certaines portes ou fenêtres ont été recadrées automatiquement).",
-        tentatives: 2,
-      };
-    }
-  }
-
-  console.error("[IA] réponse invalide après 2 tentatives :", erreursPrecedentes);
-  throw new ErreurIA("reponse_invalide", erreursPrecedentes.slice(0, 3).join(" ; "));
+  ia = r.ia;
+  const peaufine = await peaufiner(r.resultat.projet, d, debut);
+  return { projet: peaufine.projet, message: r.resultat.explication, tentatives: 1, verification: peaufine.verification, ia, depuisCache: r.depuisCache };
 }
 
 // ---------------------------------------------------------------------------
@@ -299,17 +375,18 @@ export function optionsPour(demande: string, mode: DemandeIA["mode"]): OptionsVe
   return { surfaces: petit || mode === "modifier" ? "avertissement" : "erreur" };
 }
 
-const MAX_TOURS_IA = 3;
+/** Un seul tour de correction par l'IA (économie) : le correcteur en code fait l'essentiel */
+const MAX_TOURS_IA = 1;
 
 /**
  * Après chaque plan de l'IA :
  *   1. vérification + correction automatique EN CODE (gratuit, instantané) ;
- *   2. s'il reste des erreurs : on les renvoie à l'IA (modèle rapide), jusqu'à 3 tours ;
+ *   2. s'il reste des erreurs : on ne renvoie à l'IA que la liste des erreurs et le projet compacté (1 tour) ;
  *   3. on garde la meilleure version (le moins d'erreurs).
  */
 export async function peaufiner(projet: Projet, d: DemandeIA, debut: number): Promise<{ projet: Projet; verification: InfosVerification }> {
   const options = optionsPour(d.demande, d.mode);
-  const finTotale = debut + DELAI_TOTAL_MS;
+  const finTotale = debut + 280_000;
   let courant = projet;
   let corrections: string[] = [];
   let meilleur: { projet: Projet; rapport: Rapport; corrections: string[] } | null = null;
@@ -320,19 +397,23 @@ export async function peaufiner(projet: Projet, d: DemandeIA, debut: number): Pr
     const rapport = verifierPlan(c.projet, options);
     if (!meilleur || rapport.nbErreurs < meilleur.rapport.nbErreurs) meilleur = { projet: c.projet, rapport, corrections: [...corrections] };
     if (rapport.nbErreurs === 0 || tour === MAX_TOURS_IA) break;
-    // assez de temps pour un tour de plus ? (un tour « rapide » dure 10 à 40 s)
     if (finTotale - Date.now() < 45_000) break;
     const erreurs = rapport.problemes.filter((p) => p.gravite === "erreur").map((p) => p.message);
     const message =
-      `DEMANDE DE L'UTILISATEUR :\n${d.demande.trim()}\n\nPROJET ACTUEL (à corriger) :\n${JSON.stringify(c.projet)}\n\n` +
-      `ERREURS DU VÉRIFICATEUR À CORRIGER (tour ${tour + 1}/${MAX_TOURS_IA}) :\n- ${erreurs.slice(0, 20).join("\n- ")}\n` +
+      `PROJET ACTUEL (à corriger) :\n${JSON.stringify(compacter(c.projet))}\n\n` +
+      `ERREURS DU VÉRIFICATEUR À CORRIGER :\n- ${erreurs.slice(0, 15).join("\n- ")}\n` +
       `Corrige UNIQUEMENT ces erreurs en changeant le moins de choses possible (garde les identifiants), puis renvoie le JSON complet { "message", "projet" }.`;
     try {
-      const texte = await appelerIA(CONSIGNE, message, Math.min(finTotale, Date.now() + 60_000), { rapide: true });
-      const { projet: brut } = normaliser(lireJSON(texte));
-      const v = verifierProjet(brut);
-      if (!v.ok) break;
-      courant = migrerProjet(v.projet);
+      const r = await appelerAvecRelais("retouche", CONSIGNE, message, {
+        valider: (texte) => {
+          const v = verifierProjet(normaliser(restaurer(lireJSON(texte), c.projet)).projet);
+          if (!v.ok) throw new ErreurIA("reponse_invalide", v.erreurs[0] ?? "projet invalide");
+          return migrerProjet(v.projet);
+        },
+        finAvant: Math.min(finTotale, Date.now() + 90_000),
+        cache: false,
+      });
+      courant = r.resultat;
       tours++;
     } catch (e) {
       console.warn("[IA] tour de correction interrompu :", e instanceof Error ? e.message : e);
@@ -343,11 +424,11 @@ export async function peaufiner(projet: Projet, d: DemandeIA, debut: number): Pr
 }
 
 /** Traduit une erreur en message clair pour l'utilisateur */
-export function messageErreur(e: unknown): { code: string; message: string; statut: number; detail?: string } {
+export function messageErreur(e: unknown): { code: string; message: string; statut: number; detail?: string; retourVers?: string } {
   const res = messageErreurSansDetail(e);
-  // Détail technique (texte d'erreur du fournisseur, sans aucune clé) pour aider au diagnostic
-  if (e instanceof ErreurIA && ["surcharge", "cle_invalide", "modele_introuvable"].includes(e.code)) {
-    return { ...res, detail: e.message };
+  if (e instanceof ErreurIA) {
+    const detail = ["surcharge", "cle_invalide", "modele_introuvable", "tous_epuises"].includes(e.code) ? e.message : undefined;
+    return { ...res, detail, retourVers: e.retourVers };
   }
   return res;
 }
@@ -357,58 +438,30 @@ function messageErreurSansDetail(e: unknown): { code: string; message: string; s
     console.error("[IA] erreur inattendue :", e);
     return { code: "inconnue", message: "Erreur inattendue du moteur IA. Réessayez dans un instant.", statut: 500 };
   }
-  const repli = " Le mode « Je dessine » reste disponible.";
+  const repli = " Le mode « Je dessine » et le générateur de variantes restent disponibles sans IA.";
   switch (e.code) {
     case "cle_absente":
-      return {
-        code: e.code,
-        statut: 503,
-        message: "Le moteur IA n'est pas configuré : la clé GEMINI_API_KEY est absente du serveur." + repli,
-      };
+      return { code: e.code, statut: 503, message: "Aucune IA n'est configurée sur le serveur (aucune clé trouvée)." + repli };
     case "cle_invalide":
-      return {
-        code: e.code,
-        statut: 503,
-        message: "La clé de l'IA est refusée. Vérifiez GEMINI_API_KEY dans les réglages Vercel." + repli,
-      };
+      return { code: e.code, statut: 503, message: "Les clés d'IA sont refusées. Vérifiez-les dans les réglages Vercel." + repli };
     case "limite_minute":
-      return {
-        code: e.code,
-        statut: 429,
-        message: `Trop de demandes en peu de temps (limite de l'offre gratuite). Patientez environ ${e.attenteSecondes ?? 60} secondes puis réessayez.`,
-      };
+      return { code: e.code, statut: 429, message: `Trop de demandes en peu de temps. Patientez environ ${e.attenteSecondes ?? 60} secondes puis réessayez.` };
     case "quota_jour":
-      return {
-        code: e.code,
-        statut: 429,
-        message:
-          "Le quota gratuit de l'IA pour aujourd'hui est atteint. Il se renouvelle chaque jour (vers 9 h, heure de Paris)." +
-          repli,
-      };
+    case "tous_epuises": {
+      const quand = e.retourVers ? ` Retour prévu vers ${heureParis(e.retourVers)} (heure de Paris).` : "";
+      return { code: "tous_epuises", statut: 429, message: "Toutes les IA gratuites sont épuisées pour le moment." + quand + repli };
+    }
+    case "limite_utilisateur":
+      return { code: e.code, statut: 429, message: `Vous avez atteint la limite quotidienne de demandes à l'IA (${e.message.match(/\d+/)?.[0] ?? "quelques dizaines"} par jour). Elle se renouvelle demain.` + repli };
+    case "programme_impossible":
+      return { code: e.code, statut: 422, message: `Ce programme ne peut pas être dessiné : ${e.message}` };
     case "modele_introuvable":
-      return {
-        code: e.code,
-        statut: 503,
-        message: `Le modèle d'IA demandé n'est pas disponible (${e.message}). Changez MODELE_GEMINI dans lib/ia/fournisseur.ts.`,
-      };
+      return { code: e.code, statut: 503, message: `Le modèle d'IA demandé n'est pas disponible (${e.message}). Changez-le dans lib/ia/config.ts.` };
     case "delai":
-      return {
-        code: e.code,
-        statut: 504,
-        message: "L'IA a mis trop de temps à répondre. Essayez une demande plus courte ou plus simple.",
-      };
+      return { code: e.code, statut: 504, message: "L'IA a mis trop de temps à répondre. Essayez une demande plus courte ou plus simple." };
     case "reponse_invalide":
-      return {
-        code: e.code,
-        statut: 422,
-        message:
-          "L'IA a proposé un plan incohérent, même après une deuxième tentative. Reformulez votre demande (plus simple ou plus précise) et réessayez.",
-      };
+      return { code: e.code, statut: 422, message: "Les IA ont proposé une réponse incohérente. Reformulez votre demande (plus simple ou plus précise) et réessayez." };
     default:
-      return {
-        code: e.code,
-        statut: 503,
-        message: "Les serveurs de l'IA sont momentanément surchargés (forte demande chez le fournisseur). Réessayez dans une minute." + repli,
-      };
+      return { code: e.code, statut: 503, message: "Les serveurs d'IA sont momentanément surchargés. Réessayez dans une minute." + repli };
   }
 }

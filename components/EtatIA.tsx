@@ -1,0 +1,181 @@
+"use client";
+/**
+ * EtatIA.tsx — la page « État des IA » : quels fournisseurs gratuits sont actifs ou épuisés,
+ * lequel a répondu en dernier, et la consommation du jour (requêtes et tokens).
+ * Les données viennent de GET /api/etat-ia (aucune clé n'y figure).
+ */
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { useEspace } from "@/lib/espace/useEspace";
+import { Logo } from "./Icones";
+
+type ModeleEtat = {
+  cle: string;
+  nom: string;
+  ids: string[];
+  idsIntrouvables: string[];
+  requetes: number;
+  tokens: number;
+  erreurs: number;
+  exclusJusqua: number | null;
+  raison: string | null;
+  limites: { requetesParJour?: number; tokensParJour?: number; tokensParMinute?: number; simultanees?: number };
+};
+type FournisseurEtat = { id: string; nom: string; cle: boolean; remarque?: string; requetesParJour?: number; requetesParMinute?: number; modeles: ModeleEtat[] };
+type Etat = {
+  stockage: string;
+  fournisseurs: FournisseurEtat[];
+  derniere: { fournisseur: string; modele: string; id: string; tache: string; t: number } | null;
+  erreurs: { t: number; modele: string; id: string; code: string; message: string }[];
+  routes: Record<string, string[]>;
+  methodeConception: string;
+  limiteParJour: Record<string, number>;
+};
+
+const heure = (t: number | string) => new Date(t).toLocaleString("fr-FR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+const nombre = (n: number) => n.toLocaleString("fr-FR");
+const TACHES: Record<string, string> = { conception: "Conception", retouche: "Retouches", discussion: "Génie civil", meuble: "Meuble sur mesure" };
+
+export default function EtatIA() {
+  useEspace(); // applique le thème choisi
+  const [etat, setEtat] = useState<Etat | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+
+  const charger = useCallback(() => {
+    fetch("/api/etat-ia")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`erreur ${r.status}`))))
+      .then((d: Etat) => {
+        setEtat(d);
+        setErreur(null);
+      })
+      .catch((e: Error) => setErreur(`Impossible de lire l'état des IA (${e.message}).`));
+  }, []);
+  useEffect(() => {
+    charger();
+    const id = setInterval(charger, 30_000);
+    return () => clearInterval(id);
+  }, [charger]);
+
+  const nomModele = (cle: string) => etat?.fournisseurs.flatMap((f) => f.modeles.map((m) => ({ ...m, f: f.nom }))).find((m) => m.cle === cle);
+
+  return (
+    <div className="perso">
+      <header className="perso-entete">
+        <Link href="/" className="bouton" data-testid="retour-atelier">
+          ← Retour à l&apos;atelier
+        </Link>
+        <Logo />
+        <h1>État des IA</h1>
+        <button type="button" className="bouton" onClick={charger}>
+          Actualiser
+        </button>
+      </header>
+      <div className="etat-ia" data-testid="etat-ia">
+        {erreur && <p className="alerte">{erreur}</p>}
+        {!etat && !erreur && <p>Chargement…</p>}
+        {etat && (
+          <>
+            <section className="carte">
+              <h2>Dernière réponse</h2>
+              {etat.derniere ? (
+                <p data-testid="derniere-ia">
+                  <strong>{etat.derniere.fournisseur}</strong> — {etat.derniere.modele} <code>{etat.derniere.id}</code>, {TACHES[etat.derniere.tache] ?? etat.derniere.tache}, le {heure(etat.derniere.t)}
+                </p>
+              ) : (
+                <p>Aucune réponse depuis le démarrage du serveur (ou depuis minuit).</p>
+              )}
+              <p className="note">
+                Conception : méthode « {etat.methodeConception === "programme" ? "l'IA programme, le code dessine" : "l'IA dessine tout le plan"} ». Compteurs :{" "}
+                {etat.stockage === "upstash" ? "Upstash Redis (partagés entre les serveurs)" : "en mémoire (remis à zéro à chaque redémarrage du serveur)"}.
+              </p>
+            </section>
+
+            <section className="carte">
+              <h2>Fournisseurs</h2>
+              <div className="table-defile">
+                <table className="table-etat">
+                  <thead>
+                    <tr>
+                      <th>Fournisseur</th>
+                      <th>Modèle</th>
+                      <th>État</th>
+                      <th>Requêtes du jour</th>
+                      <th>Tokens du jour</th>
+                      <th>Erreurs</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {etat.fournisseurs.flatMap((f) =>
+                      f.modeles.map((m, i) => {
+                        const exclu = m.exclusJusqua && m.exclusJusqua > Date.now();
+                        const etiquette = !f.cle ? "clé absente" : exclu ? `épuisé jusqu'à ${heure(m.exclusJusqua!)}` : m.idsIntrouvables.length === m.ids.length ? "modèle introuvable" : "actif";
+                        return (
+                          <tr key={m.cle} className={!f.cle ? "inactif" : exclu ? "epuise" : "actif"}>
+                            {i === 0 && (
+                              <td rowSpan={f.modeles.length} title={f.remarque}>
+                                <strong>{f.nom}</strong>
+                                {f.remarque && <div className="note">{f.remarque}</div>}
+                              </td>
+                            )}
+                            <td>
+                              {m.nom}
+                              <div className="note">
+                                <code>{m.ids.find((x) => !m.idsIntrouvables.includes(x)) ?? m.ids[0]}</code>
+                              </div>
+                            </td>
+                            <td>
+                              <span className={`pastille-etat ${!f.cle ? "gris" : exclu ? "orange" : "vert"}`}>{etiquette}</span>
+                              {exclu && m.raison && <div className="note">{m.raison}</div>}
+                            </td>
+                            <td>
+                              {nombre(m.requetes)}
+                              {(m.limites.requetesParJour ?? f.requetesParJour) ? ` / ${nombre((m.limites.requetesParJour ?? f.requetesParJour)!)}` : ""}
+                            </td>
+                            <td>
+                              {nombre(m.tokens)}
+                              {m.limites.tokensParJour ? ` / ${nombre(m.limites.tokensParJour)}` : ""}
+                            </td>
+                            <td>{m.erreurs}</td>
+                          </tr>
+                        );
+                      }),
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section className="carte">
+              <h2>Ordre du relais</h2>
+              {Object.entries(etat.routes).map(([tache, liste]) => (
+                <p key={tache}>
+                  <strong>{TACHES[tache] ?? tache}</strong> (limite {etat.limiteParJour[tache]} par jour et par utilisateur) :{" "}
+                  {liste.map((c) => {
+                    const m = nomModele(c);
+                    return m ? (m.nom.includes(m.f.split(" ").pop()!) ? m.nom : `${m.f} ${m.nom}`) : c;
+                  }).join(" → ")}
+                </p>
+              ))}
+            </section>
+
+            <section className="carte">
+              <h2>Erreurs récentes</h2>
+              {etat.erreurs.length ? (
+                <ul className="erreurs-ia">
+                  {etat.erreurs.map((e, i) => (
+                    <li key={i}>
+                      {heure(e.t)} — <strong>{e.modele}</strong> <code>{e.id}</code> : {e.code} <span className="note">{e.message}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>Aucune erreur récente.</p>
+              )}
+            </section>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

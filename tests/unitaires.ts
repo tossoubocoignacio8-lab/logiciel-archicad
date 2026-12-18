@@ -2,6 +2,8 @@
 // Lancement : npm test
 
 import { verifierProjet } from "../lib/modele/schema";
+import { genererPlan, NB_VARIANTES, ProgrammeImpossible } from "../lib/generateur/generer";
+import { normaliserProgramme, programmeDepuisTexte } from "../lib/generateur/programme";
 import { surfacePolygone, morceauxDeMur, longueurMur } from "../lib/modele/geometrie";
 import {
   ajouterMobilier,
@@ -299,6 +301,40 @@ console.log("\n— V1.3 : mobilier du monde et meubles sur mesure");
   ok(!("erreur" in d) && d.projet.meublesPerso.length === 1, "un meuble sur mesure posé est recopié dans le projet");
   ok(!("erreur" in d) && verifierProjet(d.projet).ok && verifierIdsCatalogue(d.projet).length === 0, "projet avec meuble sur mesure valide");
   ok(!("erreur" in d) && genererIFC(d.projet).includes("Banc test"), "le meuble sur mesure part dans l'IFC");
+}
+
+console.log("\n— Générateur de plans (programme → plan, sans IA)");
+{
+  const cas: [string, string, number][] = [
+    ["studio de 30 m²", "studio de 30 m² meublé", 2],
+    ["T3 de 70 m²", "T3 de 70 m² meublé", 5],
+    ["maison de 4 chambres de 150 m²", "maison de 4 chambres de 150 m² meublée avec 2 salles d'eau", 9],
+  ];
+  for (const [nom, texte, nbPiecesMin] of cas) {
+    const prog = normaliserProgramme(programmeDepuisTexte(texte));
+    const empreintes = new Set<string>();
+    for (let v = 0; v < NB_VARIANTES; v++) {
+      const r = genererPlan(prog, v);
+      const erreurs = r.rapport.problemes.filter((p) => p.gravite === "erreur").map((p) => p.message);
+      ok(erreurs.length === 0 && verifierProjet(r.projet).ok && r.projet.pieces.length >= nbPiecesMin, `${nom}, variante ${v + 1} : ${r.projet.pieces.length} pièces, ${r.projet.mobilier.length} meubles, aucune erreur ${erreurs.join(" | ")}`);
+      empreintes.add(JSON.stringify(r.projet.murs.map((m) => [m.debut, m.fin])));
+    }
+    ok(empreintes.size === NB_VARIANTES, `${nom} : ${NB_VARIANTES} variantes différentes`);
+  }
+  const orient = genererPlan(normaliserProgramme({ pieces: [{ type: "sejour" }, { type: "chambre" }, { type: "salle-eau" }], sejour: "est", meuble: true }));
+  ok(orient.rapport.nbErreurs === 0, "séjour orienté à l'est : plan tourné, aucune erreur");
+  ok(genererIFC(orient.projet).includes("IFCWALL"), "plan généré exporté en IFC");
+  let impossible = false;
+  try {
+    genererPlan(normaliserProgramme({ ...programmeDepuisTexte("maison de 4 chambres de 150 m²"), terrain: { largeur: 8, profondeur: 8 } }));
+  } catch (e) {
+    impossible = e instanceof ProgrammeImpossible;
+  }
+  ok(impossible, "programme trop grand pour le terrain : « programme impossible »");
+  const p = programmeDepuisTexte("T4 de 95 m² avec cuisine ouverte, bureau et 2 salles de bains, séjour au nord");
+  ok(p.pieces.filter((x) => x.type === "chambre").length === 3 && p.pieces.some((x) => x.type === "bureau") && p.pieces.some((x) => x.type === "sejour-cuisine") && p.sejour === "nord", "programme déduit du texte sans IA (T4, bureau, cuisine ouverte, nord)");
+  const n = normaliserProgramme({ pieces: [{ type: "salon", nom: "Grand salon" }, { type: "Chambre parentale", meubles: ["lit-160", "meuble-invente"] }] });
+  ok(n.pieces[0].type === "sejour" && n.pieces[1].type === "chambre" && n.pieces[1].meubles.join() === "lit-160", "programme normalisé : synonymes reconnus, meuble inventé retiré");
 }
 
 console.log(echecs ? `\n${echecs} test(s) en échec` : "\nTous les tests unitaires passent");

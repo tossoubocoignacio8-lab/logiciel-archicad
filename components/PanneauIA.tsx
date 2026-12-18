@@ -13,6 +13,7 @@ export type EtatIA = {
   message: string | null; // explication renvoyée par l'IA
   configure: boolean | null; // null = on ne sait pas encore
   fournisseur: string;
+  source?: string | null; // l'IA qui a produit la dernière réponse (affichée discrètement)
 };
 
 const EXEMPLES = [
@@ -39,13 +40,14 @@ function Statut({ etat }: { etat: EtatIA }) {
     <>
       {etat.configure === false && (
         <p className="alerte">
-          Le moteur IA n&apos;est pas configuré sur ce serveur (clé absente). Le mode « Je dessine » fonctionne normalement.
+          Aucune IA n&apos;est configurée sur ce serveur. « L&apos;IA conçoit » dessine quand même le plan à partir de votre texte (sans IA), et le
+          mode « Je dessine » fonctionne normalement.
         </p>
       )}
       {etat.enCours && (
         <p className="attente" role="status">
           <span className="rouage" aria-hidden /> L&apos;IA travaille… {secondes} s
-          {secondes > 15 && <em> (une maison complète peut prendre jusqu&apos;à trois minutes, vérification comprise)</em>}
+          {secondes > 15 && <em> (si une IA est saturée, la suivante prend le relais : cela peut prendre une minute ou deux)</em>}
         </p>
       )}
       {etat.erreur && (
@@ -56,6 +58,12 @@ function Statut({ etat }: { etat: EtatIA }) {
       {etat.message && !etat.erreur && !etat.enCours && (
         <p className="succes" data-testid="message-ia">
           {etat.message}
+          {etat.source && (
+            <span className="source-ia" data-testid="source-ia">
+              {" "}
+              — {etat.source}
+            </span>
+          )}
         </p>
       )}
     </>
@@ -97,7 +105,7 @@ export function ConceptionIA({ etat, onEnvoyer }: { etat: EtatIA; onEnvoyer: (te
           </button>
         ))}
       </div>
-      <p className="note">Moteur : {etat.fournisseur || "…"}. Le plan actuel sera remplacé (Ctrl+Z pour revenir en arrière).</p>
+      <p className="note">IA disponibles : {etat.fournisseur || "…"} (relais automatique). Le plan actuel sera remplacé (Ctrl+Z pour revenir en arrière).</p>
     </div>
   );
 }

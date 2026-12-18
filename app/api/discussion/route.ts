@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { demanderGenieCivil } from "@/lib/ia/genie-civil";
 import { messageErreur } from "@/lib/ia/moteur";
+import { utilisateurDe } from "@/lib/ia/suivi";
 import { MessageDiscussionSchema, ProjetSchema } from "@/lib/modele/schema";
 
 export const maxDuration = 120;
@@ -27,9 +28,9 @@ export async function POST(requete: Request) {
   const lu = RequeteSchema.safeParse(corps);
   if (!lu.success) return Response.json({ code: "requete_invalide", erreur: lu.error.issues[0]?.message ?? "Requête invalide." }, { status: 400 });
   try {
-    return Response.json(await demanderGenieCivil(lu.data.question, lu.data.projet, lu.data.historique));
+    return Response.json(await demanderGenieCivil(lu.data.question, lu.data.projet, lu.data.historique, utilisateurDe(requete)));
   } catch (e) {
-    const { code, message, statut, detail } = messageErreur(e);
-    return Response.json({ code, erreur: code === "reponse_invalide" ? "L'assistant a renvoyé une réponse illisible. Reformulez votre question." : message, detail }, { status: statut });
+    const { code, message, statut, detail, retourVers } = messageErreur(e);
+    return Response.json({ code, erreur: code === "reponse_invalide" ? "L'assistant a renvoyé une réponse illisible. Reformulez votre question." : message, detail, retourVers }, { status: statut });
   }
 }

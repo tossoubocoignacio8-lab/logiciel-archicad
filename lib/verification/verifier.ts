@@ -525,26 +525,38 @@ function verifierPieces(projet: Projet, ajout: Ajout, options: OptionsVerificati
 // 5. Passages de 90 cm entre les portes d'une même pièce (grille de 5 cm)
 const RAYON = 0.44; // demi-largeur de passage (90 cm, tolérance 2 cm)
 
+/** Points d'accès d'une pièce : devant chaque porte (côté pièce) et chaque passage ouvert */
+export function accesDePiece(projet: Projet, piece: Piece, liaisons = liaisonsPieces(projet), murs = new Map(projet.murs.map((m) => [m.id, m]))): Point[] {
+  const acces: Point[] = [];
+  for (const l of liaisons) {
+    if (l.a !== piece.id && l.b !== piece.id) continue;
+    if (l.porteId) {
+      const porte = projet.portes.find((p) => p.id === l.porteId)!;
+      const mur = murs.get(porte.murId)!;
+      for (const s of [1, -1]) {
+        const q = pointDecale(mur, porte.position, s * (mur.epaisseur / 2 + RAYON + 0.02));
+        if (pointDansPolygone(q, piece.contour)) acces.push(q);
+      }
+    } else if (pointDansPolygone(l.point, piece.contour) || distanceAuBord(l.point, piece.contour) < 0.05) {
+      acces.push(l.point);
+    }
+  }
+  return acces;
+}
+
+/** Un passage de 90 cm relie-t-il tous les accès malgré ces obstacles (meubles) ? Vrai aussi si les murs seuls le bloquent déjà. */
+export function passageLibre(projet: Projet, piece: Piece, acces: Point[], meubles: Poly[]): boolean {
+  if (acces.length < 2 || !meubles.length) return true;
+  const corps = projet.murs.map((m) => corpsMur(m, 0));
+  return connexe(piece, acces, [...corps, ...meubles]) || !connexe(piece, acces, corps);
+}
+
 function verifierPassages(projet: Projet, murs: Map<string, Mur>, ajout: Ajout) {
   const liaisons = liaisonsPieces(projet);
   const infos = infosMeubles(projet).filter((i) => i.regle.obstacle);
   const corps = projet.murs.map((m) => corpsMur(m, 0));
   for (const piece of projet.pieces) {
-    // points d'accès : devant chaque porte, côté pièce
-    const acces: Point[] = [];
-    for (const l of liaisons) {
-      if (l.a !== piece.id && l.b !== piece.id) continue;
-      if (l.porteId) {
-        const porte = projet.portes.find((p) => p.id === l.porteId)!;
-        const mur = murs.get(porte.murId)!;
-        for (const s of [1, -1]) {
-          const q = pointDecale(mur, porte.position, s * (mur.epaisseur / 2 + RAYON + 0.02));
-          if (pointDansPolygone(q, piece.contour)) acces.push(q);
-        }
-      } else if (pointDansPolygone(l.point, piece.contour) || distanceAuBord(l.point, piece.contour) < 0.05) {
-        acces.push(l.point);
-      }
-    }
+    const acces = accesDePiece(projet, piece, liaisons, murs);
     if (acces.length < 2) continue;
     const meubles = infos.filter((i) => i.piece?.id === piece.id).map((i) => i.poly);
     if (!meubles.length) continue; // pièce vide : rien ne peut bloquer le passage

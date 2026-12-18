@@ -10,10 +10,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "tsc --noEmit",
-    "test": "tsx tests/unitaires.ts"
+    "test": "tsx tests/unitaires.ts && NODE_OPTIONS=--conditions=react-server tsx tests/relais.ts",
+    "test:relais": "NODE_OPTIONS=--conditions=react-server tsx tests/relais.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.16.0",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",

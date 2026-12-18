@@ -9,7 +9,8 @@
 
 import "server-only";
 import { z } from "zod";
-import { appelerIA, ErreurIA } from "./fournisseur";
+import { ErreurIA } from "./erreurs";
+import { appelerAvecRelais, lireJSON, type InfoIA } from "./relais";
 import { MeublePersoSchema, type MeublePerso } from "../modele/schema";
 
 const CONSIGNE = `Tu es un designer de mobilier. On te décrit un meuble en français.
@@ -36,28 +37,35 @@ function identifiant(nom: string): string {
   return `perso-${base || "meuble"}-${Date.now().toString(36)}`;
 }
 
-export async function genererMeuble(description: string, dimensions?: { largeur?: number; profondeur?: number; hauteur?: number }): Promise<MeublePerso> {
+export async function genererMeuble(
+  description: string,
+  dimensions?: { largeur?: number; profondeur?: number; hauteur?: number },
+  utilisateur?: string,
+): Promise<{ meuble: MeublePerso; ia: InfoIA }> {
   const dims = dimensions && Object.values(dimensions).some(Boolean)
     ? `\nDIMENSIONS SOUHAITÉES (m) : largeur ${dimensions.largeur ?? "libre"}, profondeur ${dimensions.profondeur ?? "libre"}, hauteur ${dimensions.hauteur ?? "libre"}.`
     : "";
-  const texte = await appelerIA(CONSIGNE, `MEUBLE À CRÉER : ${description.trim()}${dims}`, Date.now() + 80_000, { rapide: true });
-  let brut: Record<string, unknown>;
-  try {
-    const t = texte.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
-    brut = JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
-  } catch {
-    throw new ErreurIA("reponse_invalide", "meuble illisible");
-  }
-  const nom = typeof brut.nom === "string" && brut.nom.trim().length >= 2 ? brut.nom.trim().slice(0, 80) : description.trim().slice(0, 80);
-  const lu = MeublePersoSchema.safeParse({ ...brut, nom, id: identifiant(nom), categorie: "Mes meubles", modele3d: undefined });
-  if (!lu.success) throw new ErreurIA("reponse_invalide", `meuble invalide : ${lu.error.issues[0]?.message}`);
-  // on recadre les solides dans la boîte du meuble (l'IA déborde parfois de quelques cm)
-  const m = lu.data;
-  const solides = m.solides.map((s) => {
-    const [cx, cy, z] = s.c;
-    const zz = Math.max(0, Math.min(z, m.hauteur - 0.005));
-    const lim = (v: number, demi: number) => Math.max(-demi, Math.min(demi, v));
-    return { ...s, c: [lim(cx, m.largeur / 2), lim(cy, m.profondeur / 2), zz] as [number, number, number] };
-  });
-  return { ...m, solides };
+  const valider = (texte: string): MeublePerso => {
+    let brut: Record<string, unknown>;
+    try {
+      brut = lireJSON(texte) as Record<string, unknown>;
+    } catch {
+      throw new ErreurIA("reponse_invalide", "meuble illisible");
+    }
+    const nom = typeof brut.nom === "string" && brut.nom.trim().length >= 2 ? brut.nom.trim().slice(0, 80) : description.trim().slice(0, 80);
+    const lu = MeublePersoSchema.safeParse({ ...brut, nom, id: identifiant(nom), categorie: "Mes meubles", modele3d: undefined });
+    if (!lu.success) throw new ErreurIA("reponse_invalide", `meuble invalide : ${lu.error.issues[0]?.message}`);
+    // on recadre les solides dans la boîte du meuble (l'IA déborde parfois de quelques cm)
+    const m = lu.data;
+    const solides = m.solides.map((s) => {
+      const [cx, cy, z] = s.c;
+      const zz = Math.max(0, Math.min(z, m.hauteur - 0.005));
+      const lim = (v: number, demi: number) => Math.max(-demi, Math.min(demi, v));
+      return { ...s, c: [lim(cx, m.largeur / 2), lim(cy, m.profondeur / 2), zz] as [number, number, number] };
+    });
+    return { ...m, solides };
+  };
+  const r = await appelerAvecRelais("meuble", CONSIGNE, `MEUBLE À CRÉER : ${description.trim()}${dims}`, { valider, finAvant: Date.now() + 80_000, utilisateur });
+  // identifiant neuf même si la réponse vient du cache
+  return { meuble: { ...r.resultat, id: identifiant(r.resultat.nom) }, ia: r.ia };
 }

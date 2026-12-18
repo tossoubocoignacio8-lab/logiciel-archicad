@@ -33,6 +33,8 @@ import PanneauGenieCivil from "./PanneauGenieCivil";
 import PanneauProprietes from "./PanneauProprietes";
 import Bibliotheque from "./Bibliotheque";
 import { ConceptionIA, DemandeIA, type EtatIA } from "./PanneauIA";
+import { genererPlan } from "@/lib/generateur/generer";
+import type { ProgrammeNormalise } from "@/lib/generateur/programme";
 import { VueCoupe, VueFacades } from "./VuesElevation";
 import { Icone, Logo } from "./Icones";
 
@@ -47,6 +49,18 @@ type Mode = "dessin" | "ia";
 
 type OngletDroit = "proprietes" | "verification" | "historique" | "genie";
 type InfosIA = { corrections: string[]; tours: number };
+type InfoSource = { fournisseur: string; modele: string; id: string } | null;
+/** Variantes d'un programme : générées dans le navigateur, sans nouvel appel à l'IA */
+type Variantes = { programme: ProgrammeNormalise; variante: number; nb: number };
+
+/** « par NVIDIA (DeepSeek) » — mention discrète de l'IA qui a répondu */
+const texteSource = (ia: InfoSource, cache?: boolean) => (ia ? `par ${ia.fournisseur} (${ia.modele})${cache ? ", réponse en cache" : ""}` : null);
+/** Remplace l'heure de Paris du serveur par l'heure locale du navigateur */
+function heureLocale(message: string, retourVers?: string): string {
+  if (!retourVers) return message;
+  const h = new Date(retourVers).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  return message.replace(/vers \d{1,2}:\d{2} \(heure de Paris\)/, `vers ${h} (heure locale)`);
+}
 
 const ONGLETS: { id: Onglet; nom: string }[] = [
   { id: "plan", nom: "Plan 2D" },
@@ -88,6 +102,7 @@ export default function Editeur() {
   const projet = useMemo(() => ({ ...present, discussion, etudeSol }), [present, discussion, etudeSol]);
   const [ongletDroit, setOngletDroit] = useState<OngletDroit>("proprietes");
   const [infosIA, setInfosIA] = useState<InfosIA | null>(null);
+  const [variantes, setVariantes] = useState<Variantes | null>(null);
   const [focus, setFocus] = useState<{ point: Point; n: number } | null>(null);
   const pressePapiers = useRef<PressePapiers | null>(null);
   const [charge, setCharge] = useState(false);
@@ -295,9 +310,19 @@ export default function Editeur() {
         message?: string;
         erreur?: string;
         detail?: string;
+        code?: string;
+        retourVers?: string;
+        ia?: InfoSource;
+        depuisCache?: boolean;
+        programme?: ProgrammeNormalise;
+        variante?: number;
+        nbVariantes?: number;
       } | null;
       if (!reponse.ok || !donnees?.projet) {
-        if (donnees?.erreur) throw new Error(donnees.detail ? `${donnees.erreur} (détail : ${donnees.detail})` : donnees.erreur);
+        if (donnees?.erreur) {
+          const m = heureLocale(donnees.erreur, donnees.retourVers);
+          throw new Error(donnees.detail && donnees.code !== "tous_epuises" ? `${m} (détail : ${donnees.detail})` : m);
+        }
         if (reponse.status === 504) throw new Error("Le serveur a mis trop de temps à répondre. Réessayez avec une demande plus simple.");
         throw new Error(`Le serveur a répondu avec une erreur (${reponse.status}). Réessayez dans un instant.`);
       }
@@ -307,6 +332,7 @@ export default function Editeur() {
       appliquer({ ...migrerProjet(verif.projet), statut: "brouillon" }, true, modeIA === "concevoir" ? "Plan généré par l'IA" : "Plan modifié par l'IA");
       const v = (donnees as { verification?: InfosIA }).verification;
       setInfosIA(v ? { corrections: v.corrections ?? [], tours: v.tours ?? 0 } : null);
+      setVariantes(donnees.programme ? { programme: donnees.programme, variante: donnees.variante ?? 0, nb: donnees.nbVariantes ?? 3 } : null);
       setOngletDroit("verification");
       if (prefs.proprietesRepliee) modifierPrefs({ proprietesRepliee: false });
       setSelection(null);
@@ -321,11 +347,30 @@ export default function Editeur() {
       setEtatIA((e) => ({
         ...e,
         enCours: false,
-        message: donnees.message ?? "Plan mis à jour.",
+        message: heureLocale(donnees.message ?? "Plan mis à jour.", donnees.retourVers),
+        source: texteSource(donnees.ia ?? null, donnees.depuisCache) ?? (donnees.programme ? "dessiné sans IA" : null),
       }));
     } catch (err) {
       const msg = err instanceof TypeError ? "Connexion au serveur impossible. Vérifiez votre connexion internet." : (err as Error).message;
       setEtatIA((e) => ({ ...e, enCours: false, erreur: msg }));
+    }
+  };
+
+  // --- « Autre variante » : même programme, autre disposition, générée ici sans IA
+  const autreVariante = () => {
+    if (!variantes) return;
+    const suivante = (variantes.variante + 1) % variantes.nb;
+    try {
+      const r = genererPlan(variantes.programme, suivante);
+      appliquer({ ...r.projet, nom: variantes.programme.nom, statut: "brouillon" }, true, `Variante ${suivante + 1}/${variantes.nb}`);
+      setInfosIA({ corrections: r.corrections, tours: 0 });
+      setVariantes({ ...variantes, variante: suivante });
+      setSelection(null);
+      setOngletDroit("verification");
+      setCadrage((c) => c + 1);
+      message(`Variante ${suivante + 1}/${variantes.nb} générée (sans IA).`);
+    } catch (e) {
+      message(`Variante impossible : ${(e as Error).message}`, true);
     }
   };
 
@@ -528,17 +573,30 @@ export default function Editeur() {
             modifiez à la main ou redemandez à l&apos;IA.
           </span>
           <span className="bandeau-actions">
+            {variantes && (
+              <button type="button" className="bouton" data-testid="autre-variante" onClick={autreVariante} title="Même programme, autre disposition (sans nouvel appel à l'IA)">
+                Autre variante ({((variantes.variante + 1) % variantes.nb) + 1}/{variantes.nb})
+              </button>
+            )}
             <button
               type="button"
               className="bouton"
               onClick={() => {
                 annuler();
                 setVerification(false);
+                setVariantes(null);
               }}
             >
               Refuser la proposition
             </button>
-            <button type="button" className="bouton principal" onClick={() => setVerification(false)}>
+            <button
+              type="button"
+              className="bouton principal"
+              onClick={() => {
+                setVerification(false);
+                setVariantes(null);
+              }}
+            >
               J&apos;ai vérifié
             </button>
           </span>
@@ -789,7 +847,9 @@ export default function Editeur() {
               ? "Enregistrement…"
               : "⚠ Sauvegarde impossible (navigation privée ?)"}
         </span>
-        <span className="ia-etat">IA : {etatIA.configure === null ? "…" : etatIA.configure ? "prête" : "non configurée"}</span>
+        <a className="ia-etat" href="/etat-ia" title="État des IA gratuites (fournisseurs, consommation du jour)">
+          IA : {etatIA.configure === null ? "…" : etatIA.configure ? "prête" : "non configurée"}
+        </a>
       </footer>
     </div>
   );

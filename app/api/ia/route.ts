@@ -9,10 +9,11 @@
 
 import { z } from "zod";
 import { genererProjet, messageErreur } from "@/lib/ia/moteur";
-import { descriptionFournisseur } from "@/lib/ia/fournisseur";
+import { fournisseursActifs, REGLAGES } from "@/lib/ia/config";
+import { utilisateurDe } from "@/lib/ia/suivi";
 import { FAMILLES, ProjetSchema, type Famille } from "@/lib/modele/schema";
 
-// Laisse jusqu'à 300 secondes : génération (≤ 110 s) puis jusqu'à 3 tours de vérification.
+// Laisse jusqu'à 300 secondes : relais entre fournisseurs (40 s max chacun) puis un tour de correction.
 // Possible sur l'offre gratuite de Vercel grâce à « Fluid compute » (activé par défaut).
 export const maxDuration = 300;
 export const dynamic = "force-dynamic";
@@ -46,16 +47,16 @@ export async function POST(requete: Request) {
   }
 
   try {
-    const resultat = await genererProjet(lu.data);
+    const resultat = await genererProjet(lu.data, utilisateurDe(requete));
     return Response.json(resultat);
   } catch (e) {
-    const { code, message, statut, detail } = messageErreur(e);
-    return Response.json({ code, erreur: message, detail }, { status: statut });
+    const { code, message, statut, detail, retourVers } = messageErreur(e);
+    return Response.json({ code, erreur: message, detail, retourVers }, { status: statut });
   }
 }
 
-/** GET /api/ia : indique si le moteur IA est configuré (sans jamais révéler la clé) */
+/** GET /api/ia : quelles IA sont configurées (sans jamais révéler une clé) */
 export async function GET() {
-  const configure = Boolean(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY);
-  return Response.json({ configure, fournisseur: descriptionFournisseur() });
+  const actifs = fournisseursActifs();
+  return Response.json({ configure: actifs.length > 0, fournisseurs: actifs.map((f) => f.nom), fournisseur: actifs.map((f) => f.nom).join(", ") || "aucun", methode: REGLAGES.methodeConception });
 }

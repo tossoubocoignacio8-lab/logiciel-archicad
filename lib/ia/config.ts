@@ -1,0 +1,251 @@
+/**
+ * config.ts — LA CONFIGURATION DES IA GRATUITES (un seul fichier à modifier)
+ * ==========================================================================
+ *
+ * Ici se trouvent :
+ *   1. les FOURNISSEURS (adresse, nom de la clé dans Vercel, limites de l'offre gratuite) ;
+ *   2. les MODÈLES utilisés chez chaque fournisseur (avec des identifiants de secours) ;
+ *   3. l'ORDRE DU RELAIS pour chaque tâche (conception, retouches, discussion, meubles) ;
+ *   4. quelques réglages (délais, cache, limite par utilisateur).
+ *
+ * Les clés restent dans Vercel (variables d'environnement) : elles ne sont JAMAIS écrites ici.
+ * Un fournisseur dont la clé est absente est simplement ignoré.
+ *
+ * ►► Changer un modèle : modifiez la liste « ids » du modèle (le premier qui existe est utilisé).
+ * ►► Ajouter un fournisseur compatible OpenAI : ajoutez une entrée dans FOURNISSEURS,
+ *    un ou plusieurs modèles dans MODELES, puis placez-les dans ROUTES.
+ */
+
+export type Tache = "conception" | "retouche" | "discussion" | "meuble";
+
+export type Fournisseur = {
+  id: string;
+  nom: string; // affiché dans l'interface
+  format: "openai" | "gemini";
+  base: string; // adresse de l'API (remplaçable pour les tests : variable <ID>_BASE_URL)
+  cle: string; // NOM de la variable d'environnement qui contient la clé
+  /** Limites partagées par tous les modèles du fournisseur (offre gratuite) */
+  requetesParMinute?: number;
+  requetesParJour?: number;
+  /** Heure (UTC) à laquelle le quota du jour se renouvelle */
+  renouvellementUTC: number;
+  remarque: string; // affichée sur la page « État des IA » et dans LISEZMOI
+};
+
+export type Modele = {
+  cle: string; // identifiant interne court, unique
+  fournisseur: string; // id du fournisseur
+  nom: string; // nom lisible
+  /** Identifiants possibles chez le fournisseur, par ordre de préférence (le 1er qui existe sert) */
+  ids: string[];
+  requetesParMinute?: number;
+  requetesParJour?: number;
+  tokensParMinute?: number;
+  tokensParJour?: number;
+  /** Requêtes simultanées autorisées (Z.ai : 1 seule → file d'attente) */
+  simultanees?: number;
+  /** Paramètres en plus envoyés à l'API (réflexion désactivée...). Retirés automatiquement s'ils sont refusés. */
+  extra?: Record<string, unknown>;
+  /** Le modèle accepte le mode « réponse JSON » (response_format) */
+  json?: boolean;
+};
+
+// ============================================================================
+// 1. Les fournisseurs
+// ============================================================================
+
+export const FOURNISSEURS: Fournisseur[] = [
+  {
+    id: "zai",
+    nom: "Z.ai",
+    format: "openai",
+    base: "https://api.z.ai/api/paas/v4",
+    cle: "ZAI_API_KEY",
+    renouvellementUTC: 16, // minuit à Pékin
+    remarque: "GLM-4.7-Flash gratuit ; une seule requête à la fois (file d'attente).",
+  },
+  {
+    id: "nvidia",
+    nom: "NVIDIA",
+    format: "openai",
+    base: "https://integrate.api.nvidia.com/v1",
+    cle: "NVIDIA_API_KEY",
+    requetesParMinute: 40,
+    renouvellementUTC: 0,
+    remarque: "40 requêtes par minute. Offre réservée aux tests et au développement : à remplacer avant un lancement public.",
+  },
+  {
+    id: "groq",
+    nom: "Groq",
+    format: "openai",
+    base: "https://api.groq.com/openai/v1",
+    cle: "GROQ_API_KEY",
+    renouvellementUTC: 0,
+    remarque: "Environ 8 000 tokens par minute et 200 000 par jour, pour chaque modèle.",
+  },
+  {
+    id: "openrouter",
+    nom: "OpenRouter",
+    format: "openai",
+    base: "https://openrouter.ai/api/v1",
+    cle: "OPENROUTER_API_KEY",
+    requetesParMinute: 20,
+    requetesParJour: 50,
+    renouvellementUTC: 0,
+    remarque: "Uniquement les modèles « :free » ; 50 requêtes par jour au total.",
+  },
+  {
+    id: "gemini",
+    nom: "Google Gemini",
+    format: "gemini",
+    base: "https://generativelanguage.googleapis.com/v1beta",
+    cle: "GEMINI_API_KEY",
+    renouvellementUTC: 8, // minuit en Californie (≈ 9 h à Paris en hiver)
+    remarque: "Flash (≈ 250 requêtes/jour) et Flash-Lite (≈ 1 000 requêtes/jour), souvent surchargés aux heures de pointe.",
+  },
+];
+
+// ============================================================================
+// 2. Les modèles
+// ============================================================================
+
+export const MODELES: Modele[] = [
+  {
+    cle: "zai-glm-flash",
+    fournisseur: "zai",
+    nom: "GLM-4.7-Flash",
+    ids: ["glm-4.7-flash", "glm-4.5-flash"],
+    simultanees: 1,
+    extra: { thinking: { type: "disabled" } },
+    json: true,
+  },
+  {
+    cle: "nvidia-deepseek",
+    fournisseur: "nvidia",
+    nom: "DeepSeek V4",
+    ids: ["deepseek-ai/deepseek-v4-flash", "deepseek-ai/deepseek-v4-pro", "deepseek-ai/deepseek-v4", "deepseek-ai/deepseek-v3.2", "deepseek-ai/deepseek-v3.1-terminus", "deepseek-ai/deepseek-v3.1"],
+    extra: { chat_template_kwargs: { thinking: false } },
+  },
+  {
+    cle: "nvidia-kimi",
+    fournisseur: "nvidia",
+    nom: "Kimi",
+    ids: ["moonshotai/kimi-k2.5", "moonshotai/kimi-k2-instruct-0905", "moonshotai/kimi-k2-instruct"],
+  },
+  {
+    cle: "nvidia-glm",
+    fournisseur: "nvidia",
+    nom: "GLM-5",
+    ids: ["z-ai/glm-5", "zai-org/glm-5", "z-ai/glm4.7", "zai-org/glm-4.7"],
+    extra: { chat_template_kwargs: { enable_thinking: false } },
+  },
+  {
+    cle: "nvidia-qwen",
+    fournisseur: "nvidia",
+    nom: "Qwen",
+    ids: ["qwen/qwen3.5-397b-a17b", "qwen/qwen3-next-80b-a3b-instruct", "qwen/qwen3-235b-a22b"],
+  },
+  {
+    cle: "groq-gpt-oss",
+    fournisseur: "groq",
+    nom: "gpt-oss-120b",
+    ids: ["openai/gpt-oss-120b"],
+    requetesParMinute: 30,
+    requetesParJour: 1000,
+    tokensParMinute: 8000,
+    tokensParJour: 200_000,
+    extra: { reasoning_effort: "low" },
+    json: true,
+  },
+  {
+    cle: "groq-qwen",
+    fournisseur: "groq",
+    nom: "Qwen (Groq)",
+    ids: ["qwen/qwen3.8-27b", "qwen/qwen3-32b"],
+    requetesParMinute: 30,
+    requetesParJour: 1000,
+    tokensParMinute: 8000,
+    tokensParJour: 200_000,
+    extra: { reasoning_format: "hidden" },
+    json: true,
+  },
+  {
+    cle: "openrouter-free",
+    fournisseur: "openrouter",
+    nom: "OpenRouter (gratuit)",
+    // UNIQUEMENT des identifiants qui finissent par « :free » (vérifié dans le code)
+    ids: ["deepseek/deepseek-chat-v3.1:free", "qwen/qwen3-235b-a22b:free", "meta-llama/llama-3.3-70b-instruct:free", "openai/gpt-oss-120b:free", "z-ai/glm-4.5-air:free"],
+  },
+  {
+    cle: "gemini-flash",
+    fournisseur: "gemini",
+    nom: "Gemini Flash",
+    ids: [process.env.GEMINI_MODEL || "gemini-flash-latest", "gemini-2.5-flash"],
+    requetesParMinute: 10,
+    requetesParJour: 250,
+    json: true,
+  },
+  {
+    cle: "gemini-lite",
+    fournisseur: "gemini",
+    nom: "Gemini Flash-Lite",
+    ids: ["gemini-flash-lite-latest", "gemini-2.5-flash-lite"],
+    requetesParMinute: 15,
+    requetesParJour: 1000,
+    json: true,
+  },
+];
+
+// ============================================================================
+// 3. L'ordre du relais pour chaque tâche
+// ============================================================================
+
+export const ROUTES: Record<Tache, string[]> = {
+  // le programme du plan (court, demande du raisonnement)
+  conception: ["nvidia-deepseek", "nvidia-kimi", "groq-gpt-oss", "groq-qwen", "gemini-flash", "openrouter-free"],
+  // retouches d'un plan existant
+  retouche: ["zai-glm-flash", "gemini-lite", "groq-qwen", "openrouter-free", "nvidia-deepseek", "nvidia-glm", "nvidia-qwen"],
+  // discussion génie civil
+  discussion: ["zai-glm-flash", "gemini-lite", "groq-qwen", "openrouter-free", "nvidia-deepseek", "nvidia-kimi"],
+  // meuble sur mesure (même relais que les retouches)
+  meuble: ["zai-glm-flash", "gemini-lite", "groq-qwen", "openrouter-free", "nvidia-qwen", "nvidia-deepseek"],
+};
+
+// ============================================================================
+// 4. Réglages
+// ============================================================================
+
+export const REGLAGES = {
+  /** Au-delà, on passe au fournisseur suivant (millisecondes) */
+  delaiParFournisseurMs: Number(process.env.IA_DELAI_FOURNISSEUR_MS) || 40_000,
+  /** Durée d'exclusion d'un fournisseur en erreur (429, 402, 503, délai) */
+  exclusionMs: 10 * 60_000,
+  /** Durée d'exclusion après une clé refusée ou un modèle introuvable */
+  exclusionLongueMs: 60 * 60_000,
+  /** Attente maximale dans la file d'un modèle « une requête à la fois » avant de passer au suivant */
+  attenteFileMs: 15_000,
+  /** Durée de vie d'une réponse en cache (une demande identique ne rappelle pas l'IA) */
+  cacheSecondes: 24 * 3600,
+  /** Limite douce par utilisateur (adresse IP) et par jour */
+  limiteParJour: { conception: 40, retouche: 60, discussion: 80, meuble: 30 } as Record<Tache, number>,
+  /** Taille maximale des réponses (tokens) */
+  tokensMax: { conception: 4000, retouche: 12000, discussion: 2500, meuble: 2000 } as Record<Tache, number>,
+  /** Méthode du mode « L'IA conçoit » : « programme » (l'IA programme, le code dessine) ou « directe » (ancienne méthode) */
+  methodeConception: (process.env.IA_METHODE_CONCEPTION === "directe" ? "directe" : "programme") as "programme" | "directe",
+};
+
+// ============================================================================
+// Petites fonctions utiles
+// ============================================================================
+
+export const fournisseurDe = (m: Modele) => FOURNISSEURS.find((f) => f.id === m.fournisseur)!;
+export const modele = (cle: string) => MODELES.find((m) => m.cle === cle);
+
+/** Adresse de l'API (les tests la remplacent par un faux serveur : ZAI_BASE_URL, GROQ_BASE_URL...) */
+export const baseDe = (f: Fournisseur) => process.env[`${f.id.toUpperCase()}_BASE_URL`] || f.base;
+
+/** La clé du fournisseur est-elle configurée ? (sans jamais lire sa valeur ailleurs que dans clients.ts) */
+export const aUneCle = (f: Fournisseur) => Boolean(process.env[f.cle]);
+
+/** Fournisseurs configurés (au moins une clé) */
+export const fournisseursActifs = () => FOURNISSEURS.filter(aUneCle);

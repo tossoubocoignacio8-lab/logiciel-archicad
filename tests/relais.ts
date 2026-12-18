@@ -1,0 +1,158 @@
+// relais.ts — tests du relais entre IA gratuites, avec de faux fournisseurs (tests/faux-ia.mjs)
+// Lancement : npm run test:relais   (démarre lui-même le faux serveur)
+
+import { spawn } from "node:child_process";
+
+const PORT = 4020;
+const base = `http://localhost:${PORT}`;
+// Clés factices et adresses des faux fournisseurs (AVANT de charger le relais)
+for (const f of ["ZAI", "NVIDIA", "GROQ", "OPENROUTER"]) {
+  process.env[`${f}_API_KEY`] = "test";
+  process.env[`${f}_BASE_URL`] = `${base}/${f.toLowerCase()}`;
+}
+delete process.env.GEMINI_API_KEY; // Gemini absent : il doit être ignoré sans erreur
+delete process.env.UPSTASH_REDIS_REST_URL;
+delete process.env.KV_REST_API_URL;
+process.env.IA_DELAI_FOURNISSEUR_MS = "1500"; // « lent » = 3 s : dépasse le délai
+
+let echecs = 0;
+const ok = (condition: boolean, nom: string) => {
+  console.log(`${condition ? "✓" : "✗"} ${nom}`);
+  if (!condition) echecs++;
+};
+const regler = (r: Record<string, string>) => fetch(`${base}/reglage`, { method: "POST", body: JSON.stringify(r) });
+const journal = async () => (await (await fetch(`${base}/journal`)).json()) as { journal: { fournisseur: string; modele: string }[]; maxSimultanesZai: number };
+const viderJournal = () => fetch(`${base}/journal`, { method: "DELETE" });
+const TOUS_OK = { zai: "ok", nvidia: "ok", groq: "ok", openrouter: "ok" };
+
+async function main() {
+  const serveur = spawn(process.execPath, ["tests/faux-ia.mjs", String(PORT)], { stdio: "ignore" });
+  for (let i = 0; i < 50; i++) {
+    try {
+      await fetch(`${base}/journal`);
+      break;
+    } catch {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+  const { appelerAvecRelais, lireJSON } = await import("../lib/ia/relais");
+  const { reinitialiserSuivi, rapportEtat, prochainRenouvellement } = await import("../lib/ia/suivi");
+  const { FOURNISSEURS } = await import("../lib/ia/config");
+  const { genererProjet } = await import("../lib/ia/moteur");
+  const { demanderGenieCivil } = await import("../lib/ia/genie-civil");
+  const { projetExemple } = await import("../lib/modele/operations");
+  const { ErreurIA } = await import("../lib/ia/erreurs");
+  const valider = (t: string) => lireJSON(t);
+  const conception = (message = `essai ${Math.random()}`) => appelerAvecRelais("conception", "Renvoie un PROGRAMME.", message, { valider, cache: false });
+
+  try {
+    console.log("— Relais : ordre et repli");
+    await regler(TOUS_OK);
+    reinitialiserSuivi();
+    let r = await conception();
+    ok(r.ia.fournisseur === "NVIDIA" && r.ia.modele.includes("DeepSeek"), `conception : 1er choix NVIDIA DeepSeek (${r.ia.fournisseur} ${r.ia.id})`);
+
+    await regler({ ...TOUS_OK, nvidia: "epuise" });
+    reinitialiserSuivi();
+    r = await conception();
+    ok(r.ia.fournisseur === "Groq", `NVIDIA épuisé (quota du jour) → Groq répond (${r.ia.modele})`);
+    const etat = await rapportEtat();
+    const nv = etat.fournisseurs.find((f) => f.id === "nvidia")!.modeles[0];
+    ok(nv.exclusJusqua === prochainRenouvellement(FOURNISSEURS.find((f) => f.id === "nvidia")!), "NVIDIA marqué épuisé jusqu'au renouvellement de son quota");
+    await viderJournal();
+    r = await conception();
+    ok(!(await journal()).journal.some((x) => x.fournisseur === "nvidia"), "fournisseur épuisé : plus appelé ensuite");
+
+    await regler({ ...TOUS_OK, nvidia: "panne", groq: "lent" });
+    reinitialiserSuivi();
+    const t0 = Date.now();
+    r = await conception();
+    ok(r.ia.fournisseur === "OpenRouter", `NVIDIA en panne (503) + Groq lent (délai dépassé) → OpenRouter (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+    const exclus = (await rapportEtat()).fournisseurs.find((f) => f.id === "groq")!.modeles.every((m) => m.exclusJusqua && m.exclusJusqua - Date.now() <= 10 * 60_000 + 1000);
+    ok(exclus, "fournisseur lent ou en panne : exclu 10 minutes");
+
+    await regler({ ...TOUS_OK, nvidia: "invalide" });
+    reinitialiserSuivi();
+    r = await conception();
+    ok(r.ia.fournisseur !== "NVIDIA", `JSON invalide chez NVIDIA → modèle suivant (${r.ia.fournisseur} ${r.ia.modele})`);
+
+    await regler({ ...TOUS_OK, nvidia: "introuvable" });
+    reinitialiserSuivi();
+    r = await conception();
+    ok(r.ia.fournisseur === "NVIDIA" && !r.ia.id.includes("v4-flash"), `identifiant de modèle introuvable → identifiant suivant (${r.ia.id})`);
+
+    await regler({ ...TOUS_OK, nvidia: "credit", groq: "minute" });
+    reinitialiserSuivi();
+    r = await conception();
+    ok(r.ia.fournisseur === "OpenRouter", "402 (crédit) et 429 (minute) → fournisseur suivant");
+
+    console.log("— Tout épuisé");
+    await regler({ zai: "epuise", nvidia: "epuise", groq: "epuise", openrouter: "epuise" });
+    reinitialiserSuivi();
+    try {
+      await conception();
+      ok(false, "tout épuisé : une erreur est attendue");
+    } catch (e) {
+      ok(e instanceof ErreurIA && e.code === "tous_epuises" && !!e.retourVers && new Date(e.retourVers).getTime() > Date.now(), `tout épuisé : erreur « tous_epuises » avec heure de retour (${e instanceof ErreurIA ? e.retourVers : e})`);
+    }
+    const sansIA = await genererProjet({ mode: "concevoir", demande: "maison de 3 chambres de 100 m² meublée" });
+    ok(sansIA.ia === null && sansIA.verification!.rapport.nbErreurs === 0 && sansIA.projet.pieces.length >= 6 && /sans IA/.test(sansIA.message), `tout épuisé : « L'IA conçoit » dessine quand même, sans IA (${sansIA.projet.pieces.length} pièces, 0 erreur)`);
+
+    console.log("— Z.ai : une requête à la fois");
+    await regler(TOUS_OK);
+    reinitialiserSuivi();
+    await viderJournal();
+    const projet = projetExemple();
+    const rep = await Promise.all([1, 2, 3].map((i) => demanderGenieCivil(`Question ${i} sur les fondations ?`, projet, [])));
+    const j = await journal();
+    ok(rep.every((x) => x.ia?.fournisseur === "Z.ai"), "génie civil : Z.ai répond aux 3 questions");
+    ok(j.maxSimultanesZai === 1, `file d'attente Z.ai respectée (au plus ${j.maxSimultanesZai} requête à la fois)`);
+
+    console.log("— Cache et limite par utilisateur");
+    reinitialiserSuivi();
+    await viderJournal();
+    const a = await appelerAvecRelais("discussion", "Consigne", "même question", { valider });
+    const b = await appelerAvecRelais("discussion", "Consigne", "même question", { valider });
+    ok(!a.depuisCache && b.depuisCache && (await journal()).journal.length === 1, "demande identique : servie par le cache, sans nouvel appel");
+    let refus = 0;
+    for (let i = 0; i < 32; i++) {
+      try {
+        await appelerAvecRelais("meuble", "Consigne", `meuble ${i}`, { valider, utilisateur: "1.2.3.4" });
+      } catch (e) {
+        if (e instanceof ErreurIA && e.code === "limite_utilisateur") refus++;
+      }
+    }
+    ok(refus === 2, `limite douce : 30 meubles par jour et par utilisateur (${refus} refus sur 32)`);
+
+    console.log("— Conception complète (programme → générateur)");
+    await regler({ ...TOUS_OK, nvidia: "epuise" });
+    reinitialiserSuivi();
+    const c = await genererProjet({ mode: "concevoir", demande: "T3 de 70 m² meublé" });
+    ok(c.ia?.fournisseur === "Groq" && c.verification!.rapport.nbErreurs === 0 && c.programme!.pieces.length === 6 && c.nbVariantes === 3, `programme de l'IA → plan dessiné en code, 0 erreur (${c.ia?.fournisseur}, ${c.projet.murs.length} murs, ${c.projet.mobilier.length} meubles)`);
+
+    console.log("— Relais au hasard : il trouve toujours un fournisseur disponible");
+    const modes = ["ok", "epuise", "minute", "credit", "panne", "lent", "invalide", "introuvable"];
+    let trouves = 0;
+    const N = 25;
+    for (let i = 0; i < N; i++) {
+      const r2: Record<string, string> = {};
+      for (const f of ["nvidia", "groq", "openrouter", "zai"]) r2[f] = modes[Math.floor(Math.random() * modes.length)];
+      const sauveur = ["nvidia", "groq", "openrouter"][i % 3];
+      r2[sauveur] = Math.random() < 0.5 ? "ok" : "introuvable";
+      await regler(r2);
+      reinitialiserSuivi();
+      try {
+        await conception();
+        trouves++;
+      } catch (e) {
+        console.log("   échec avec", r2, e instanceof Error ? e.message : e);
+      }
+    }
+    ok(trouves === N, `${trouves}/${N} scénarios aléatoires résolus`);
+  } finally {
+    serveur.kill();
+  }
+  console.log(echecs ? `\n${echecs} test(s) en échec` : "\nTous les tests du relais passent");
+  process.exit(echecs ? 1 : 0);
+}
+main();

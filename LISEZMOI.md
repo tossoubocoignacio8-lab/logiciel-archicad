@@ -1,4 +1,4 @@
-# Ossature — atelier d'architecture piloté par l'IA (version 1.3)
+# Ossature — atelier d'architecture piloté par l'IA (version 1.4)
 
 **Ossature** est un logiciel d'architecture en ligne. On y conçoit un bâtiment
 en 2D et en 3D, **à la main** ou **en le décrivant à l'IA**, qui est le moteur
@@ -33,6 +33,20 @@ qu'on glisse sur le plan, et un **espace de travail personnalisable** (5 thèmes
 - une **discussion génie civil** (fondations, béton armé, assainissement, métrés…) avec formulaire d'étude de sol ;
 - du **mobilier du monde entier** (10 styles, 8 nouvelles catégories, 123 meubles au total), des filtres,
   un générateur de **meuble sur mesure** et l'**import de modèles 3D** (GLB / OBJ).
+
+**Nouveau en version 1.4** :
+- **plusieurs IA gratuites en relais** (NVIDIA, Groq, Z.ai, OpenRouter, Google Gemini) : si l'une est saturée
+  ou épuisée, la suivante répond, sans que vous ayez rien à faire ;
+- **« l'IA programme, le code dessine »** : l'IA ne renvoie plus de coordonnées, seulement un **programme** court
+  (pièces, surfaces, orientation, meubles). Un **générateur écrit en code** dessine les murs, le couloir, les portes,
+  les fenêtres et pose les meubles par règles : les plans sortent **sans erreur géométrique** ;
+- **« Autre variante »** : 3 dispositions d'un même programme, sans nouvel appel à l'IA ;
+- si **toutes les IA sont épuisées**, « L'IA conçoit » dessine quand même le plan à partir de votre texte ;
+- une page **État des IA** (fournisseurs actifs ou épuisés, consommation du jour) et, sous chaque réponse,
+  la mention discrète de l'IA qui l'a produite.
+
+Tout reste **léger** : le générateur dessine et meuble une maison de 150 m² en une demi-seconde environ
+(un peu plus sur un petit ordinateur type Core i3), sans bibliothèque supplémentaire.
 
 ---
 
@@ -131,15 +145,30 @@ vantaux des fenêtres, volets, hachures d'isolant), en **3D**, sur les **façade
 
 1. Cliquez sur **L'IA conçoit**.
 2. Décrivez le projet en français, par exemple :
-   *« maison de plain-pied de 120 m², 3 chambres, salon ouvert sur la cuisine, 2 salles d'eau »*.
-3. Cliquez sur **Concevoir le plan** (10 secondes à 3 minutes, vérification comprise).
-4. L'IA dessine le plan complet puis vous rend la main en **mode vérification** (bandeau orange) :
-   modifiez à la main avec les outils, ou redemandez à l'IA. « Refuser la proposition » revient au plan précédent.
-   L'onglet **Vérification** montre le rapport du vérificateur (voir plus bas).
+   *« maison de plain-pied de 120 m², 3 chambres, salon ouvert sur la cuisine, 2 salles d'eau, meublée »*.
+3. Cliquez sur **Concevoir le plan** (5 à 60 secondes en général).
+4. Ce qui se passe :
+   - l'IA lit votre demande et renvoie un **programme** : la liste des pièces et leurs surfaces, la façade du séjour
+     et de l'entrée, le terrain s'il est donné, et les meubles de chaque pièce (identifiants du catalogue) ;
+   - le **générateur** (`lib/generateur/`, du code, sans IA) dessine le plan : bande « jour » (entrée, séjour, cuisine)
+     côté façade du séjour, **couloir** s'il y a au moins deux pièces de nuit, bande « nuit » (chambres, salle d'eau,
+     bureau…), WC au bout du couloir ; murs extérieurs et cloisons, **portes** (entrée, couloir, pièces voisines),
+     **fenêtres** uniquement dans les murs extérieurs (baie vitrée au séjour), dalle et sols ;
+   - le **mobilier est posé par règles** : lit contre un mur plein, tête loin de la porte, 70 cm autour ; chevets de
+     part et d'autre ; 90 cm de passage entre les portes ; débattement des portes libre ; cuisine le long des murs
+     en partant d'un angle ; canapé face au meuble TV ; table près de la cuisine ;
+   - le **vérificateur** et le **correcteur** de la V1.3 passent ensuite. L'IA n'est rappelée **qu'une fois**, et
+     seulement si le programme est impossible à dessiner (par exemple s'il ne tient pas sur le terrain).
+5. Le plan arrive en **mode vérification** (bandeau orange) avec son **rapport** à droite. Le bouton
+   **Autre variante (2/3)** propose une autre disposition du même programme, **sans rappeler l'IA**
+   (ordre des pièces inversé, pièces d'eau groupées, plan en miroir…). « Refuser la proposition » revient au plan précédent.
 
-L'IA connaît le catalogue : elle choisit les types de murs, portes, fenêtres et sols, et **meuble les pièces
-si vous le demandez** (« maison meublée… »). En mode « Je dessine », la zone **Demander à l'IA** comprend
-aussi « mets du carrelage 60×60 dans le salon » ou « meuble la chambre 1 ».
+En mode « Je dessine », la zone **Demander à l'IA** modifie le plan en cours (« mets du carrelage 60×60 dans le
+salon », « meuble la chambre 1 »…) : là, l'IA reçoit le plan (allégé) et le renvoie modifié, puis le correcteur passe.
+
+**Sans IA** : si toutes les IA gratuites sont épuisées (ou si aucune clé n'est configurée), « L'IA conçoit » déduit
+le programme de votre texte (surface, T1 à T6, nombre de chambres, studio, salles d'eau, cuisine ouverte, WC,
+bureau, orientation, « meublé ») et dessine quand même le plan. Un message indique l'heure de retour des IA.
 
 ### Le rapport de vérification (IA minutieuse)
 
@@ -155,8 +184,8 @@ Chaque plan est contrôlé par un **vérificateur écrit en code** (pas par l'IA
 
 Quand **l'IA** propose un plan : vérification → **corrections automatiques par le code** (recalage d'une
 ouverture, fenêtre déplacée vers un mur extérieur, porte ou fenêtre ajoutée, meuble replacé contre un mur…)
-→ s'il reste des erreurs, elles sont **renvoyées à l'IA** avec leur liste précise (jusqu'à 3 tours, avec le
-modèle rapide). L'onglet **Vérification** (2e onglet à droite) montre alors : ✓ les contrôles réussis,
+→ s'il reste des erreurs, elles sont **renvoyées à l'IA** avec leur liste précise (un seul tour, pour économiser
+les quotas gratuits). L'onglet **Vérification** (2e onglet à droite) montre alors : ✓ les contrôles réussis,
 ⚠ les problèmes restants (cliquez dessus : le plan zoome sur l'endroit), et la liste des corrections faites
 avec leur motif. Le bouton **Corriger automatiquement** relance les corrections du code.
 
@@ -232,44 +261,96 @@ Pour plus de sécurité, exportez de temps en temps la sauvegarde .json.
 
 ---
 
-## 2. Le moteur IA (Google Gemini, gratuit)
+## 2. Le moteur IA : plusieurs IA gratuites en relais
 
-### Où se trouve la clé GEMINI_API_KEY ?
+### Les clés (déjà rangées dans Vercel)
 
-La clé n'est **jamais** écrite dans le code. Elle est rangée dans Vercel :
+Les clés ne sont **jamais** écrites dans le code. Elles sont dans Vercel → projet **logiciel-archicad** →
+**Settings** → **Environment Variables** (environnement *Production*) :
 
-1. Allez sur <https://vercel.com> → votre projet **logiciel-archicad**.
-2. Onglet **Settings** → **Environment Variables**.
-3. Vous y voyez **GEMINI_API_KEY** (cochée pour *Production*, et si possible *Preview*).
+| Variable | Fournisseur | Où créer une clé |
+|---|---|---|
+| `NVIDIA_API_KEY` | NVIDIA (build.nvidia.com) | <https://build.nvidia.com> |
+| `GROQ_API_KEY` | Groq | <https://console.groq.com> |
+| `ZAI_API_KEY` | Z.ai (GLM) | <https://z.ai> |
+| `OPENROUTER_API_KEY` | OpenRouter (modèles « :free ») | <https://openrouter.ai> |
+| `GEMINI_API_KEY` | Google Gemini | <https://aistudio.google.com> |
 
-Pour obtenir ou renouveler une clé gratuite : <https://aistudio.google.com> → **Get API key**.
-Après avoir modifié la clé dans Vercel, il faut **redéployer** (onglet *Deployments* → ⋯ → *Redeploy*).
+Un fournisseur **sans clé est simplement ignoré**. Après un changement de clé, il faut **redéployer**
+(onglet *Deployments* → ⋯ → *Redeploy*). Le navigateur n'appelle **jamais** une IA directement : tout passe
+par les routes serveur `/api/ia`, `/api/discussion` et `/api/meuble`.
 
-### Comment ça marche ?
+### L'ordre du relais
 
-- Le navigateur n'appelle **jamais** Gemini directement : il envoie la demande à la route
-  serveur `/api/ia` (fichier `app/api/ia/route.ts`), qui seule connaît la clé.
-- L'IA renvoie un modèle de bâtiment en JSON. Il est **toujours vérifié** (schéma Zod +
-  cohérence : chaque porte dans un mur existant, qui tient dans le mur, etc.).
-- S'il est invalide, on renvoie les erreurs à l'IA et on **réessaie une fois**. Sinon, un message clair s'affiche.
-- **Limites de l'offre gratuite** : si vous faites trop de demandes en une minute, ou si le quota du
-  jour est atteint, un message en français l'explique. Le mode « Je dessine » continue de fonctionner.
+| Tâche | Ordre des IA essayées |
+|---|---|
+| **Conception** (programme du plan) | NVIDIA DeepSeek V4 → NVIDIA Kimi → Groq gpt-oss-120b → Groq Qwen → Gemini Flash → OpenRouter (gratuit) |
+| **Retouches** (« Demander à l'IA ») | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA (DeepSeek, GLM-5, Qwen) |
+| **Discussion génie civil** | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA (DeepSeek, Kimi) |
+| **Meuble sur mesure** | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA |
 
-### Changer de modèle Gemini
+On passe à l'IA suivante en cas d'erreur **429** (trop de demandes), **402** (crédit épuisé), **503** (surcharge),
+de **délai de plus de 40 s**, ou de **réponse invalide** (JSON illisible ou refusé par la vérification Zod).
+Une IA en erreur est mise de côté **10 minutes** (ou le temps d'attente qu'elle annonce), et **jusqu'au
+renouvellement de son quota** si c'est son quota du jour. Si un identifiant de modèle n'existe pas (ou plus),
+l'identifiant suivant de la liste est essayé automatiquement.
 
-Dans `lib/ia/fournisseur.ts`, la variable `MODELE_GEMINI` vaut `"gemini-flash-latest"`
-(toujours le dernier modèle Flash). Vous pouvez écrire un nom précis (ex. `"gemini-2.5-flash"`),
-ou, sans toucher au code, ajouter dans Vercel une variable **GEMINI_MODEL** avec le nom voulu.
+### Les limites des offres gratuites (décembre 2026, à revérifier chez chaque fournisseur)
 
-### Passer plus tard à Claude (Anthropic)
+| Fournisseur | Limites | Remarque |
+|---|---|---|
+| **NVIDIA** | 40 requêtes par minute | **Offre réservée aux tests et au développement** : à remplacer par une offre payante ou un autre fournisseur **avant un lancement public**. |
+| **Groq** | ≈ 8 000 tokens par minute et 200 000 par jour, **pour chaque modèle** | Très rapide. Les retouches (plan complet envoyé) dépassent souvent 8 000 tokens : Groq est alors sauté. |
+| **Z.ai** | GLM-4.7-Flash gratuit, **une seule requête à la fois** | Une file d'attente (15 s au plus) évite les refus ; au-delà, l'IA suivante prend le relais. |
+| **OpenRouter** | **50 requêtes par jour** au total, 20 par minute, modèles « :free » uniquement | Dernier recours. |
+| **Gemini** | Flash ≈ 250 requêtes par jour, Flash-Lite ≈ 1 000 | Souvent surchargé aux heures de pointe ; quota renouvelé vers 9 h (heure de Paris). |
 
-Tout ce qui parle à l'IA est dans **un seul fichier** : `lib/ia/fournisseur.ts`.
+### Économies
 
-1. Créez une clé sur <https://console.anthropic.com> (service payant).
-2. Dans Vercel → Settings → Environment Variables, ajoutez **ANTHROPIC_API_KEY**.
-3. Dans `lib/ia/fournisseur.ts`, remplacez `const FOURNISSEUR: "gemini" | "claude" = "gemini";`
-   par `... = "claude";` (le modèle utilisé est dans `MODELE_CLAUDE`).
-4. Faites `git add .`, `git commit -m "Passage à Claude"`, `git push` : Vercel redéploie.
+- Prompts courts : en conception, l'IA ne renvoie que le programme (quelques centaines de tokens) ;
+  le plan entier n'est envoyé qu'en retouche, **allégé** (sans discussion, cotes, textes ni étude de sol).
+- Génie civil : seulement les **6 derniers messages** et un **résumé du projet**.
+- **Cache serveur** (24 h) : une demande identique ne rappelle pas l'IA.
+- **Limite douce par utilisateur** (adresse IP, anonymisée) : 40 conceptions, 60 retouches, 80 questions et
+  30 meubles par jour. Changez ces nombres dans `REGLAGES.limiteParJour` (`lib/ia/config.ts`).
+- Quand tout est épuisé : message clair avec l'**heure de retour** ; « Je dessine », « L'IA conçoit » (sans IA)
+  et « Autre variante » continuent de fonctionner.
+
+### Suivi : la page « État des IA »
+
+Lien **« IA : prête »** en bas à droite de l'atelier, ou bouton **État des IA** dans *Personnaliser mon espace*
+(adresse `/etat-ia`). Elle montre les fournisseurs actifs, épuisés (et jusqu'à quand) ou sans clé, la dernière IA
+qui a répondu, les requêtes et tokens du jour et les erreurs récentes. Sous chaque réponse de l'IA, l'atelier
+indique discrètement laquelle l'a produite.
+
+Les compteurs sont gardés **en mémoire du serveur** (remis à zéro à chaque redémarrage). Pour des compteurs
+durables et partagés, ajoutez l'intégration gratuite **Upstash Redis** dans Vercel (onglet *Storage*) : les
+variables `KV_REST_API_URL` / `KV_REST_API_TOKEN` (ou `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`)
+sont alors utilisées automatiquement, sans changer le code.
+
+Pour le diagnostic : `/api/etat-ia?catalogues=1` liste les modèles annoncés par chaque fournisseur (et dit si les
+identifiants de `config.ts` y figurent) ; `/api/etat-ia?essai=1` envoie un tout petit message à chaque modèle.
+
+### Changer un modèle
+
+**Tout est dans un seul fichier : `lib/ia/config.ts`.**
+- `MODELES` : pour chaque modèle, `ids` est la liste des identifiants à essayer **dans l'ordre** (le premier qui
+  existe sert), avec ses limites (`requetesParJour`, `tokensParMinute`…) et ses réglages (`extra`).
+- `ROUTES` : l'ordre du relais pour chaque tâche.
+- `REGLAGES` : délai par fournisseur (40 s, ou variable `IA_DELAI_FOURNISSEUR_MS`), durée d'exclusion, cache,
+  limites par utilisateur, nombre de tokens par réponse.
+- Pour Gemini, la variable Vercel **GEMINI_MODEL** remplace le modèle Flash sans toucher au code.
+- L'ancienne méthode (l'IA dessine tout le plan) reste disponible en secours : variable Vercel
+  **IA_METHODE_CONCEPTION=directe** (désactivée par défaut).
+
+### Ajouter un fournisseur
+
+1. S'il est **compatible OpenAI** (adresse `…/chat/completions`, clé en `Authorization: Bearer`), ajoutez-le dans
+   `FOURNISSEURS` (`id`, `nom`, `format: "openai"`, `base`, `cle`: le nom de la variable d'environnement,
+   heure de renouvellement du quota en UTC).
+2. Ajoutez son ou ses modèles dans `MODELES` (avec `fournisseur: "<id>"`), puis leur clé dans `ROUTES`.
+3. Ajoutez la clé dans Vercel (Settings → Environment Variables) et redéployez.
+4. Un format différent demande une fonction d'appel dans `lib/ia/clients.ts` (comme `appelerGemini`).
 
 ---
 
@@ -308,8 +389,16 @@ Tout ce qui parle à l'IA est dans **un seul fichier** : `lib/ia/fournisseur.ts`
 | `lib/modele/schema.ts` | **Le modèle de bâtiment** (format JSON + vérifications Zod). |
 | `lib/modele/geometrie.ts` | Calculs : longueurs, surfaces, intersections… |
 | `lib/modele/operations.ts` | Ajouter, modifier, déplacer, supprimer des éléments. |
-| `lib/ia/fournisseur.ts` | **Le seul fichier qui parle au service d'IA** (Gemini ou Claude). |
-| `lib/ia/moteur.ts` | Le moteur IA : consigne, vérification, nouvel essai, messages d'erreur. |
+| `lib/ia/config.ts` | **Tous les fournisseurs, modèles, limites et l'ordre du relais** (le fichier à modifier). |
+| `lib/ia/clients.ts` | Les appels HTTP : client commun au format OpenAI, client Gemini. |
+| `lib/ia/relais.ts` | Le relais : cache, limites, essai des IA dans l'ordre, exclusions. |
+| `lib/ia/suivi.ts`, `lib/ia/stockage.ts` | Compteurs du jour, exclusions, cache (mémoire ou Upstash Redis). |
+| `lib/ia/erreurs.ts` | Les codes d'erreur de l'IA. |
+| `lib/ia/moteur.ts` | Le moteur : programme (conception), retouches, messages d'erreur en français. |
+| `lib/generateur/programme.ts` | Le **programme** d'un plan (format vérifié par Zod) et sa lecture sans IA. |
+| `lib/generateur/generer.ts` | Le **générateur de plans** (bandes, couloir, murs, portes, fenêtres, variantes). |
+| `lib/generateur/meubler.ts` | Le **mobilier par règles**. |
+| `app/api/etat-ia/route.ts`, `components/EtatIA.tsx`, `app/etat-ia/page.tsx` | La page « État des IA ». |
 | `lib/vues/plan-svg.ts` | Dessin du plan 2D (écran et export). |
 | `lib/vues/elevations.ts` | Calcul des façades et de la coupe. |
 | `lib/export/ifc.ts` | Export IFC4 (écrit directement, fonctionne partout). |
@@ -448,11 +537,17 @@ git push
 ```
 → Envoie sur GitHub. **Vercel redéploie automatiquement** le site en 1 à 2 minutes.
 
-### Tests avancés (facultatif)
+### Tests
 
-Le dossier `tests/` contient aussi un **faux serveur Gemini** (`faux-gemini.mjs`) qui simule les
-réponses de l'IA, les quotas dépassés et les plans invalides, et un test complet dans un navigateur
-(`e2e.cjs`, nécessite Playwright). Les instructions sont en tête de chaque fichier.
+```bash
+npm test
+```
+→ Tests unitaires (modèle, catalogue, vues, IFC, **générateur** : studio de 30 m², T3 de 70 m², maison de
+4 chambres de 150 m², chaque variante sans erreur) puis **tests du relais** avec de faux fournisseurs
+(`tests/faux-ia.mjs` : épuisé, lent, en panne, JSON invalide, modèle introuvable, et 25 scénarios au hasard).
+
+Le dossier `tests/` contient aussi un **faux serveur Gemini** (`faux-gemini.mjs`) et un test complet dans un
+navigateur (`e2e.cjs`, nécessite Playwright). Les instructions sont en tête de chaque fichier.
 
 Pour vérifier un fichier IFC exporté (après l'avoir glissé dans Codespaces) :
 
@@ -463,7 +558,7 @@ python outils/verifier_ifc.py mon-projet.ifc
 
 ---
 
-## 5. Ce qui est simplifié dans cette version 1.3
+## 5. Ce qui est simplifié dans cette version 1.4
 
 - **Un seul niveau** (plain-pied). Le format prévoit déjà plusieurs niveaux.
 - **Jonctions de murs** : chaque mur est prolongé d'une demi-épaisseur à ses extrémités pour fermer les angles (pas de calcul de jonction exact).
@@ -475,6 +570,11 @@ python outils/verifier_ifc.py mon-projet.ifc
 - **Cotations** : posées à la main (pas de cotation automatique) ; elles ne suivent pas les murs quand ceux-ci bougent.
 - **Historique** : gardé pendant la session (il repart de zéro au rechargement de la page) ; la discussion génie civil et l'étude de sol ne sont pas concernées par Annuler.
 - **Génie civil** : réponses indicatives de l'IA, PDF en texte simple (sans images ni tableaux), 6 types de propositions applicables.
+- **Générateur de plans** : maisons de plain-pied **rectangulaires** en bandes (jour / couloir / nuit). Les
+  « voisinages » et le « style » du programme sont lus mais encore peu utilisés ; pas de plan en L, de patio ni
+  d'étage. Quand une pièce est trop petite, certains meubles ne sont pas posés (le message les cite).
+- **Compteurs des IA** : en mémoire du serveur tant qu'Upstash Redis n'est pas ajouté (ils repartent de zéro à
+  chaque redémarrage, et chaque instance de serveur a les siens). La limite par utilisateur repose sur l'adresse IP.
 - **Pas de toit ni d'escalier.**
 - **Sauvegarde** uniquement dans le navigateur (et export .json manuel).
 

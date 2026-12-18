@@ -329,10 +329,10 @@ function MesMeubles({ desactive, onAjouter, onMessage }: { desactive?: boolean; 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ description, largeur: nombre(dims.largeur), profondeur: nombre(dims.profondeur), hauteur: nombre(dims.hauteur) }),
       });
-      const d = (await r.json()) as { meuble?: MeublePerso; erreur?: string };
+      const d = (await r.json()) as { meuble?: MeublePerso; erreur?: string; ia?: { fournisseur: string; modele: string } };
       if (!d.meuble) throw new Error(d.erreur ?? "Réponse inattendue.");
       onAjouter(d.meuble);
-      onMessage?.(`« ${d.meuble.nom} » ajouté à Mes meubles : glissez-le sur le plan.`);
+      onMessage?.(`« ${d.meuble.nom} » ajouté à Mes meubles : glissez-le sur le plan.${d.ia ? ` (par ${d.ia.fournisseur})` : ""}`);
       setDescription("");
     } catch (e) {
       setErreur(e instanceof Error ? e.message : "Erreur inconnue.");

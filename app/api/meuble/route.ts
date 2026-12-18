@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { genererMeuble } from "@/lib/ia/meuble";
 import { messageErreur } from "@/lib/ia/moteur";
+import { utilisateurDe } from "@/lib/ia/suivi";
 
 export const maxDuration = 90;
 export const dynamic = "force-dynamic";
@@ -29,9 +30,9 @@ export async function POST(requete: Request) {
   if (!lu.success) return Response.json({ code: "requete_invalide", erreur: lu.error.issues[0]?.message ?? "Requête invalide." }, { status: 400 });
   try {
     const { description, ...dims } = lu.data;
-    return Response.json({ meuble: await genererMeuble(description, dims) });
+    return Response.json(await genererMeuble(description, dims, utilisateurDe(requete)));
   } catch (e) {
-    const { code, message, statut, detail } = messageErreur(e);
-    return Response.json({ code, erreur: code === "reponse_invalide" ? "L'IA n'a pas réussi à dessiner ce meuble. Reformulez la description." : message, detail }, { status: statut });
+    const { code, message, statut, detail, retourVers } = messageErreur(e);
+    return Response.json({ code, erreur: code === "reponse_invalide" ? "L'IA n'a pas réussi à dessiner ce meuble. Reformulez la description." : message, detail, retourVers }, { status: statut });
   }
 }

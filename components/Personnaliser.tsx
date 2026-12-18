@@ -103,6 +103,9 @@ export default function Personnaliser() {
         </Link>
         <Logo />
         <h1>Personnaliser mon espace</h1>
+        <Link href="/etat-ia" className="bouton" data-testid="lien-etat-ia">
+          État des IA
+        </Link>
         {info && (
           <span className={info.erreur ? "alerte" : "succes"} role="status">
             {info.texte}

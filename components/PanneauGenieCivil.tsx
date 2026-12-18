@@ -102,11 +102,14 @@ export default function PanneauGenieCivil({ projet, discussion, etudeSol, lectur
       const r = await fetch("/api/discussion", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ question: texte, projet: { ...projet, discussion: [] }, historique: discussion.slice(-8) }),
+        body: JSON.stringify({ question: texte, projet: { ...projet, discussion: [] }, historique: discussion.slice(-6) }),
       });
-      const d = (await r.json().catch(() => null)) as { reponse?: string; propositions?: Proposition[]; erreur?: string } | null;
+      const d = (await r.json().catch(() => null)) as { reponse?: string; propositions?: Proposition[]; erreur?: string; ia?: { fournisseur: string; modele: string } } | null;
       if (!r.ok || !d?.reponse) throw new Error(d?.erreur ?? `Le serveur a répondu avec une erreur (${r.status}).`);
-      onDiscussion([...avant, { role: "assistant", texte: d.reponse, date: new Date().toISOString(), propositions: d.propositions ?? [] }]);
+      onDiscussion([
+        ...avant,
+        { role: "assistant", texte: d.reponse, date: new Date().toISOString(), propositions: d.propositions ?? [], ia: d.ia ? `${d.ia.fournisseur} (${d.ia.modele})` : undefined },
+      ]);
     } catch (e) {
       setErreur(e instanceof TypeError ? "Connexion au serveur impossible." : (e as Error).message);
     } finally {
@@ -204,6 +207,11 @@ export default function PanneauGenieCivil({ projet, discussion, etudeSol, lectur
         {discussion.map((m, i) => (
           <div key={i} className={`message-gc ${m.role}`} data-testid={`message-${m.role}`}>
             {m.role === "assistant" ? <Texte t={m.texte} /> : <p>{m.texte}</p>}
+            {m.role === "assistant" && m.ia && (
+              <p className="source-ia" data-testid="source-ia-gc">
+                Réponse par {m.ia}
+              </p>
+            )}
             {m.role === "assistant" && (
               <>
                 {(m.propositions ?? []).map((p, j) => (

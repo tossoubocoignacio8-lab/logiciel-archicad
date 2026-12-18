@@ -202,6 +202,7 @@ export const MessageDiscussionSchema = z.object({
   texte: z.string().max(30000),
   date: z.string().max(40),
   propositions: z.array(PropositionSchema).max(6).optional(),
+  ia: z.string().max(120).optional(), // l'IA qui a produit la réponse (affichée discrètement)
 });
 
 /** Meuble « sur mesure » (généré par l'IA ou dessiné) : enregistré dans le projet */

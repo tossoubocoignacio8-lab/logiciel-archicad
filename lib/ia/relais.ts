@@ -1,0 +1,207 @@
+/**
+ * relais.ts — LE RELAIS ENTRE LES IA GRATUITES (côté serveur)
+ * ===========================================================
+ *
+ * appelerAvecRelais(tache, consigne, message, { valider }) :
+ *   1. cache : une demande identique déjà traitée ne rappelle pas l'IA ;
+ *   2. essaie les modèles dans l'ordre de ROUTES[tache] (config.ts), en sautant ceux
+ *      sans clé, exclus (épuisés), ou dont la limite par minute / par jour est atteinte ;
+ *   3. passe au suivant en cas de 429, 402, 503, délai de plus de 40 s,
+ *      ou de réponse invalide (JSON illisible ou refusé par la vérification Zod) ;
+ *   4. exclut un fournisseur en erreur pendant 10 minutes, ou jusqu'au lendemain
+ *      si c'est son quota du jour ;
+ *   5. si personne ne répond : erreur « tous_epuises » avec l'heure approximative de retour.
+ */
+
+import "server-only";
+import { ErreurIA } from "./erreurs";
+import { appelerGemini, appelerOpenAI, estimerTokens } from "./clients";
+import { aUneCle, fournisseurDe, modele as modeleDe, REGLAGES, ROUTES, type Modele, type Tache } from "./config";
+import {
+  cleCache,
+  compterUtilisateur,
+  ecrireCache,
+  etatsModeles,
+  exclure,
+  lireCache,
+  noterDepart,
+  noterErreur,
+  noterIntrouvable,
+  noterSucces,
+  placeDansLaMinute,
+  prochainRenouvellement,
+  quotaJourAtteint,
+  type InfoIA,
+} from "./suivi";
+
+export type { InfoIA } from "./suivi";
+
+export type OptionsRelais<T> = {
+  /** Lit et vérifie le texte : lève une erreur si la réponse ne convient pas (→ fournisseur suivant) */
+  valider: (texte: string) => T;
+  /** Heure limite globale (Date.now() + ...) */
+  finAvant?: number;
+  /** Utilisateur (adresse IP) pour la limite douce par jour ; absent = pas de limite */
+  utilisateur?: string;
+  /** false : ne pas utiliser le cache (tours de correction) */
+  cache?: boolean;
+  /** réponse JSON attendue (par défaut : oui) */
+  json?: boolean;
+};
+
+export type ResultatRelais<T> = { resultat: T; ia: InfoIA; depuisCache: boolean; essais: string[] };
+
+// --- File d'attente des modèles « une requête à la fois » (Z.ai)
+const files = new Map<string, Promise<unknown>>();
+async function dansLaFile<R>(m: Modele, travail: () => Promise<R>): Promise<R> {
+  if (!m.simultanees) return travail();
+  const avant = files.get(m.cle) ?? Promise.resolve();
+  let liberer!: () => void;
+  const tour = new Promise<void>((r) => (liberer = r));
+  files.set(m.cle, avant.then(() => tour));
+  // on n'attend pas indéfiniment : passé le délai, on laisse la place au fournisseur suivant
+  const pret = await Promise.race([avant.then(() => true, () => true), new Promise<boolean>((r) => setTimeout(() => r(false), REGLAGES.attenteFileMs))]);
+  if (!pret) {
+    avant.finally(liberer);
+    throw new ErreurIA("limite_minute", `${m.nom} : file d'attente pleine`, 15, true);
+  }
+  try {
+    return await travail();
+  } finally {
+    liberer();
+  }
+}
+
+/** Texte court de l'heure de retour, pour les journaux */
+const heure = (t: number) => new Date(t).toISOString().slice(11, 16) + " UTC";
+
+export async function appelerAvecRelais<T>(tache: Tache, consigne: string, message: string, o: OptionsRelais<T>): Promise<ResultatRelais<T>> {
+  const json = o.json !== false;
+  const finAvant = o.finAvant ?? Date.now() + 240_000;
+  const cle = cleCache(tache, consigne, message);
+
+  // 1. cache
+  if (o.cache !== false) {
+    const c = await lireCache(cle);
+    if (c) {
+      try {
+        return { resultat: o.valider(c.texte), ia: c.ia, depuisCache: true, essais: [] };
+      } catch {
+        /* réponse en cache devenue invalide : on rappelle l'IA */
+      }
+    }
+  }
+
+  // 2. limite douce par utilisateur
+  if (o.utilisateur) {
+    const u = await compterUtilisateur(o.utilisateur, tache);
+    if (!u.ok) throw new ErreurIA("limite_utilisateur", `Limite de ${u.limite} demandes par jour atteinte pour « ${tache} ».`);
+  }
+
+  const liste = ROUTES[tache].map(modeleDe).filter((m): m is Modele => !!m);
+  const avecCle = liste.filter((m) => aUneCle(fournisseurDe(m)));
+  if (!avecCle.length) throw new ErreurIA("cle_absente", "Aucune clé d'IA configurée sur le serveur");
+  const etats = await etatsModeles(avecCle);
+  const tokensPrevus = estimerTokens(consigne + message) + REGLAGES.tokensMax[tache];
+  const essais: string[] = [];
+  let retour = Infinity; // heure de retour la plus proche (si tout est épuisé)
+  let derniere: ErreurIA | null = null;
+
+  for (const m of avecCle) {
+    const f = fournisseurDe(m);
+    const e = etats.get(m.cle)!;
+    if (e.exclusJusqua) {
+      retour = Math.min(retour, e.exclusJusqua);
+      essais.push(`${m.nom} : exclu jusqu'à ${heure(e.exclusJusqua)} (${e.raison})`);
+      continue;
+    }
+    if (quotaJourAtteint(m, e, tokensPrevus)) {
+      const r = prochainRenouvellement(f);
+      retour = Math.min(retour, r);
+      await exclure(m, r, "quota du jour (compteur)");
+      essais.push(`${m.nom} : quota du jour atteint`);
+      continue;
+    }
+    const minute = placeDansLaMinute(m, tokensPrevus);
+    if (minute) {
+      retour = Math.min(retour, Date.now() + 60_000);
+      essais.push(`${m.nom} : ${minute}`);
+      continue;
+    }
+    const ids = m.ids.filter((id) => !e.idsIntrouvables.includes(id));
+    if (!ids.length) {
+      essais.push(`${m.nom} : aucun identifiant de modèle valide`);
+      continue;
+    }
+
+    // essai du modèle (et de ses identifiants de secours si l'identifiant n'existe pas)
+    for (const id of ids) {
+      const reste = finAvant - Date.now();
+      if (reste < 4000) throw derniere ?? new ErreurIA("delai", "Délai dépassé");
+      const delaiMs = Math.min(REGLAGES.delaiParFournisseurMs, reste);
+      let texte: string;
+      let tokens: number;
+      try {
+        const appel = f.format === "gemini" ? appelerGemini : appelerOpenAI;
+        noterDepart(m, tokensPrevus);
+        ({ texte, tokens } = await dansLaFile(m, () => appel(f, m, id, consigne, message, { json, tokensMax: REGLAGES.tokensMax[tache], delaiMs })));
+      } catch (err) {
+        const ex = err instanceof ErreurIA ? err : new ErreurIA("surcharge", String(err));
+        derniere = ex;
+        essais.push(`${m.nom} (${id}) : ${ex.code}`);
+        console.warn(`[IA] ${tache} — ${f.nom} ${id} : ${ex.code} — ${ex.message.slice(0, 160)}`);
+        if (ex.code === "modele_introuvable") {
+          await Promise.all([noterIntrouvable(m, id), noterErreur(m, id, ex.code, ex.message, false)]);
+          continue; // identifiant suivant du même modèle
+        }
+        let jusqua: number | null = null;
+        if (ex.code === "quota_jour") jusqua = prochainRenouvellement(f);
+        else if (ex.code === "cle_invalide") jusqua = Date.now() + REGLAGES.exclusionLongueMs;
+        else if (["limite_minute", "credit", "surcharge", "delai"].includes(ex.code)) {
+          // file d'attente pleine : pas d'exclusion, la file se vide d'elle-même
+          // limite par minute avec délai annoncé : on attend ce délai (au moins 20 s), pas 10 minutes
+          jusqua = ex.message.includes("file d'attente")
+            ? null
+            : ex.code === "limite_minute" && ex.attenteSecondes
+              ? Date.now() + Math.min(REGLAGES.exclusionMs, Math.max(20, ex.attenteSecondes) * 1000)
+              : Date.now() + REGLAGES.exclusionMs;
+        }
+        if (jusqua) {
+          retour = Math.min(retour, jusqua);
+          await exclure(m, jusqua, ex.code);
+        }
+        await noterErreur(m, id, ex.code, ex.message, ex.code !== "cle_invalide");
+        break; // modèle suivant
+      }
+      // réponse reçue : on la vérifie
+      try {
+        const resultat = o.valider(texte);
+        const ia: InfoIA = { fournisseur: f.nom, modele: m.nom, id };
+        await noterSucces(m, id, tokens, tache);
+        if (o.cache !== false) await ecrireCache(cle, texte, ia);
+        essais.push(`${m.nom} (${id}) : OK`);
+        return { resultat, ia, depuisCache: false, essais };
+      } catch (err) {
+        derniere = err instanceof ErreurIA ? err : new ErreurIA("reponse_invalide", `${f.nom} : ${err instanceof Error ? err.message : "réponse invalide"}`);
+        essais.push(`${m.nom} (${id}) : réponse invalide`);
+        console.warn(`[IA] ${tache} — ${f.nom} ${id} : réponse invalide — ${derniere.message.slice(0, 160)}`);
+        await Promise.all([noterSucces(m, id, tokens, tache), noterErreur(m, id, "reponse_invalide", derniere.message, false)]);
+        break; // modèle suivant
+      }
+    }
+  }
+
+  console.error(`[IA] ${tache} : aucun fournisseur n'a abouti — ${essais.join(" | ")}`);
+  if (derniere && ["reponse_invalide", "delai"].includes(derniere.code) && !Number.isFinite(retour)) throw derniere;
+  const quand = Number.isFinite(retour) ? new Date(retour).toISOString() : new Date(Date.now() + REGLAGES.exclusionMs).toISOString();
+  throw new ErreurIA("tous_epuises", `Aucune IA disponible (${essais.slice(-3).join(" ; ")})`, undefined, false, quand);
+}
+
+/** Lit l'objet JSON d'un texte (enlève les éventuels ```json ... ```) */
+export function lireJSON(texte: string): unknown {
+  const t = texte.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
+  const debut = t.indexOf("{");
+  const fin = t.lastIndexOf("}");
+  if (debut === -1 || fin <= debut) throw new Error("aucun objet JSON trouvé");
+  return JSON.parse(t.slice(debut, fin + 1));
+}

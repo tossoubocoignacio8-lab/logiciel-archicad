@@ -17,6 +17,8 @@
 //   « fautif »           → plan plein d'erreurs (fenêtre dans une cloison, lit dans un mur, chambre de 8,8 m²) ;
 //                          le tour de correction (« ERREURS DU VÉRIFICATEUR ») renvoie un plan correct
 //   « discussion »       → (route /api/discussion) réponse d'expert avec une proposition « chainages »
+//   « impossible »       → (concevoir) 1er programme impossible (terrain trop petit), le 2e est correct
+//   Mode concevoir (consigne « PROGRAMME ») : renvoie un PROGRAMME court (T3), que le code dessine
 //   sinon                → une maison simple (mode concevoir) ou le projet + une fenêtre (mode modifier)
 
 import { createServer } from "node:http";
@@ -78,7 +80,9 @@ createServer((req, res) => {
     }
     const requete = JSON.parse(corps || "{}");
     const message = requete.contents?.[0]?.parts?.[0]?.text ?? "";
-    const demande = message.split("\n")[1] ?? "";
+    const consigne = requete.systemInstruction?.parts?.[0]?.text ?? "";
+    // « DEMANDE : … » (programme) ou « DEMANDE DE L'UTILISATEUR :\n… » (modifier)
+    const demande = message.startsWith("DEMANDE : ") ? message.split("\n")[0] : (message.split("\n")[1] ?? "");
 
     const surcharge503 = () => {
       res.writeHead(503, { "content-type": "application/json" });
@@ -96,6 +100,19 @@ createServer((req, res) => {
     if (demande.includes("minute")) {
       res.writeHead(429, { "content-type": "application/json" });
       return res.end(JSON.stringify({ error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Quota exceeded.", details: [{ "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId: "GenerateRequestsPerMinutePerProjectPerModel-FreeTier" }] }, { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "20s" }] } }));
+    }
+
+    // Conception : l'IA renvoie un PROGRAMME, le code dessine
+    if (consigne.includes("PROGRAMME")) {
+      const programme = {
+        message: "Programme d'une maison de 80 m² avec 2 chambres (IA simulée).",
+        nom: "Maison de test (IA simulée)",
+        pieces: [{ type: "sejour", surface: 27 }, { type: "cuisine", surface: 10 }, { type: "chambre", surface: 12, nom: "Chambre parentale" }, { type: "chambre", surface: 11 }, { type: "salle-eau", surface: 5 }, { type: "wc" }],
+        sejour: "sud",
+        meuble: /meubl/i.test(demande),
+      };
+      if (demande.includes("impossible") && !message.includes("IMPOSSIBLE À DESSINER")) return repondreTexte(res, JSON.stringify({ ...programme, terrain: { largeur: 6, profondeur: 6 } }));
+      return setTimeout(() => repondreTexte(res, JSON.stringify(programme)), 400);
     }
 
     // Générateur de meuble sur mesure (route /api/meuble)
