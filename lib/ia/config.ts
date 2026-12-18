@@ -48,6 +48,8 @@ export type Modele = {
   extra?: Record<string, unknown>;
   /** Le modèle accepte le mode « réponse JSON » (response_format) */
   json?: boolean;
+  /** Délai propre à ce modèle (ms), s'il est plus court que le délai général */
+  delaiMs?: number;
 };
 
 // ============================================================================
@@ -133,6 +135,8 @@ export const MODELES: Modele[] = [
     fournisseur: "nvidia",
     nom: "Kimi",
     ids: ["moonshotai/kimi-k3.1-pro"], // vérifié dans le catalogue NVIDIA (décembre 2026)
+    extra: { chat_template_kwargs: { thinking: false } },
+    delaiMs: 30_000, // souvent lent : on n'attend pas plus de 30 s
   },
   {
     cle: "nvidia-glm",
@@ -205,11 +209,12 @@ export const MODELES: Modele[] = [
 
 export const ROUTES: Record<Tache, string[]> = {
   // le programme du plan (court, demande du raisonnement)
-  conception: ["nvidia-deepseek", "nvidia-kimi", "groq-gpt-oss", "groq-qwen", "gemini-flash", "openrouter-free"],
+  // l'ordre demandé, puis NVIDIA Qwen en tout dernier secours (rapide, vérifié en décembre 2026)
+  conception: ["nvidia-deepseek", "nvidia-kimi", "groq-gpt-oss", "groq-qwen", "gemini-flash", "openrouter-free", "nvidia-qwen"],
   // retouches d'un plan existant
   retouche: ["zai-glm-flash", "gemini-lite", "groq-qwen", "openrouter-free", "nvidia-deepseek", "nvidia-glm", "nvidia-qwen"],
   // discussion génie civil
-  discussion: ["zai-glm-flash", "gemini-lite", "groq-qwen", "openrouter-free", "nvidia-deepseek", "nvidia-kimi"],
+  discussion: ["zai-glm-flash", "gemini-lite", "groq-qwen", "openrouter-free", "nvidia-deepseek", "nvidia-kimi", "nvidia-qwen"],
   // meuble sur mesure (même relais que les retouches)
   meuble: ["zai-glm-flash", "gemini-lite", "groq-qwen", "openrouter-free", "nvidia-qwen", "nvidia-deepseek"],
 };

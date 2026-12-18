@@ -284,16 +284,24 @@ par les routes serveur `/api/ia`, `/api/discussion` et `/api/meuble`.
 
 | Tâche | Ordre des IA essayées |
 |---|---|
-| **Conception** (programme du plan) | NVIDIA DeepSeek V4 → NVIDIA Kimi → Groq gpt-oss-120b → Groq Qwen → Gemini Flash → OpenRouter (gratuit) |
+| **Conception** (programme du plan) | NVIDIA DeepSeek V4 → NVIDIA Kimi → Groq gpt-oss-120b → Groq Qwen → Gemini Flash → OpenRouter (gratuit) → NVIDIA Qwen (dernier secours) |
 | **Retouches** (« Demander à l'IA ») | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA (DeepSeek, GLM-5, Qwen) |
-| **Discussion génie civil** | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA (DeepSeek, Kimi) |
+| **Discussion génie civil** | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA (DeepSeek, Kimi, Qwen) |
 | **Meuble sur mesure** | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA |
 
 On passe à l'IA suivante en cas d'erreur **429** (trop de demandes), **402** (crédit épuisé), **503** (surcharge),
 de **délai de plus de 40 s**, ou de **réponse invalide** (JSON illisible ou refusé par la vérification Zod).
 Une IA en erreur est mise de côté **10 minutes** (ou le temps d'attente qu'elle annonce), et **jusqu'au
 renouvellement de son quota** si c'est son quota du jour. Si un identifiant de modèle n'existe pas (ou plus),
-l'identifiant suivant de la liste est essayé automatiquement.
+l'identifiant suivant de la liste est essayé automatiquement (y compris pour un modèle « en fin de vie », erreur 410).
+Un quota ou un crédit épuisé chez NVIDIA ou OpenRouter met tout le fournisseur de côté (leurs quotas sont
+partagés entre modèles) ; une lenteur ou une surcharge ne met de côté que le modèle concerné.
+
+**Identifiants vérifiés le 18 décembre 2026** (avec `/api/etat-ia?catalogues=1`) : Groq `openai/gpt-oss-120b` et
+`qwen/qwen3.8-27b` ; Gemini `gemini-flash-latest` et `gemini-flash-lite-latest` ; NVIDIA `moonshotai/kimi-k3.1-pro`,
+`z-ai/glm-5.3-flash`, `qwen/qwen4-35b-a3b` ; OpenRouter `z-ai/glm-5.3:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`,
+`google/gemma-4-31b-it:free`. **Aucun DeepSeek n'est plus proposé par NVIDIA** (DeepSeek V4 Flash est en fin de vie) :
+le relais saute donc cette étape. Z.ai `glm-4.7-flash` existe mais répondait « surchargé » ce jour-là.
 
 ### Les limites des offres gratuites (décembre 2026, à revérifier chez chaque fournisseur)
 

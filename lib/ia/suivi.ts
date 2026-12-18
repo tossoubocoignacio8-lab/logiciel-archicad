@@ -27,8 +27,13 @@ export function prochainRenouvellement(f: Fournisseur, maintenant = Date.now()):
   return r > maintenant ? r : r + 24 * 3600_000;
 }
 
-/** Une exclusion touche tout le fournisseur (OpenRouter, NVIDIA : quotas partagés) ou un seul modèle */
-export const cleExclusion = (m: Modele) => (["openrouter", "nvidia"].includes(m.fournisseur) ? `f:${m.fournisseur}` : `m:${m.cle}`);
+/**
+ * Une exclusion touche tout le fournisseur (quota ou crédit partagés entre ses modèles : OpenRouter, NVIDIA)
+ * ou un seul modèle (lenteur, surcharge, réponse invalide, ou quotas propres à chaque modèle : Groq, Gemini).
+ */
+export type NiveauExclusion = "fournisseur" | "modele";
+export const QUOTA_PARTAGE = ["openrouter", "nvidia"];
+const cleExclusion = (m: Modele, niveau: NiveauExclusion) => (niveau === "fournisseur" ? `f:${m.fournisseur}` : `m:${m.cle}`);
 
 export type EtatModele = {
   exclusJusqua?: number;
@@ -46,19 +51,20 @@ export async function etatsModeles(liste: Modele[]): Promise<Map<string, EtatMod
   for (const m of liste) {
     const f = fournisseurDe(m);
     const j = jourDe(f);
-    cles.push(`${P}ex:${cleExclusion(m)}`, `${P}j:${j}:${m.cle}:req`, `${P}j:${j}:${m.cle}:tok`, `${P}j:${j}:${m.cle}:err`, `${P}jf:${j}:${f.id}:req`, ...m.ids.map((id) => `${P}nf:${m.cle}:${id}`));
+    cles.push(`${P}ex:${cleExclusion(m, "fournisseur")}`, `${P}ex:${cleExclusion(m, "modele")}`, `${P}j:${j}:${m.cle}:req`, `${P}j:${j}:${m.cle}:tok`, `${P}j:${j}:${m.cle}:err`, `${P}jf:${j}:${f.id}:req`, ...m.ids.map((id) => `${P}nf:${m.cle}:${id}`));
   }
   const valeurs = await stockage().mget(cles);
   const res = new Map<string, EtatModele>();
   let i = 0;
   for (const m of liste) {
-    const ex = valeurs[i++];
+    const exclusions = [valeurs[i++], valeurs[i++]];
     const e: EtatModele = { requetes: Number(valeurs[i++] ?? 0), tokens: Number(valeurs[i++] ?? 0), erreurs: Number(valeurs[i++] ?? 0), requetesFournisseur: Number(valeurs[i++] ?? 0), idsIntrouvables: [] };
     for (const id of m.ids) if (valeurs[i++]) e.idsIntrouvables.push(id);
-    if (ex) {
+    for (const ex of exclusions) {
+      if (!ex) continue;
       try {
         const x = JSON.parse(ex) as { jusqua: number; raison: string };
-        if (x.jusqua > Date.now()) {
+        if (x.jusqua > Date.now() && x.jusqua > (e.exclusJusqua ?? 0)) {
           e.exclusJusqua = x.jusqua;
           e.raison = x.raison;
         }
@@ -72,8 +78,8 @@ export async function etatsModeles(liste: Modele[]): Promise<Map<string, EtatMod
 }
 
 /** Met un fournisseur (ou un modèle) de côté jusqu'à `jusqua` */
-export async function exclure(m: Modele, jusqua: number, raison: string) {
-  await stockage().set(`${P}ex:${cleExclusion(m)}`, JSON.stringify({ jusqua, raison }), Math.max(1, (jusqua - Date.now()) / 1000));
+export async function exclure(m: Modele, jusqua: number, raison: string, niveau: NiveauExclusion = "modele") {
+  await stockage().set(`${P}ex:${cleExclusion(m, niveau)}`, JSON.stringify({ jusqua, raison }), Math.max(1, (jusqua - Date.now()) / 1000));
 }
 
 /** Retient qu'un identifiant de modèle n'existe pas (24 h) */

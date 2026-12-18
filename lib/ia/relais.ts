@@ -30,6 +30,7 @@ import {
   noterSucces,
   placeDansLaMinute,
   prochainRenouvellement,
+  QUOTA_PARTAGE,
   quotaJourAtteint,
   type InfoIA,
 } from "./suivi";
@@ -118,7 +119,8 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
     if (quotaJourAtteint(m, e, tokensPrevus)) {
       const r = prochainRenouvellement(f);
       retour = Math.min(retour, r);
-      await exclure(m, r, "quota du jour (compteur)");
+      const partage = QUOTA_PARTAGE.includes(m.fournisseur) && !!f.requetesParJour && e.requetesFournisseur >= f.requetesParJour;
+      await exclure(m, r, "quota du jour (compteur)", partage ? "fournisseur" : "modele");
       essais.push(`${m.nom} : quota du jour atteint`);
       continue;
     }
@@ -138,7 +140,7 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
     for (const id of ids) {
       const reste = finAvant - Date.now();
       if (reste < 4000) throw derniere ?? new ErreurIA("delai", "Délai dépassé");
-      const delaiMs = Math.min(REGLAGES.delaiParFournisseurMs, reste);
+      const delaiMs = Math.min(m.delaiMs ?? REGLAGES.delaiParFournisseurMs, REGLAGES.delaiParFournisseurMs, reste);
       let texte: string;
       let tokens: number;
       try {
@@ -168,7 +170,9 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
         }
         if (jusqua) {
           retour = Math.min(retour, jusqua);
-          await exclure(m, jusqua, ex.code);
+          // quota, crédit ou clé : tout le fournisseur s'il partage son quota ; sinon ce modèle seulement
+          const partage = QUOTA_PARTAGE.includes(m.fournisseur) && ["quota_jour", "limite_minute", "credit", "cle_invalide"].includes(ex.code);
+          await exclure(m, jusqua, ex.code, partage || ex.code === "cle_invalide" ? "fournisseur" : "modele");
         }
         await noterErreur(m, id, ex.code, ex.message, ex.code !== "cle_invalide");
         break; // modèle suivant
