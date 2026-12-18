@@ -29,9 +29,14 @@ import {
   surfacePolygone,
 } from "@/lib/modele/geometrie";
 import {
+  ajouterCote,
   ajouterMur,
   ajouterOuverture,
   ajouterPiece,
+  ajouterTexte,
+  couperCote,
+  couperMur,
+  deplacer,
   deposer,
   modifier,
   recadrerOuvertures,
@@ -47,7 +52,24 @@ export const MIME_CATALOGUE = "application/x-ossature-catalogue";
 export type CouleursPlan = PalettePlan & { grille: string; grilleForte: string; accent: string };
 export const COULEURS_PLAN_DEFAUT: CouleursPlan = { ...PALETTE_PAPIER, grille: "#e4e8ec", grilleForte: "#d3d9df", accent: "#1c6dd0" };
 
-export type Outil = "selection" | "deplacer" | "mur" | "porte" | "fenetre" | "piece" | "coupe" | "supprimer";
+export type Outil =
+  | "selection"
+  | "deplacer"
+  | "mur"
+  | "porte"
+  | "fenetre"
+  | "piece"
+  | "mobilier"
+  | "cotation"
+  | "texte"
+  | "main"
+  | "zoom"
+  | "coupe"
+  | "rasoir"
+  | "gomme";
+
+/** Problème signalé par le vérificateur, dessiné en rouge (erreur) ou orange (avertissement) */
+export type MarquePlan = { gravite: "erreur" | "avertissement"; message: string; elements: { famille: Famille; id: string }[]; point?: Point };
 
 type Props = {
   projet: Projet;
@@ -75,6 +97,12 @@ type Props = {
   onPose?: () => void;
   /** Petit message à afficher (réussite ou erreur) */
   onMessage?: (texte: string, erreur?: boolean) => void;
+  /** Meuble posé par l'outil Mobilier */
+  meubleOutil?: string;
+  /** Problèmes à montrer sur le plan (vérification en direct) */
+  marques?: MarquePlan[];
+  /** Demande de zoom sur un point (clic dans le rapport de vérification) ; `n` change à chaque demande */
+  focus?: { point: Point; n: number } | null;
 };
 
 /** Vue : centre (en mètres) et zoom (pixels par mètre) */
@@ -87,7 +115,8 @@ type Glisser =
   | { type: "extremite"; murId: string; bout: "debut" | "fin"; original: Projet; bouge: boolean }
   | { type: "sommet"; famille: "pieces" | "dalles"; id: string; index: number; original: Projet; bouge: boolean }
   | { type: "ouverture"; famille: "portes" | "fenetres"; id: string; original: Projet; bouge: boolean }
-  | { type: "rotation"; id: string; original: Projet; bouge: boolean };
+  | { type: "rotation"; id: string; original: Projet; bouge: boolean }
+  | { type: "gomme"; effaces: number };
 
 const memePoint = (a: Point, b: Point) => Math.abs(a.x - b.x) < 0.02 && Math.abs(a.y - b.y) < 0.02;
 
@@ -122,6 +151,8 @@ export default function Plan2D(props: Props) {
   const [debutMur, setDebutMur] = useState<Point | null>(null);
   const [pointsPiece, setPointsPiece] = useState<Point[]>([]);
   const [debutCoupe, setDebutCoupe] = useState<Point | null>(null);
+  const [debutCote, setDebutCote] = useState<Point | null>(null);
+  const [espace, setEspace] = useState(false); // barre d'espace maintenue : outil Main temporaire
   const glisser = useRef<Glisser | null>(null);
   const vueInitialisee = useRef(false);
 
@@ -157,7 +188,31 @@ export default function Plan2D(props: Props) {
     setDebutMur(null);
     setPointsPiece([]);
     setDebutCoupe(null);
+    setDebutCote(null);
   }, [outil]);
+
+  // Zoom demandé de l'extérieur (rapport de vérification)
+  useEffect(() => {
+    if (props.focus) setVue((v) => ({ cx: props.focus!.point.x, cy: props.focus!.point.y, zoom: Math.max(v.zoom, 90) }));
+  }, [props.focus]);
+
+  // Barre d'espace maintenue : on déplace la vue avec la souris (comme l'outil Main)
+  useEffect(() => {
+    const bas = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || (e.target as HTMLElement)?.closest?.("input, textarea, select, button")) return;
+      e.preventDefault();
+      setEspace(true);
+    };
+    const haut = (e: KeyboardEvent) => {
+      if (e.code === "Space") setEspace(false);
+    };
+    window.addEventListener("keydown", bas);
+    window.addEventListener("keyup", haut);
+    return () => {
+      window.removeEventListener("keydown", bas);
+      window.removeEventListener("keyup", haut);
+    };
+  }, []);
 
   // --- Conversions écran ↔ plan
   const versPlan = useCallback(
@@ -218,6 +273,14 @@ export default function Plan2D(props: Props) {
             return { famille, id: o.id };
           }
         }
+      }
+      for (const t of projet.textes) {
+        const l = t.texte.length * t.taille * 0.55;
+        if (q.x >= t.position.x - tol && q.x <= t.position.x + l + tol && q.y >= t.position.y - tol && q.y <= t.position.y + t.taille + tol) return { famille: "textes", id: t.id };
+      }
+      for (const c of projet.cotes) {
+        const [a, b] = ligneCote(c);
+        if (distanceSegment(q, a, b) <= tol * 1.2) return { famille: "cotes", id: c.id };
       }
       for (const m of projet.murs) {
         if (projeterSurMur(m, q).ecart <= m.epaisseur / 2 + tol) return { famille: "murs", id: m.id };
@@ -311,6 +374,18 @@ export default function Plan2D(props: Props) {
     if (e.button !== 0) return;
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
 
+    // Outil Main (ou Espace maintenu) : déplacer la vue
+    if (espace || outil === "main") {
+      glisser.current = { type: "vue", x: e.clientX, y: e.clientY, vue };
+      return;
+    }
+    // Outil Zoom : clic = zoom avant centré, Alt+clic = zoom arrière
+    if (outil === "zoom") {
+      const f = e.altKey ? 1 / 1.6 : 1.6;
+      setVue((v) => ({ cx: brut.x, cy: brut.y, zoom: Math.max(8, Math.min(400, v.zoom * f)) }));
+      return;
+    }
+
     if (aPoser) {
       const pt = aimantation ? { x: Math.round(brut.x / TRAME) * TRAME, y: Math.round(brut.y / TRAME) * TRAME } : brut;
       if (poserCatalogue(aPoser, pt) && !e.shiftKey) props.onPose?.();
@@ -341,7 +416,7 @@ export default function Plan2D(props: Props) {
       return;
     }
 
-    const p = aimanter(brut, outil === "mur" ? debutMur : outil === "piece" ? pointsPiece.at(-1) : debutCoupe);
+    const p = aimanter(brut, outil === "mur" ? debutMur : outil === "piece" ? pointsPiece.at(-1) : outil === "cotation" ? debutCote : debutCoupe);
 
     if (outil === "mur") {
       if (!debutMur) return setDebutMur(p);
@@ -374,6 +449,49 @@ export default function Plan2D(props: Props) {
       return;
     }
 
+    if (outil === "mobilier") {
+      if (props.meubleOutil) poserCatalogue(props.meubleOutil, aimantation ? { x: Math.round(brut.x / TRAME) * TRAME, y: Math.round(brut.y / TRAME) * TRAME } : brut);
+      return;
+    }
+
+    if (outil === "cotation") {
+      if (!debutCote) return setDebutCote(p);
+      if (distance(debutCote, p) < 0.05) return;
+      const nouveau = ajouterCote(projet, debutCote, p);
+      props.onAppliquer(nouveau);
+      props.onSelection({ famille: "cotes", id: nouveau.cotes.at(-1)!.id });
+      setDebutCote(null);
+      return;
+    }
+
+    if (outil === "texte") {
+      const texte = window.prompt("Texte à poser sur le plan :", "");
+      if (texte && texte.trim()) {
+        const nouveau = ajouterTexte(projet, p, texte.trim(), Math.round(Math.max(0.15, Math.min(0.6, 16 / vue.zoom)) * 100) / 100);
+        props.onAppliquer(nouveau);
+        props.onSelection({ famille: "textes", id: nouveau.textes.at(-1)!.id });
+      }
+      return;
+    }
+
+    if (outil === "rasoir") {
+      const touche = toucher(brut);
+      if (touche?.famille === "cotes") {
+        props.onAppliquer(couperCote(projet, touche.id, brut));
+        return;
+      }
+      const proche = murProche(brut);
+      if (!proche) return props.onMessage?.("Cliquez sur un mur (ou une cote) pour le couper en deux.", true);
+      const mur = projet.murs.find((m) => m.id === proche.murId)!;
+      const t = aimantation ? Math.round(proche.t / TRAME) * TRAME : proche.t;
+      const r = couperMur(projet, mur.id, t);
+      if (!r) return props.onMessage?.("Trop près de l'extrémité du mur pour le couper ici.", true);
+      props.onAppliquer(r.projet);
+      props.onSelection({ famille: "murs", id: r.ids[1] });
+      props.onMessage?.(`Mur coupé en deux (${formatM(t)} m + ${formatM(longueurMur(mur) - t)} m).`);
+      return;
+    }
+
     if (outil === "coupe") {
       if (!debutCoupe) return setDebutCoupe(p);
       if (distance(debutCoupe, p) > 0.3) props.onLigneCoupe([debutCoupe, p]);
@@ -381,13 +499,22 @@ export default function Plan2D(props: Props) {
       return;
     }
 
-    if (outil === "supprimer") {
-      const touche = toucher(brut);
-      if (touche) {
-        props.onAppliquer(supprimer(projet, touche.famille, touche.id));
-        props.onSelection(null);
-      }
+    if (outil === "gomme") {
+      // clic : efface l'élément touché ; glisser : efface tout ce qu'on touche (une seule étape d'historique)
+      glisser.current = { type: "gomme", effaces: 0 };
+      effacerSous(brut);
     }
+  };
+
+  /** Gomme : supprime l'élément sous la souris (le premier en créant une étape d'historique) */
+  const effacerSous = (q: Point) => {
+    const g = glisser.current;
+    if (!g || g.type !== "gomme") return;
+    const touche = toucher(q);
+    if (!touche) return;
+    props.onAppliquer(supprimer(projet, touche.famille, touche.id), g.effaces === 0);
+    g.effaces++;
+    props.onSelection(null);
   };
 
   const fermerPiece = () => {
@@ -402,11 +529,16 @@ export default function Plan2D(props: Props) {
   const auMouvement = (e: React.PointerEvent) => {
     const brut = versPlan(e.clientX, e.clientY);
     const g = glisser.current;
-    const ref = outil === "mur" ? debutMur : outil === "piece" ? pointsPiece.at(-1) : debutCoupe;
+    const ref = outil === "mur" ? debutMur : outil === "piece" ? pointsPiece.at(-1) : outil === "cotation" ? debutCote : debutCoupe;
     const p = aimanter(brut, ref);
-    setSouris(outil === "selection" || outil === "deplacer" || outil === "supprimer" || aPoser ? brut : p);
+    setSouris(["selection", "deplacer", "gomme", "main", "zoom", "rasoir", "mobilier"].includes(outil) || aPoser ? brut : p);
     props.onCurseur(p);
     if (!g) return;
+
+    if (g.type === "gomme") {
+      effacerSous(brut);
+      return;
+    }
 
     if (g.type === "vue") {
       setVue({
@@ -440,6 +572,8 @@ export default function Plan2D(props: Props) {
         const m = o.mobilier.find((x) => x.id === g.id);
         if (!m) return;
         props.onAppliquer(modifier(o, "mobilier", g.id, { x: arrondi(m.x + dx), y: arrondi(m.y + dy) }), false);
+      } else if (g.famille === "cotes" || g.famille === "textes") {
+        props.onAppliquer(deplacer(o, g.famille, g.id, dx, dy), false);
       } else if (g.famille === "pieces" || g.famille === "dalles") {
         const el = o[g.famille].find((x) => x.id === g.id);
         if (!el) return;
@@ -514,6 +648,7 @@ export default function Plan2D(props: Props) {
         setDebutMur(null);
         setPointsPiece([]);
         setDebutCoupe(null);
+        setDebutCote(null);
       }
       if (e.key === "Enter" && outil === "piece") fermerPiece();
     };
@@ -574,6 +709,18 @@ export default function Plan2D(props: Props) {
       if (!m) return null;
       return <polygon points={empreinteMobilier(m).map((p) => `${p.x},${-p.y}`).join(" ")} fill={couleur} fillOpacity={0.12} stroke={couleur} strokeWidth={px(2)} />;
     }
+    if (s.famille === "cotes") {
+      const c = projet.cotes.find((x) => x.id === s.id);
+      if (!c) return null;
+      const [a, b] = ligneCote(c);
+      return <line x1={a.x} y1={-a.y} x2={b.x} y2={-b.y} stroke={couleur} strokeOpacity={0.6} strokeWidth={px(7)} strokeLinecap="round" />;
+    }
+    if (s.famille === "textes") {
+      const t = projet.textes.find((x) => x.id === s.id);
+      if (!t) return null;
+      const l = t.texte.length * t.taille * 0.55;
+      return <rect x={t.position.x - px(3)} y={-t.position.y - t.taille - px(3)} width={l + px(6)} height={t.taille + px(8)} fill={couleur} fillOpacity={0.12} stroke={couleur} strokeWidth={px(1.5)} />;
+    }
     const el = projet[s.famille].find((x) => x.id === s.id);
     if (!el) return null;
     return (
@@ -601,7 +748,8 @@ export default function Plan2D(props: Props) {
     );
   };
 
-  const survol = souris && !aPoser && (outil === "selection" || outil === "supprimer" || outil === "deplacer") && !glisser.current ? toucher(souris) : null;
+  const survol = souris && !aPoser && (outil === "selection" || outil === "gomme" || outil === "deplacer") && !glisser.current ? toucher(souris) : null;
+  const apercuRasoir = outil === "rasoir" && souris ? murProche(souris) : null;
   const meubleSel = selection?.famille === "mobilier" ? projet.mobilier.find((m) => m.id === selection.id) : undefined;
   const apercuOuverture = (outil === "porte" || outil === "fenetre") && souris ? murProche(souris) : null;
   const murSel = selection?.famille === "murs" ? projet.murs.find((m) => m.id === selection.id) : undefined;
@@ -610,15 +758,21 @@ export default function Plan2D(props: Props) {
       ? projet[selection.famille].find((x) => x.id === selection.id)
       : undefined;
 
-  const curseur = aPoser
+  const curseur = aPoser || outil === "mobilier"
     ? "copy"
-    : outil === "deplacer"
-      ? "move"
-      : outil === "selection"
-        ? "default"
-        : outil === "supprimer"
-          ? "not-allowed"
-          : "crosshair";
+    : espace || outil === "main"
+      ? glisser.current?.type === "vue" ? "grabbing" : "grab"
+      : outil === "deplacer"
+        ? "move"
+        : outil === "selection"
+          ? "default"
+          : outil === "zoom"
+            ? "zoom-in"
+            : outil === "gomme"
+              ? "cell"
+              : outil === "texte"
+                ? "text"
+                : "crosshair";
 
   // Grille : traits fins au pas de la trame (regroupés si trop serrés), traits forts tous les mètres
   let pasFin = TRAME;
@@ -686,7 +840,18 @@ export default function Plan2D(props: Props) {
         <g dangerouslySetInnerHTML={{ __html: dessin }} />
 
         {/* survol et sélection */}
-        {survol && !(selection && survol.id === selection.id) && contourElement(survol, outil === "supprimer" ? "#d23c3c" : "#7aa7de")}
+        {/* problèmes signalés par le vérificateur (survoler pour lire l'explication) */}
+        {(props.marques ?? []).map((mq, i) => (
+          <g key={`mq-${i}`} className={`marque-${mq.gravite}`} data-marque={mq.gravite}>
+            <title>{(mq.gravite === "erreur" ? "⚠ " : "ℹ ") + mq.message}</title>
+            {mq.elements.slice(0, 1).map((el) => (
+              <g key={el.id}>{contourElement(el, mq.gravite === "erreur" ? "#dc2626" : "#d97706")}</g>
+            ))}
+            {mq.point && !mq.elements.length && <circle cx={mq.point.x} cy={-mq.point.y} r={px(10)} fill="#dc2626" fillOpacity={0.25} stroke="#dc2626" strokeWidth={px(2)} />}
+          </g>
+        ))}
+
+        {survol && !(selection && survol.id === selection.id) && contourElement(survol, outil === "gomme" ? "#d23c3c" : "#7aa7de")}
         {contourElement(selection, accent)}
         {murSel && cote(murSel.debut, murSel.fin)}
         {murSel &&
@@ -729,6 +894,25 @@ export default function Plan2D(props: Props) {
             {cote(debutMur, souris)}
           </g>
         )}
+
+        {/* aperçu : cote en cours */}
+        {outil === "cotation" && debutCote && souris && (
+          <g>
+            <line x1={debutCote.x} y1={-debutCote.y} x2={souris.x} y2={-souris.y} stroke={accent} strokeWidth={px(1.5)} strokeDasharray={`${px(5)} ${px(4)}`} />
+            {cote(debutCote, souris)}
+          </g>
+        )}
+
+        {/* aperçu : endroit où le rasoir va couper */}
+        {apercuRasoir &&
+          (() => {
+            const m = projet.murs.find((x) => x.id === apercuRasoir.murId)!;
+            const t = aimantation ? Math.round(apercuRasoir.t / TRAME) * TRAME : apercuRasoir.t;
+            const u = directionMur(m);
+            const c = pointSurMur(m, Math.max(0, Math.min(longueurMur(m), t)));
+            const e = m.epaisseur / 2 + px(8);
+            return <line x1={c.x - u.y * e} y1={-(c.y + u.x * e)} x2={c.x + u.y * e} y2={-(c.y - u.x * e)} stroke="#dc2626" strokeWidth={px(2.5)} strokeDasharray={`${px(4)} ${px(2)}`} />;
+          })()}
 
         {/* aperçu : pièce en cours */}
         {outil === "piece" && pointsPiece.length > 0 && (
@@ -785,7 +969,7 @@ export default function Plan2D(props: Props) {
         })()}
 
         {/* repère d'aimantation */}
-        {souris && !lectureSeule && ["mur", "piece", "coupe"].includes(outil) && (
+        {souris && !lectureSeule && ["mur", "piece", "coupe", "cotation", "texte"].includes(outil) && (
           <g>
             <circle cx={souris.x} cy={-souris.y} r={px(4)} fill="none" stroke="#e08a00" strokeWidth={px(2)} />
             <line x1={souris.x - px(10)} y1={-souris.y} x2={souris.x + px(10)} y2={-souris.y} stroke="#e08a00" strokeWidth={px(1)} />
@@ -813,7 +997,7 @@ export default function Plan2D(props: Props) {
           </text>
         </svg>
       </div>
-      {aide(outil, lectureSeule, Boolean(debutMur), pointsPiece.length, Boolean(debutCoupe), Boolean(aPoser), meubleSel !== undefined)}
+      {aide(outil, lectureSeule, Boolean(debutMur), pointsPiece.length, Boolean(debutCoupe || debutCote), Boolean(aPoser), meubleSel !== undefined)}
     </div>
   );
 }
@@ -823,7 +1007,7 @@ function aide(outil: Outil, lectureSeule: boolean, murEnCours: boolean, nbPoints
   let t = "";
   if (enMain && !lectureSeule) t = "Cliquez sur le plan pour poser l'élément choisi (Maj+clic pour en poser plusieurs, Échap pour arrêter).";
   else if (meuble && outil === "selection" && !lectureSeule)
-    t = "Glissez le meuble pour le déplacer, tirez la poignée ronde pour le tourner (Maj : rotation libre). T : tourner de 15°, Ctrl+D : dupliquer.";
+    t = "Glissez le meuble pour le déplacer, tirez la poignée ronde pour le tourner (Maj : rotation libre). O : tourner de 15°, Ctrl+D : dupliquer.";
   else if (lectureSeule) t = "Projet validé : lecture seule. Cliquez sur un élément pour voir ses propriétés.";
   else if (outil === "selection") t = "Cliquez sur un élément pour le sélectionner. Glissez-le pour le déplacer, ou tirez ses poignées.";
   else if (outil === "deplacer") t = "Glissez un mur, une pièce, un meuble, une porte ou une fenêtre pour le déplacer.";
@@ -831,6 +1015,31 @@ function aide(outil: Outil, lectureSeule: boolean, murEnCours: boolean, nbPoints
   else if (outil === "porte" || outil === "fenetre") t = `Cliquez sur un mur pour y poser une ${outil === "porte" ? "porte" : "fenêtre"}.`;
   else if (outil === "piece") t = nbPoints ? "Cliquez les coins suivants. Cliquez sur le premier point (ou double-clic / Entrée) pour fermer la pièce." : "Cliquez les coins de la pièce, un par un.";
   else if (outil === "coupe") t = coupeEnCours ? "Cliquez le point d'arrivée de la ligne de coupe." : "Cliquez deux points pour tracer la ligne de coupe (on regarde du côté des flèches).";
-  else if (outil === "supprimer") t = "Cliquez sur un élément pour le supprimer (Ctrl+Z pour annuler).";
+  else if (outil === "gomme") t = "Cliquez sur un élément pour l'effacer, ou glissez pour effacer tout ce que vous touchez (Ctrl+Z pour annuler).";
+  else if (outil === "rasoir") t = "Cliquez sur un mur (ou une cote) à l'endroit où le couper en deux.";
+  else if (outil === "cotation") t = coupeEnCours ? "Cliquez le second point de la cote." : "Cliquez deux points pour poser une cote (ligne de dimension).";
+  else if (outil === "texte") t = "Cliquez sur le plan pour y écrire un texte.";
+  else if (outil === "mobilier") t = "Cliquez sur le plan pour poser le meuble choisi (appui long sur l'outil Mobilier pour changer de meuble).";
+  else if (outil === "main") t = "Glissez pour déplacer la vue (astuce : maintenez Espace avec n'importe quel outil).";
+  else if (outil === "zoom") t = "Cliquez pour zoomer, Alt+clic pour dézoomer. La molette zoome aussi.";
   return <div className="plan2d-aide">{t}</div>;
+}
+
+/** Les deux extrémités de la ligne d'une cote (décalée de son axe) */
+function ligneCote(c: { debut: Point; fin: Point; decalage: number }): [Point, Point] {
+  const L = distance(c.debut, c.fin) || 1;
+  const nx = (-(c.fin.y - c.debut.y) / L) * c.decalage;
+  const ny = ((c.fin.x - c.debut.x) / L) * c.decalage;
+  return [
+    { x: c.debut.x + nx, y: c.debut.y + ny },
+    { x: c.fin.x + nx, y: c.fin.y + ny },
+  ];
+}
+
+function distanceSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const l2 = dx * dx + dy * dy || 1e-12;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
 }

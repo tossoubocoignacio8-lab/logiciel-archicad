@@ -14,24 +14,22 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { verifierProjet, type Famille, type Point, type Projet, type Selection } from "@/lib/modele/schema";
-import { dupliquer, migrerProjet, projetExemple, projetVide, supprimer, tourner } from "@/lib/modele/operations";
-import { DEFAUTS, objetCatalogue, typeFenetre, typeMur, typePorte, type Genre } from "@/lib/catalogue";
+import { verifierProjet, type EtudeSol, type Famille, type MessageDiscussion, type Point, type Projet, type Selection } from "@/lib/modele/schema";
+import { coller, copier, dupliquer, migrerProjet, projetExemple, projetVide, supprimer, tourner, type PressePapiers } from "@/lib/modele/operations";
+import { historiqueInitial, reducteurHistorique } from "@/lib/historique";
+import { corrigerPlan, verifierPlan, type Probleme, type Rapport } from "@/lib/verification";
+import { DEFAUTS, enregistrerMeublesPerso, objetCatalogue, typeFenetre, typeMur, typePorte, type Genre } from "@/lib/catalogue";
 import { palettePlan } from "@/lib/espace/themes";
 import { useEspace } from "@/lib/espace/useEspace";
 import { formatM } from "@/lib/modele/geometrie";
 import { genererIFC } from "@/lib/export/ifc";
 import { planSVGExport } from "@/lib/vues/plan-svg";
-import {
-  chargerCoupeLocale,
-  chargerProjetLocal,
-  nomFichier,
-  sauverCoupeLocale,
-  sauverProjetLocal,
-  svgVersPNG,
-  telecharger,
-} from "@/lib/navigateur";
-import Plan2D, { type Outil } from "./Plan2D";
+import { chargerCoupeLocale, chargerProjetLocal, nomFichier, sauverCoupeLocale, sauverProjetLocal, svgVersPNG, telecharger } from "@/lib/navigateur";
+import Plan2D, { type MarquePlan, type Outil } from "./Plan2D";
+import BarreOutils, { OUTILS, type CleVariante } from "./BarreOutils";
+import RapportVerification from "./RapportVerification";
+import PanneauHistorique from "./PanneauHistorique";
+import PanneauGenieCivil from "./PanneauGenieCivil";
 import PanneauProprietes from "./PanneauProprietes";
 import Bibliotheque from "./Bibliotheque";
 import { ConceptionIA, DemandeIA, type EtatIA } from "./PanneauIA";
@@ -47,49 +45,8 @@ const Vue3D = dynamic(() => import("./Vue3D"), {
 type Onglet = "plan" | "3d" | "facades" | "coupe";
 type Mode = "dessin" | "ia";
 
-// ---------------------------------------------------------------------------
-// Historique (annuler / rétablir)
-// ---------------------------------------------------------------------------
-
-type Historique = { passe: Projet[]; present: Projet; futur: Projet[] };
-type Action =
-  | { type: "appliquer"; projet: Projet; historique: boolean }
-  | { type: "geste" } // début d'un glisser : on mémorise l'état actuel
-  | { type: "annuler" }
-  | { type: "retablir" }
-  | { type: "remplacer"; projet: Projet }; // chargement : on efface l'historique
-
-const LIMITE = 100; // nombre d'étapes mémorisées
-
-function reducteur(h: Historique, a: Action): Historique {
-  switch (a.type) {
-    case "appliquer":
-      if (a.projet === h.present) return h;
-      if (!a.historique) return { ...h, present: a.projet };
-      return { passe: [...h.passe, h.present].slice(-LIMITE), present: a.projet, futur: [] };
-    case "geste":
-      return { passe: [...h.passe, h.present].slice(-LIMITE), present: h.present, futur: [] };
-    case "annuler":
-      if (!h.passe.length) return h;
-      return { passe: h.passe.slice(0, -1), present: h.passe[h.passe.length - 1], futur: [h.present, ...h.futur] };
-    case "retablir":
-      if (!h.futur.length) return h;
-      return { passe: [...h.passe, h.present], present: h.futur[0], futur: h.futur.slice(1) };
-    case "remplacer":
-      return { passe: [], present: a.projet, futur: [] };
-  }
-}
-
-const OUTILS: { id: Outil; nom: string; touche: string }[] = [
-  { id: "selection", nom: "Sélection", touche: "V" },
-  { id: "deplacer", nom: "Déplacer", touche: "D" },
-  { id: "mur", nom: "Mur", touche: "M" },
-  { id: "porte", nom: "Porte", touche: "P" },
-  { id: "fenetre", nom: "Fenêtre", touche: "F" },
-  { id: "piece", nom: "Pièce", touche: "R" },
-  { id: "coupe", nom: "Coupe", touche: "C" },
-  { id: "supprimer", nom: "Supprimer", touche: "X" },
-];
+type OngletDroit = "proprietes" | "verification" | "historique" | "genie";
+type InfosIA = { corrections: string[]; tours: number };
 
 const ONGLETS: { id: Onglet; nom: string }[] = [
   { id: "plan", nom: "Plan 2D" },
@@ -105,6 +62,8 @@ const NOMS_FAMILLES: Record<Famille, string> = {
   dalles: "dalle",
   pieces: "pièce",
   mobilier: "meuble",
+  cotes: "cote",
+  textes: "texte",
 };
 
 export default function Editeur() {
@@ -112,10 +71,25 @@ export default function Editeur() {
   const couleursPlan = useMemo(() => palettePlan(prefs), [prefs]);
   const [genreBiblio, setGenreBiblio] = useState<Genre>("mobilier");
   const [aPoser, setAPoser] = useState<string | null>(null); // élément de la bibliothèque « en main »
-  const [typesOutils, setTypesOutils] = useState({ mur: DEFAUTS.mur as string, porte: DEFAUTS.porte as string, fenetre: DEFAUTS.fenetre as string });
+  const [typesOutils, setTypesOutils] = useState<Record<CleVariante, string>>({
+    mur: DEFAUTS.mur,
+    porte: DEFAUTS.porte,
+    fenetre: DEFAUTS.fenetre,
+    mobilier: "lit-140",
+  });
   const [toast, setToast] = useState<{ texte: string; erreur: boolean } | null>(null);
-  const [h, envoyer] = useReducer(reducteur, null, () => ({ passe: [], present: projetExemple(), futur: [] }));
-  const projet = h.present;
+  const [h, envoyer] = useReducer(reducteurHistorique, null, () => historiqueInitial(projetExemple()));
+  // La discussion et l'étude de sol ne sont pas touchées par Annuler / Rétablir
+  const [discussion, setDiscussion] = useState<MessageDiscussion[]>([]);
+  const [etudeSol, setEtudeSol] = useState<EtudeSol | undefined>(undefined);
+  const present = h.etapes[h.index].projet;
+  // Meubles sur mesure du projet : connus du catalogue avant tout affichage
+  enregistrerMeublesPerso(present.meublesPerso);
+  const projet = useMemo(() => ({ ...present, discussion, etudeSol }), [present, discussion, etudeSol]);
+  const [ongletDroit, setOngletDroit] = useState<OngletDroit>("proprietes");
+  const [infosIA, setInfosIA] = useState<InfosIA | null>(null);
+  const [focus, setFocus] = useState<{ point: Point; n: number } | null>(null);
+  const pressePapiers = useRef<PressePapiers | null>(null);
   const [charge, setCharge] = useState(false);
   const [selection, setSelection] = useState<Selection>(null);
   const [outil, setOutil] = useState<Outil>("selection");
@@ -127,7 +101,13 @@ export default function Editeur() {
   const [sauvegarde, setSauvegarde] = useState<"ok" | "erreur" | "attente">("ok");
   const [verification, setVerification] = useState(false); // bandeau « plan proposé par l'IA »
   const [cadrage, setCadrage] = useState(0); // change → les vues se recadrent
-  const [etatIA, setEtatIA] = useState<EtatIA>({ enCours: false, erreur: null, message: null, configure: null, fournisseur: "" });
+  const [etatIA, setEtatIA] = useState<EtatIA>({
+    enCours: false,
+    erreur: null,
+    message: null,
+    configure: null,
+    fournisseur: "",
+  });
   const [menuExport, setMenuExport] = useState(false);
   const fichierRef = useRef<HTMLInputElement>(null);
 
@@ -164,15 +144,29 @@ export default function Editeur() {
   };
 
   // --- Actions sur le projet
-  const appliquer = useCallback((p: Projet, historique = true) => envoyer({ type: "appliquer", projet: p, historique }), []);
+  const appliquer = useCallback((p: Projet, historique = true, libelle?: string) => envoyer({ type: "appliquer", projet: p, historique, libelle }), []);
   const debutGeste = useCallback(() => envoyer({ type: "geste" }), []);
+  const remplacer = (p: Projet, libelle: string) => {
+    envoyer({ type: "remplacer", projet: p, libelle });
+    setDiscussion(p.discussion ?? []);
+    setEtudeSol(p.etudeSol);
+  };
   const annuler = useCallback(() => envoyer({ type: "annuler" }), []);
   const retablir = useCallback(() => envoyer({ type: "retablir" }), []);
 
   // --- Chargement du projet sauvegardé (une fois, au démarrage)
   useEffect(() => {
     const local = chargerProjetLocal();
-    if (local) envoyer({ type: "remplacer", projet: migrerProjet(local) });
+    if (local) {
+      const p = migrerProjet(local);
+      envoyer({
+        type: "remplacer",
+        projet: p,
+        libelle: "Ouverture du projet enregistré",
+      });
+      setDiscussion(p.discussion ?? []);
+      setEtudeSol(p.etudeSol);
+    }
     setLigneCoupe(chargerCoupeLocale());
     setCharge(true);
     setCadrage((c) => c + 1);
@@ -180,7 +174,11 @@ export default function Editeur() {
     fetch("/api/ia")
       .then((r) => r.json())
       .then((d: { configure: boolean; fournisseur: string }) =>
-        setEtatIA((e) => ({ ...e, configure: d.configure, fournisseur: d.fournisseur })),
+        setEtatIA((e) => ({
+          ...e,
+          configure: d.configure,
+          fournisseur: d.fournisseur,
+        })),
       )
       .catch(() => setEtatIA((e) => ({ ...e, configure: null })));
   }, []);
@@ -197,6 +195,24 @@ export default function Editeur() {
     if (charge) sauverCoupeLocale(ligneCoupe);
   }, [ligneCoupe, charge]);
 
+  // --- Vérification en direct (0,3 s après le dernier changement, pour rester léger)
+  const [rapport, setRapport] = useState<Rapport | null>(null);
+  useEffect(() => {
+    const id = setTimeout(() => setRapport(verifierPlan(present, { surfaces: "avertissement" })), 300);
+    return () => clearTimeout(id);
+  }, [present]);
+  const marques: MarquePlan[] = useMemo(
+    () => (mode === "dessin" && !lectureSeule && prefs && rapport ? rapport.problemes.filter((p) => p.gravite === "erreur") : []),
+    [rapport, mode, lectureSeule, prefs],
+  );
+  const allerAuProbleme = (p: Probleme) => {
+    setOnglet("plan");
+    setMode("dessin");
+    if (p.point) setFocus({ point: p.point, n: Date.now() });
+    const el = p.elements[0];
+    if (el) setSelection(el);
+  };
+
   // --- Si l'élément sélectionné a disparu (annuler, suppression...), on désélectionne
   useEffect(() => {
     if (selection && !(projet[selection.famille] as { id: string }[]).some((e) => e.id === selection.id)) {
@@ -209,36 +225,56 @@ export default function Editeur() {
     const touche = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest?.("input, textarea, select")) return;
       const ctrl = e.ctrlKey || e.metaKey;
-      if (ctrl && e.key.toLowerCase() === "z" && !e.shiftKey) {
+      const k = e.key.toLowerCase();
+      if (ctrl && k === "z" && !e.shiftKey) {
         e.preventDefault();
         annuler();
-      } else if (ctrl && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) {
+      } else if (ctrl && (k === "y" || (k === "z" && e.shiftKey))) {
         e.preventDefault();
         retablir();
-      } else if (ctrl && e.key.toLowerCase() === "d" && selection?.famille === "mobilier" && !lectureSeule) {
+      } else if (ctrl && (k === "c" || k === "x") && selection) {
         e.preventDefault();
-        const r = dupliquer(projet, "mobilier", selection.id);
-        appliquer(r.projet);
-        if (r.id) setSelection({ famille: "mobilier", id: r.id });
-      } else if (!ctrl && e.key.toLowerCase() === "t" && selection?.famille === "mobilier" && !lectureSeule) {
+        pressePapiers.current = copier(projet, selection.famille, selection.id);
+        if (k === "x" && !lectureSeule) {
+          appliquer(supprimer(projet, selection.famille, selection.id), true, `${NOMS_FAMILLES[selection.famille]} coupé(e)`);
+          setSelection(null);
+        } else message("Copié. Ctrl+V pour coller.");
+      } else if (ctrl && k === "v" && pressePapiers.current && !lectureSeule) {
+        e.preventDefault();
+        const r = coller(projet, pressePapiers.current);
+        if (!r.id) return message("Impossible de coller ici (pas de place dans le mur).", true);
+        appliquer(r.projet, true, `${NOMS_FAMILLES[pressePapiers.current.famille]} collé(e)`);
+        setSelection({ famille: pressePapiers.current.famille, id: r.id });
+        pressePapiers.current = copier(r.projet, pressePapiers.current.famille, r.id); // collages suivants : encore décalés
+      } else if (ctrl && k === "d" && selection && !lectureSeule) {
+        e.preventDefault();
+        const r = dupliquer(projet, selection.famille, selection.id);
+        if (!r.id) return message("Impossible de dupliquer cet élément ici.", true);
+        appliquer(r.projet, true, `${NOMS_FAMILLES[selection.famille]} dupliqué(e)`);
+        setSelection({ famille: selection.famille, id: r.id });
+      } else if (!ctrl && k === "o" && selection?.famille === "mobilier" && !lectureSeule) {
         e.preventDefault();
         appliquer(tourner(projet, selection.id, e.shiftKey ? -15 : 15));
       } else if ((e.key === "Delete" || e.key === "Backspace") && selection && !lectureSeule) {
         e.preventDefault();
         appliquer(supprimer(projet, selection.famille, selection.id));
         setSelection(null);
-      } else if (!ctrl && !e.altKey && mode === "dessin" && !lectureSeule) {
-        const o = OUTILS.find((x) => x.touche === e.key.toUpperCase());
+      } else if (!ctrl && !e.altKey && !e.shiftKey && mode === "dessin" && !lectureSeule) {
+        const o = OUTILS.find((x) => x.touche.toLowerCase() === k);
         if (o) {
-          setOutil(o.id);
-          setAPoser(null);
-          setOnglet("plan");
+          choisirOutil(o.id);
         }
       }
     };
     window.addEventListener("keydown", touche);
     return () => window.removeEventListener("keydown", touche);
-  }, [annuler, retablir, appliquer, projet, selection, lectureSeule, mode]);
+  });
+
+  const choisirOutil = (o: Outil) => {
+    setOutil(o);
+    setAPoser(null);
+    setOnglet("plan");
+  };
 
   // --- Appel du moteur IA (route serveur /api/ia)
   const demanderIA = async (modeIA: "concevoir" | "modifier", texte: string) => {
@@ -254,7 +290,12 @@ export default function Editeur() {
           selection: modeIA === "modifier" ? selection : undefined,
         }),
       });
-      const donnees = (await reponse.json().catch(() => null)) as { projet?: unknown; message?: string; erreur?: string; detail?: string } | null;
+      const donnees = (await reponse.json().catch(() => null)) as {
+        projet?: unknown;
+        message?: string;
+        erreur?: string;
+        detail?: string;
+      } | null;
       if (!reponse.ok || !donnees?.projet) {
         if (donnees?.erreur) throw new Error(donnees.detail ? `${donnees.erreur} (détail : ${donnees.detail})` : donnees.erreur);
         if (reponse.status === 504) throw new Error("Le serveur a mis trop de temps à répondre. Réessayez avec une demande plus simple.");
@@ -263,7 +304,11 @@ export default function Editeur() {
       // Double vérification côté navigateur, par sécurité
       const verif = verifierProjet(donnees.projet);
       if (!verif.ok) throw new Error("Le plan reçu est invalide. Reformulez votre demande et réessayez.");
-      appliquer({ ...migrerProjet(verif.projet), statut: "brouillon" });
+      appliquer({ ...migrerProjet(verif.projet), statut: "brouillon" }, true, modeIA === "concevoir" ? "Plan généré par l'IA" : "Plan modifié par l'IA");
+      const v = (donnees as { verification?: InfosIA }).verification;
+      setInfosIA(v ? { corrections: v.corrections ?? [], tours: v.tours ?? 0 } : null);
+      setOngletDroit("verification");
+      if (prefs.proprietesRepliee) modifierPrefs({ proprietesRepliee: false });
       setSelection(null);
       setVerification(true);
       setMode("dessin");
@@ -273,12 +318,13 @@ export default function Editeur() {
         setLigneCoupe(null);
         setCadrage((c) => c + 1);
       }
-      setEtatIA((e) => ({ ...e, enCours: false, message: donnees.message ?? "Plan mis à jour." }));
+      setEtatIA((e) => ({
+        ...e,
+        enCours: false,
+        message: donnees.message ?? "Plan mis à jour.",
+      }));
     } catch (err) {
-      const msg =
-        err instanceof TypeError
-          ? "Connexion au serveur impossible. Vérifiez votre connexion internet."
-          : (err as Error).message;
+      const msg = err instanceof TypeError ? "Connexion au serveur impossible. Vérifiez votre connexion internet." : (err as Error).message;
       setEtatIA((e) => ({ ...e, enCours: false, erreur: msg }));
     }
   };
@@ -303,7 +349,7 @@ export default function Editeur() {
     try {
       const verif = verifierProjet(JSON.parse(await fichier.text()));
       if (!verif.ok) return alert(`Fichier invalide :\n- ${verif.erreurs.slice(0, 5).join("\n- ")}`);
-      appliquer(migrerProjet(verif.projet));
+      remplacer(migrerProjet(verif.projet), "Sauvegarde ouverte");
       setSelection(null);
       setCadrage((c) => c + 1);
     } catch {
@@ -312,8 +358,23 @@ export default function Editeur() {
   };
 
   const nouveau = (type: "vide" | "exemple") => {
-    if (!confirm(type === "vide" ? "Effacer le plan actuel et repartir de zéro ? (Ctrl+Z pour revenir)" : "Remplacer le plan actuel par la pièce d'exemple ? (Ctrl+Z pour revenir)")) return;
-    appliquer(type === "vide" ? projetVide() : projetExemple());
+    if (
+      !confirm(
+        type === "vide"
+          ? "Effacer le plan actuel et repartir de zéro ? (Ctrl+Z pour revenir)"
+          : "Remplacer le plan actuel par la pièce d'exemple ? (Ctrl+Z pour revenir)",
+      )
+    )
+      return;
+    appliquer(
+      {
+        ...(type === "vide" ? projetVide() : projetExemple()),
+        discussion,
+        etudeSol,
+      },
+      true,
+      type === "vide" ? "Nouveau projet vide" : "Pièce d'exemple rechargée",
+    );
     setSelection(null);
     setLigneCoupe(null);
     setVerification(false);
@@ -336,28 +397,20 @@ export default function Editeur() {
     return `${NOMS_FAMILLES[selection.famille]} (${selection.id})`;
   })();
 
-  /** La barre d'outils de dessin (verticale ou horizontale) */
+  /** La barre d'outils compacte (colonne à gauche ou ligne en haut) */
   const barreOutils = (horizontale: boolean) => (
-    <nav className={`outils${horizontale ? " horizontale" : ""}`} aria-label="Outils de dessin">
-      {OUTILS.map((o) => (
-        <button
-          key={o.id}
-          type="button"
-          className={outil === o.id && onglet === "plan" && !aPoser ? "actif" : ""}
-          disabled={lectureSeule}
-          onClick={() => {
-            setOutil(o.id);
-            setAPoser(null);
-            setOnglet("plan");
-          }}
-          title={`${o.nom} (${o.touche})`}
-          data-outil={o.id}
-        >
-          {Icone[o.id]()}
-          <span>{o.nom}</span>
-        </button>
-      ))}
-    </nav>
+    <BarreOutils
+      outil={onglet === "plan" && !aPoser ? outil : null}
+      variantes={typesOutils}
+      horizontale={horizontale}
+      desactive={lectureSeule}
+      onOutil={choisirOutil}
+      onVariante={(cle, id) => setTypesOutils((t) => ({ ...t, [cle]: id }))}
+      onBibliotheque={() => {
+        setGenreBiblio(outil === "mur" ? "murs" : outil === "porte" ? "portes" : outil === "fenetre" ? "fenetres" : "mobilier");
+        if (prefs.biblioRepliee) modifierPrefs({ biblioRepliee: false });
+      }}
+    />
   );
 
   return (
@@ -391,10 +444,10 @@ export default function Editeur() {
         </div>
 
         <div className="actions">
-          <button type="button" className="icone" onClick={annuler} disabled={!h.passe.length} title="Annuler (Ctrl+Z)" aria-label="Annuler">
+          <button type="button" className="icone" onClick={annuler} disabled={h.index === 0} title="Annuler (Ctrl+Z)" aria-label="Annuler">
             <Icone.annuler />
           </button>
-          <button type="button" className="icone" onClick={retablir} disabled={!h.futur.length} title="Rétablir (Ctrl+Y)" aria-label="Rétablir">
+          <button type="button" className="icone" onClick={retablir} disabled={h.index >= h.etapes.length - 1} title="Rétablir (Ctrl+Y)" aria-label="Rétablir">
             <Icone.retablir />
           </button>
           <div className="menu">
@@ -440,7 +493,13 @@ export default function Editeur() {
               }}
             />
           </div>
-          <Link href="/personnaliser" className="icone" title="Personnaliser mon espace (thème, couleurs, disposition)" aria-label="Personnaliser mon espace" data-testid="lien-personnaliser">
+          <Link
+            href="/personnaliser"
+            className="icone"
+            title="Personnaliser mon espace (thème, couleurs, disposition)"
+            aria-label="Personnaliser mon espace"
+            data-testid="lien-personnaliser"
+          >
             <Icone.reglages />
           </Link>
           {lectureSeule ? (
@@ -464,11 +523,19 @@ export default function Editeur() {
       {verification && !lectureSeule && (
         <div className="bandeau verification" role="status" data-testid="bandeau-verification">
           <span>
-            <strong>Mode vérification :</strong> plan proposé par l&apos;IA. Vérifiez-le, puis modifiez à la main (outils à gauche) ou
-            redemandez à l&apos;IA (à droite).
+            <strong>Mode vérification :</strong> plan proposé par l&apos;IA, contrôlé automatiquement
+            {rapport ? ` (${rapport.nbErreurs ? `${rapport.nbErreurs} erreur(s) restante(s)` : "aucune erreur"})` : ""}. Consultez le rapport à droite, puis
+            modifiez à la main ou redemandez à l&apos;IA.
           </span>
           <span className="bandeau-actions">
-            <button type="button" className="bouton" onClick={() => { annuler(); setVerification(false); }}>
+            <button
+              type="button"
+              className="bouton"
+              onClick={() => {
+                annuler();
+                setVerification(false);
+              }}
+            >
               Refuser la proposition
             </button>
             <button type="button" className="bouton principal" onClick={() => setVerification(false)}>
@@ -489,7 +556,13 @@ export default function Editeur() {
           </aside>
         ) : prefs.biblioRepliee ? (
           <aside className="colonne-biblio replie">
-            <button type="button" className="bouton-replier" onClick={() => modifierPrefs({ biblioRepliee: false })} title="Ouvrir la bibliothèque" aria-label="Ouvrir la bibliothèque">
+            <button
+              type="button"
+              className="bouton-replier"
+              onClick={() => modifierPrefs({ biblioRepliee: false })}
+              title="Ouvrir la bibliothèque"
+              aria-label="Ouvrir la bibliothèque"
+            >
               <Icone.bibliotheque />
             </button>
             <button type="button" className="etiquette-verticale" onClick={() => modifierPrefs({ biblioRepliee: false })}>
@@ -500,16 +573,27 @@ export default function Editeur() {
           <aside className="colonne-biblio">
             <div className="entete-panneau">
               <h2>Bibliothèque</h2>
-              <button type="button" className="bouton-replier" onClick={() => modifierPrefs({ biblioRepliee: true })} title="Replier la bibliothèque" aria-label="Replier la bibliothèque">
+              <button
+                type="button"
+                className="bouton-replier"
+                onClick={() => modifierPrefs({ biblioRepliee: true })}
+                title="Replier la bibliothèque"
+                aria-label="Replier la bibliothèque"
+              >
                 <Icone.replier />
               </button>
             </div>
             <Bibliotheque
               genre={genreBiblio}
               onGenre={setGenreBiblio}
-              actifs={[aPoser ?? "", ...(outil === "mur" ? [typesOutils.mur] : outil === "porte" ? [typesOutils.porte] : outil === "fenetre" ? [typesOutils.fenetre] : [])]}
+              actifs={[
+                aPoser ?? "",
+                ...(outil === "mur" ? [typesOutils.mur] : outil === "porte" ? [typesOutils.porte] : outil === "fenetre" ? [typesOutils.fenetre] : []),
+              ]}
               desactive={lectureSeule}
               onChoisir={choisirCatalogue}
+              meublesProjet={present.meublesPerso}
+              onMessage={message}
             />
           </aside>
         )}
@@ -519,7 +603,14 @@ export default function Editeur() {
           {mode === "dessin" && prefs.barreOutils === "haut" && barreOutils(true)}
           <nav className="onglets" role="tablist" aria-label="Vues">
             {ONGLETS.map((o) => (
-              <button key={o.id} type="button" role="tab" aria-selected={onglet === o.id} className={onglet === o.id ? "actif" : ""} onClick={() => setOnglet(o.id)}>
+              <button
+                key={o.id}
+                type="button"
+                role="tab"
+                aria-selected={onglet === o.id}
+                className={onglet === o.id ? "actif" : ""}
+                onClick={() => setOnglet(o.id)}
+              >
                 {o.nom}
               </button>
             ))}
@@ -555,6 +646,9 @@ export default function Editeur() {
                 aPoser={aPoser}
                 onPose={() => setAPoser(null)}
                 onMessage={message}
+                meubleOutil={typesOutils.mobilier}
+                marques={marques}
+                focus={focus}
               />
             )}
             {onglet === "3d" && (
@@ -578,7 +672,13 @@ export default function Editeur() {
         {/* ===================== Propriétés ===================== */}
         {prefs.proprietesRepliee ? (
           <aside className="droite replie">
-            <button type="button" className="bouton-replier" onClick={() => modifierPrefs({ proprietesRepliee: false })} title="Ouvrir les propriétés" aria-label="Ouvrir les propriétés">
+            <button
+              type="button"
+              className="bouton-replier"
+              onClick={() => modifierPrefs({ proprietesRepliee: false })}
+              title="Ouvrir les propriétés"
+              aria-label="Ouvrir les propriétés"
+            >
               <Icone.replier sens="ouvrir" />
             </button>
             <button type="button" className="etiquette-verticale" onClick={() => modifierPrefs({ proprietesRepliee: false })}>
@@ -586,27 +686,90 @@ export default function Editeur() {
             </button>
           </aside>
         ) : (
-          <aside className="droite">
-            <div className="entete-panneau">
-              <span />
-              <button type="button" className="bouton-replier" onClick={() => modifierPrefs({ proprietesRepliee: true })} title="Replier les propriétés" aria-label="Replier les propriétés">
+          <aside className={`droite${ongletDroit === "genie" ? " large" : ""}`}>
+            <div className="entete-panneau onglets-droite" role="tablist" aria-label="Panneaux">
+              {(
+                [
+                  ["proprietes", "Propriétés", Icone.proprietes],
+                  ["verification", "Vérification", Icone.verification],
+                  ["historique", "Historique", Icone.historique],
+                  ["genie", "Génie civil", Icone.discussion],
+                ] as const
+              ).map(([id, nom, Ic]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={ongletDroit === id}
+                  className={ongletDroit === id ? "actif" : ""}
+                  onClick={() => setOngletDroit(id)}
+                  title={nom}
+                  data-onglet-droit={id}
+                >
+                  <Ic />
+                  {id === "verification" && rapport && rapport.nbErreurs > 0 && <span className="pastille">{rapport.nbErreurs}</span>}
+                  <span className="nom-onglet">{nom}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                className="bouton-replier"
+                onClick={() => modifierPrefs({ proprietesRepliee: true })}
+                title="Replier les propriétés"
+                aria-label="Replier les propriétés"
+              >
                 <Icone.replier />
               </button>
             </div>
-            <PanneauProprietes
-              projet={projet}
-              selection={selection}
-              lectureSeule={lectureSeule}
-              onAppliquer={(p) => appliquer(p)}
-              onSelection={setSelection}
-              onNouveau={nouveau}
-              onOuvrirBibliotheque={(g) => {
-                setGenreBiblio(g);
-                if (prefs.biblioRepliee) modifierPrefs({ biblioRepliee: false });
-              }}
-            />
-            {mode === "dessin" && !lectureSeule && (
-              <DemandeIA etat={etatIA} selectionTexte={selectionTexte} onEnvoyer={(t) => demanderIA("modifier", t)} />
+            {ongletDroit === "proprietes" && (
+              <>
+                <PanneauProprietes
+                  projet={projet}
+                  selection={selection}
+                  lectureSeule={lectureSeule}
+                  onAppliquer={(p) => appliquer(p)}
+                  onSelection={setSelection}
+                  onNouveau={nouveau}
+                  onOuvrirBibliotheque={(g) => {
+                    setGenreBiblio(g);
+                    if (prefs.biblioRepliee) modifierPrefs({ biblioRepliee: false });
+                  }}
+                />
+                {mode === "dessin" && !lectureSeule && <DemandeIA etat={etatIA} selectionTexte={selectionTexte} onEnvoyer={(t) => demanderIA("modifier", t)} />}
+              </>
+            )}
+            {ongletDroit === "verification" && rapport && (
+              <>
+                <RapportVerification
+                  rapport={rapport}
+                  corrections={infosIA?.corrections}
+                  toursIA={infosIA?.tours}
+                  lectureSeule={lectureSeule}
+                  onAller={allerAuProbleme}
+                  onCorriger={() => {
+                    const r = corrigerPlan(present, {
+                      surfaces: "avertissement",
+                    });
+                    if (!r.corrections.length) return message("Aucune correction automatique possible : corrigez à la main ou demandez à l'IA.", true);
+                    appliquer(r.projet, true, "Corrections automatiques");
+                    setInfosIA({ corrections: r.corrections, tours: 0 });
+                    message(`${r.corrections.length} correction(s) appliquée(s).`);
+                  }}
+                />
+                {mode === "dessin" && !lectureSeule && <DemandeIA etat={etatIA} selectionTexte={selectionTexte} onEnvoyer={(t) => demanderIA("modifier", t)} />}
+              </>
+            )}
+            {ongletDroit === "historique" && <PanneauHistorique historique={h} onAller={(i) => envoyer({ type: "aller", index: i })} />}
+            {ongletDroit === "genie" && (
+              <PanneauGenieCivil
+                projet={projet}
+                discussion={discussion}
+                etudeSol={etudeSol}
+                lectureSeule={lectureSeule}
+                onDiscussion={setDiscussion}
+                onEtudeSol={setEtudeSol}
+                onAppliquer={(p, libelle) => appliquer(p, true, libelle)}
+              />
             )}
           </aside>
         )}
@@ -620,11 +783,13 @@ export default function Editeur() {
           <Icone.aimant /> Aimantation (trame {formatM(prefs.pasGrille * 100, 0)} cm)
         </label>
         <span className={`sauvegarde ${sauvegarde}`} data-testid="sauvegarde">
-          {sauvegarde === "ok" ? "✓ Enregistré dans ce navigateur" : sauvegarde === "attente" ? "Enregistrement…" : "⚠ Sauvegarde impossible (navigation privée ?)"}
+          {sauvegarde === "ok"
+            ? "✓ Enregistré dans ce navigateur"
+            : sauvegarde === "attente"
+              ? "Enregistrement…"
+              : "⚠ Sauvegarde impossible (navigation privée ?)"}
         </span>
-        <span className="ia-etat">
-          IA : {etatIA.configure === null ? "…" : etatIA.configure ? "prête" : "non configurée"}
-        </span>
+        <span className="ia-etat">IA : {etatIA.configure === null ? "…" : etatIA.configure ? "prête" : "non configurée"}</span>
       </footer>
     </div>
   );

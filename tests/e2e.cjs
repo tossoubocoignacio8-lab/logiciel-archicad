@@ -119,7 +119,10 @@ const cliquerPlan = async (page, x, y) => {
   verifier((await page.content()).includes("4,0 m²"), "sa surface (4,0 m²) est affichée");
 
   // 7. Déplacer le mur est avec l'outil Déplacer (les murs voisins suivent)
-  await page.click('[data-outil="deplacer"]');
+  // (groupe Sélection/Déplacer : clic droit → menu des variantes)
+  await page.click('[data-outil="selection"]', { button: "right" });
+  await page.click('.variantes [role="menuitem"]:has-text("Déplacer")');
+  verifier(await page.locator('[data-outil="deplacer"].actif').isVisible(), "menu des variantes : outil Déplacer choisi");
   const a = await ecran(page, 5, 2);
   const b = await ecran(page, 6, 2);
   await page.mouse.move(a.x, a.y);
@@ -134,15 +137,16 @@ const cliquerPlan = async (page, x, y) => {
   verifier(Math.abs(projet.pieces[0].contour[1].x - 6) < 0.01, "la pièce Séjour s'est agrandie avec le mur");
   await page.keyboard.press("Control+z");
 
-  // 8. Supprimer avec l'outil Supprimer
-  await page.click('[data-outil="supprimer"]');
+  // 8. Effacer avec la Gomme
+  await page.click('[data-outil="gomme"]');
   await cliquerPlan(page, 1, 4); // la fenêtre ajoutée au mur nord (centrée en x = 1)
   projet = await lireProjet(page);
-  verifier(projet.fenetres.length === 1, "l'outil Supprimer retire la fenêtre");
+  verifier(projet.fenetres.length === 1, "la Gomme retire la fenêtre");
   await page.screenshot({ path: path.join(captures, "02-edition.png") });
 
   // 8 bis. Bibliothèque : glisser-déposer un lit, le tourner, le dupliquer
-  await page.click('[data-outil="selection"]');
+  await page.keyboard.press("v");
+  verifier(await page.locator('[data-outil="selection"].actif').isVisible(), "touche V : outil Sélection");
   verifier(await page.locator('[data-testid="bibliotheque"]').isVisible(), "le panneau Bibliothèque est affiché");
   await page.fill('[data-testid="bibliotheque"] input[type="search"]', "lit 160");
   const vignetteLit = page.locator('[data-catalogue="lit-160"]');
@@ -156,9 +160,9 @@ const cliquerPlan = async (page, x, y) => {
   const lit = projet.mobilier.at(-1);
   verifier(projet.mobilier.length === nbMeubles + 1 && lit.catalogueId === "lit-160", "glisser-déposer : le lit est posé sur le plan");
   verifier(Math.abs(lit.x - 1.4) < 0.11 && Math.abs(lit.y - 1.2) < 0.11, "le lit est posé là où on l'a lâché");
-  await page.keyboard.press("t");
+  await page.keyboard.press("o");
   projet = await lireProjet(page);
-  verifier(projet.mobilier.find((m) => m.id === lit.id).rotation === 15, "touche T : rotation de 15°");
+  verifier(projet.mobilier.find((m) => m.id === lit.id).rotation === 15, "touche O : rotation de 15°");
   await page.keyboard.press("Control+d");
   projet = await lireProjet(page);
   verifier(projet.mobilier.length === nbMeubles + 2, "Ctrl+D : le lit est dupliqué");
@@ -247,7 +251,7 @@ const cliquerPlan = async (page, x, y) => {
   await page.screenshot({ path: path.join(captures, "09-personnaliser.png") });
   await page.click('[data-testid="retour-atelier"]');
   await page.waitForSelector('[data-testid="plan2d"] svg');
-  verifier((await page.locator(".outils.horizontale").count()) === 1 && (await fond()) === "rgb(20, 22, 26)", "l'atelier suit le thème et la disposition choisis");
+  verifier((await page.locator(".barre-outils.horizontale").count()) === 1 && (await fond()) === "rgb(20, 22, 26)", "l'atelier suit le thème et la disposition choisis");
   verifier(await page.locator("text=trame 25 cm").isVisible(), "le pas de grille choisi est utilisé (25 cm)");
   await page.reload();
   await page.waitForSelector('[data-testid="plan2d"] svg');
@@ -263,6 +267,7 @@ const cliquerPlan = async (page, x, y) => {
   verifier(projet.pieces.length === 3 && projet.nom.includes("IA"), "l'IA a généré le plan complet (3 pièces)");
   verifier(projet.murs[0].typeId === undefined && projet.murs[0].materiau === "parpaing", "un type de mur inventé par l'IA est retiré, les anciens noms sont convertis");
   verifier(await page.locator('[data-outil="mur"]').isVisible(), "on revient en mode dessin (vérification)");
+  verifier(await page.locator('[data-testid="rapport-verification"]').isVisible(), "le rapport de vérification s'affiche après la génération");
   await page.screenshot({ path: path.join(captures, "06-ia-concoit.png") });
 
   // 15. « Demander à l'IA » sur le plan en cours
@@ -309,6 +314,102 @@ const cliquerPlan = async (page, x, y) => {
   verifier(!img1.equals(img2), "la caméra tourne autour du bâtiment");
   await page.screenshot({ path: path.join(captures, "08-valide.png") });
   await page.click("text=Reprendre la modification");
+
+  // 17 bis. V1.3 — IA minutieuse : un plan plein d'erreurs est vérifié et corrigé avant d'arriver
+  await page.click('button[role="tab"]:has-text("L\'IA conçoit")');
+  await page.fill('[data-testid="conception-ia"] textarea', "plan fautif de 60 m²");
+  await page.click("text=Concevoir le plan");
+  await page.waitForSelector('[data-testid="rapport-verification"]', { timeout: 60000 });
+  projet = await lireProjet(page);
+  verifier(!projet.fenetres.some((f) => f.id === "fenetre-cloison") && !projet.mobilier.some((m) => m.id === "lit-dans-mur" && m.x > 7.8), "plan « fautif » : erreurs retirées avant affichage");
+  verifier((await page.locator('[data-testid="resume-rapport"]').innerText()).length > 0, "rapport de vérification affiché");
+  await page.screenshot({ path: path.join(captures, "11-rapport-verification.png") });
+  await page.click("text=J'ai vérifié");
+
+  // 17 ter. V1.3 — Rasoir (C), Cotation (Q), raccourcis, historique
+  await page.click('[data-outil="selection"]');
+  projet = await lireProjet(page);
+  const murLong = [...projet.murs].sort((a, b) => Math.hypot(b.fin.x - b.debut.x, b.fin.y - b.debut.y) - Math.hypot(a.fin.x - a.debut.x, a.fin.y - a.debut.y))[0];
+  const nbMurs = projet.murs.length;
+  await page.keyboard.press("c");
+  verifier(await page.locator('[data-outil="rasoir"].actif').isVisible(), "touche C : outil Rasoir");
+  // on coupe à 30 % du mur (loin des ouvertures centrées, en général)
+  await cliquerPlan(page, murLong.debut.x + (murLong.fin.x - murLong.debut.x) * 0.3, murLong.debut.y + (murLong.fin.y - murLong.debut.y) * 0.3);
+  projet = await lireProjet(page);
+  verifier(projet.murs.length === nbMurs + 1, "le Rasoir coupe le mur en deux");
+  await page.keyboard.press("q");
+  await cliquerPlan(page, 0, -1);
+  await cliquerPlan(page, 4, -1);
+  projet = await lireProjet(page);
+  verifier(projet.cotes.length === 1 && Math.abs(Math.hypot(projet.cotes[0].fin.x - projet.cotes[0].debut.x, projet.cotes[0].fin.y - projet.cotes[0].debut.y) - 4) < 0.15, "outil Cotation : cote de 4 m");
+  await page.keyboard.press("Control+z");
+  projet = await lireProjet(page);
+  verifier(projet.cotes.length === 0, "Ctrl+Z annule la cote");
+  await page.keyboard.press("Control+Shift+z");
+  projet = await lireProjet(page);
+  verifier(projet.cotes.length === 1, "Ctrl+Maj+Z la rétablit");
+  await page.click('[data-onglet-droit="historique"]');
+  const etapes = page.locator('[data-testid="etape-historique"]');
+  const nbEtapes = await etapes.count();
+  verifier(nbEtapes >= 4 && (await page.locator('[data-testid="historique"]').innerText()).includes("Mur coupé en deux"), `panneau Historique : ${nbEtapes} étapes nommées`);
+  await etapes.nth(nbEtapes - 3).click();
+  projet = await lireProjet(page);
+  verifier(projet.murs.length === nbMurs && projet.cotes.length === 0, "clic sur une étape : retour à ce moment du projet");
+  await etapes.nth(nbEtapes - 1).click();
+  projet = await lireProjet(page);
+  verifier(projet.cotes.length === 1, "et retour à la dernière étape");
+  await page.screenshot({ path: path.join(captures, "12-historique.png") });
+
+  // 17 quater. V1.3 — Discussion génie civil
+  await page.click('[data-onglet-droit="genie"]');
+  verifier(await page.locator('[data-testid="avertissement-gc"]').isVisible(), "génie civil : avertissement permanent affiché");
+  await page.fill('[data-testid="question-gc"]', "Quelle fondation pour cette maison sur sol argileux ?");
+  await page.click('[data-testid="envoyer-gc"]');
+  await page.waitForSelector('[data-testid="message-assistant"]', { timeout: 30000 });
+  verifier((await page.locator('[data-testid="message-assistant"]').innerText()).includes("semelle filante"), "génie civil : réponse de l'assistant");
+  verifier((await page.locator('[data-testid="proposition"]').count()) >= 1, "génie civil : propositions affichées (action inventée écartée)");
+  await page.locator('[data-testid="appliquer-proposition"]').first().click();
+  projet = await lireProjet(page);
+  verifier(!!projet.structure?.fondation || !!projet.structure?.chainages, "proposition appliquée après confirmation");
+  verifier(projet.discussion.length === 2, "la discussion est enregistrée avec le projet");
+  const [pdfGc] = await Promise.all([page.waitForEvent("download"), page.locator('[data-testid="export-pdf"]').first().click()]);
+  const fPdf = path.join(captures, pdfGc.suggestedFilename());
+  await pdfGc.saveAs(fPdf);
+  verifier(fs.readFileSync(fPdf).subarray(0, 5).toString() === "%PDF-", "réponse exportée en PDF");
+  await page.screenshot({ path: path.join(captures, "13-genie-civil.png") });
+
+  // 17 quinquies. V1.3 — Bibliothèque : filtres, meuble sur mesure
+  await page.locator('[data-filtre="style"]').selectOption("japonais");
+  verifier(await page.locator('[data-catalogue="futon-90"]').isVisible(), "filtre de style « japonais » : futon proposé");
+  verifier(!(await page.locator('[data-catalogue="lit-160"]').isVisible()), "filtre de style : les autres meubles sont masqués");
+  await page.locator('[data-filtre="style"]').selectOption("");
+  await page.click('[data-testid="ouvrir-mes-meubles"]');
+  await page.fill('[data-testid="description-meuble"]', "banc en bois de 1,80 m avec dossier");
+  await page.click('[data-testid="generer-meuble"]');
+  await page.waitForSelector('[data-testid="mon-meuble"]', { timeout: 30000 });
+  await page.locator('[data-testid="mon-meuble"]').first().click();
+  const nbM = (await lireProjet(page)).mobilier.length;
+  await cliquerPlan(page, 2, 2);
+  projet = await lireProjet(page);
+  verifier(projet.mobilier.length === nbM + 1 && projet.meublesPerso.length === 1 && projet.meublesPerso[0].nom === "Banc à dossier", "meuble sur mesure créé par l'IA et posé sur le plan");
+  await page.screenshot({ path: path.join(captures, "14-mes-meubles.png") });
+  // Import d'un petit modèle OBJ (cube de 60 cm, en centimètres)
+  const obj = path.join(captures, "cube.obj");
+  fs.writeFileSync(obj, "v 0 0 0\nv 60 0 0\nv 60 60 0\nv 0 60 0\nv 0 0 60\nv 60 0 60\nv 60 60 60\nv 0 60 60\nf 1 2 3 4\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n");
+  await page.click('summary:has-text("Importer un modèle 3D")');
+  await page.check('[data-testid="licence-modele"]');
+  await page.setInputFiles('[data-testid="import-modele"]', obj);
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="mon-meuble"]').length === 2, null, { timeout: 15000 });
+  await page.locator('[data-testid="mon-meuble"]').first().click();
+  await cliquerPlan(page, 3, 3);
+  projet = await lireProjet(page);
+  const importe = projet.meublesPerso.find((m) => m.modele3d);
+  verifier(!!importe && Math.abs(importe.largeur - 0.6) < 0.01 && Math.abs(importe.hauteur - 0.6) < 0.01, "modèle OBJ importé (60 cm, unités converties) et posé");
+  await page.click('button[role="tab"]:has-text("3D")');
+  await page.waitForSelector('[data-testid="vue3d"] canvas', { timeout: 20000 });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: path.join(captures, "15-3d-modele-importe.png") });
+  await page.click('button[role="tab"]:has-text("Plan 2D")');
 
   // 18. Serveur sans clé : message clair et dessin toujours possible
   const page2 = await contexte.newPage();

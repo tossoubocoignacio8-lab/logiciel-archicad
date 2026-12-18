@@ -13,11 +13,13 @@
  */
 
 import "server-only";
-import { appelerIA, DELAI_MAX_MS, ErreurIA } from "./fournisseur";
+import { appelerIA, DELAI_MAX_MS, DELAI_TOTAL_MS, ErreurIA } from "./fournisseur";
+import { corrigerPlan, verifierPlan, type OptionsVerification, type Rapport } from "../verification";
 import { ProjetSchema, verifierProjet, type Projet, type Selection } from "../modele/schema";
 import { migrerProjet, recadrerOuvertures } from "../modele/operations";
 import {
   DEFAUTS,
+  enregistrerMeublesPerso,
   epaisseurType,
   materiauStructure,
   objetCatalogue,
@@ -37,7 +39,14 @@ export type DemandeIA = {
   selection?: Selection; // l'élément sélectionné, pour comprendre « ce mur », « cette pièce »
 };
 
-export type ReponseIA = { projet: Projet; message: string; tentatives: number };
+/** Ce que le vérificateur a fait après l'IA (affiché dans le « Rapport de vérification ») */
+export type InfosVerification = {
+  rapport: Rapport; // l'état final : contrôles réussis / à revoir
+  corrections: string[]; // corrections faites automatiquement en code
+  tours: number; // nombre de tours de correction demandés à l'IA (0 à 3)
+};
+
+export type ReponseIA = { projet: Projet; message: string; tentatives: number; verification?: InfosVerification };
 
 // ---------------------------------------------------------------------------
 // La consigne (« prompt système ») : elle explique à l'IA son rôle et le format
@@ -83,6 +92,15 @@ RÈGLES D'ARCHITECTURE (habitation, bon sens français) :
 - Fenêtres dans toutes les pièces de vie et chambres (largeur 1.0 à 2.4, hauteur 1.25, allège 0.9 ; baie vitrée : allège 0, hauteur 2.15). Petite fenêtre possible en salle d'eau (allège 1.5, hauteur 0.6).
 - Surfaces raisonnables : chambre 9 à 14 m², séjour 20 à 40 m², salle d'eau 4 à 7 m², WC 1.5 à 2 m², dégagement pour desservir les chambres. Respecte la surface totale demandée (somme des pièces ≈ surface demandée, à ±10 %).
 - Un seul niveau (plain-pied) dans cette version : utilise uniquement "niv-0".
+
+RÈGLES DE MINUTIE (un vérificateur automatique contrôle TOUT, sois rigoureux) :
+- Aucun chevauchement : pas deux murs superposés, pas deux ouvertures qui se recouvrent sur un mur (porte sur fenêtre, fenêtre sur fenêtre), au moins 10 cm de mur plein entre deux ouvertures.
+- Pas d'ouverture dans un angle ni contre un mur perpendiculaire : au moins 10 cm de mur plein entre le bord de l'ouverture et la face du mur qui le croise.
+- Fenêtres UNIQUEMENT dans les murs extérieurs (jamais dans une cloison entre deux pièces).
+- Chaque pièce a au moins une porte (ou est ouverte sur une pièce voisine) ; toutes les pièces sont accessibles depuis la porte d'entrée ; chaque chambre et le séjour ont au moins une fenêtre ; chambre ≥ 9 m², séjour ≥ 18 m² sauf demande contraire ; salle d'eau près des chambres (par le dégagement).
+- Mobilier : entièrement dans sa pièce, jamais dans un mur (tiens compte de la demi-épaisseur des murs), pas de meubles qui se chevauchent, rien dans le débattement d'une porte (carré de la largeur de la porte, côté intérieur), pas de meuble haut devant une fenêtre.
+- Dégagements : 70 cm libres sur les côtés accessibles d'un lit (les deux côtés pour un lit double), 90 cm de passage entre les portes, 1 m devant un plan de travail / évier / plaques / réfrigérateur, 60 cm devant WC, douche et baignoire, 70 cm devant un lavabo et une armoire.
+- Placement logique : lit tête contre un mur PLEIN (pas sous une fenêtre si possible), tête loin de la porte ; canapé face au meuble TV (ou à la table basse) ; table à manger près de la cuisine ; meubles de cuisine alignés le long des murs ; chevets de part et d'autre de la tête du lit.
 
 SI UN PROJET ACTUEL EST FOURNI :
 - Modifie-le selon la demande, en gardant les identifiants et les éléments qui ne sont pas concernés.
@@ -183,7 +201,8 @@ function nettoyerCatalogue(projet: Record<string, unknown>) {
     p.materiauSol = sol?.id ?? DEFAUTS.sol;
   }
   if (Array.isArray(projet.mobilier)) {
-    projet.mobilier = liste("mobilier").filter((m) => typeof m.catalogueId === "string" && objetCatalogue(m.catalogueId));
+    const perso = new Set(liste("meublesPerso").map((p) => p.id));
+    projet.mobilier = liste("mobilier").filter((m) => typeof m.catalogueId === "string" && (objetCatalogue(m.catalogueId) || perso.has(m.catalogueId)));
   } else {
     projet.mobilier = [];
   }
@@ -194,6 +213,7 @@ function nettoyerCatalogue(projet: Record<string, unknown>) {
 // ---------------------------------------------------------------------------
 
 export async function genererProjet(d: DemandeIA): Promise<ReponseIA> {
+  enregistrerMeublesPerso(d.projet?.meublesPerso);
   // Le message envoyé à l'IA
   let message = `DEMANDE DE L'UTILISATEUR :\n${d.demande.trim()}\n`;
   if (d.mode === "modifier" && d.projet) {
@@ -205,8 +225,9 @@ export async function genererProjet(d: DemandeIA): Promise<ReponseIA> {
     message += `\nConçois un nouveau projet complet à partir de zéro.\n`;
   }
 
-  // Heure limite commune à toutes les tentatives (Vercel coupe la fonction à 120 s)
-  const finAvant = Date.now() + DELAI_MAX_MS;
+  // Heure limite commune aux tentatives de génération ; les tours de vérification ont leur propre limite
+  const debut = Date.now();
+  const finAvant = debut + DELAI_MAX_MS;
   let erreursPrecedentes: string[] = [];
   let dernierProjet: unknown = null;
 
@@ -239,7 +260,10 @@ export async function genererProjet(d: DemandeIA): Promise<ReponseIA> {
     const { message: explication, projet } = normaliser(brut);
     dernierProjet = projet;
     const verif = verifierProjet(projet);
-    if (verif.ok) return { projet: migrerProjet(verif.projet), message: explication, tentatives: tentative };
+    if (verif.ok) {
+      const peaufine = await peaufiner(migrerProjet(verif.projet), d, debut);
+      return { projet: peaufine.projet, message: explication, tentatives: tentative, verification: peaufine.verification };
+    }
     erreursPrecedentes = verif.erreurs;
   }
 
@@ -251,8 +275,10 @@ export async function genererProjet(d: DemandeIA): Promise<ReponseIA> {
       recadre.portes.length === forme.data.portes.length && recadre.fenetres.length === forme.data.fenetres.length;
     const repare = verifierProjet(recadre);
     if (rienPerdu && repare.ok) {
+      const peaufine = await peaufiner(repare.projet, d, debut);
       return {
-        projet: repare.projet,
+        projet: peaufine.projet,
+        verification: peaufine.verification,
         message: "Plan généré (certaines portes ou fenêtres ont été recadrées automatiquement).",
         tentatives: 2,
       };
@@ -261,6 +287,59 @@ export async function genererProjet(d: DemandeIA): Promise<ReponseIA> {
 
   console.error("[IA] réponse invalide après 2 tentatives :", erreursPrecedentes);
   throw new ErreurIA("reponse_invalide", erreursPrecedentes.slice(0, 3).join(" ; "));
+}
+
+// ---------------------------------------------------------------------------
+// Vérification minutieuse après l'IA
+// ---------------------------------------------------------------------------
+
+/** Les surfaces minimales sont des erreurs, sauf si l'utilisateur demande « petit », « studio »... */
+export function optionsPour(demande: string, mode: DemandeIA["mode"]): OptionsVerification {
+  const petit = /studio|petit|mini|compact|t1\b|chambre de [1-8]\b|[1-8] ?m²/i.test(demande);
+  return { surfaces: petit || mode === "modifier" ? "avertissement" : "erreur" };
+}
+
+const MAX_TOURS_IA = 3;
+
+/**
+ * Après chaque plan de l'IA :
+ *   1. vérification + correction automatique EN CODE (gratuit, instantané) ;
+ *   2. s'il reste des erreurs : on les renvoie à l'IA (modèle rapide), jusqu'à 3 tours ;
+ *   3. on garde la meilleure version (le moins d'erreurs).
+ */
+export async function peaufiner(projet: Projet, d: DemandeIA, debut: number): Promise<{ projet: Projet; verification: InfosVerification }> {
+  const options = optionsPour(d.demande, d.mode);
+  const finTotale = debut + DELAI_TOTAL_MS;
+  let courant = projet;
+  let corrections: string[] = [];
+  let meilleur: { projet: Projet; rapport: Rapport; corrections: string[] } | null = null;
+  let tours = 0;
+  for (let tour = 0; tour <= MAX_TOURS_IA; tour++) {
+    const c = corrigerPlan(courant, options);
+    corrections = [...corrections, ...c.corrections];
+    const rapport = verifierPlan(c.projet, options);
+    if (!meilleur || rapport.nbErreurs < meilleur.rapport.nbErreurs) meilleur = { projet: c.projet, rapport, corrections: [...corrections] };
+    if (rapport.nbErreurs === 0 || tour === MAX_TOURS_IA) break;
+    // assez de temps pour un tour de plus ? (un tour « rapide » dure 10 à 40 s)
+    if (finTotale - Date.now() < 45_000) break;
+    const erreurs = rapport.problemes.filter((p) => p.gravite === "erreur").map((p) => p.message);
+    const message =
+      `DEMANDE DE L'UTILISATEUR :\n${d.demande.trim()}\n\nPROJET ACTUEL (à corriger) :\n${JSON.stringify(c.projet)}\n\n` +
+      `ERREURS DU VÉRIFICATEUR À CORRIGER (tour ${tour + 1}/${MAX_TOURS_IA}) :\n- ${erreurs.slice(0, 20).join("\n- ")}\n` +
+      `Corrige UNIQUEMENT ces erreurs en changeant le moins de choses possible (garde les identifiants), puis renvoie le JSON complet { "message", "projet" }.`;
+    try {
+      const texte = await appelerIA(CONSIGNE, message, Math.min(finTotale, Date.now() + 60_000), { rapide: true });
+      const { projet: brut } = normaliser(lireJSON(texte));
+      const v = verifierProjet(brut);
+      if (!v.ok) break;
+      courant = migrerProjet(v.projet);
+      tours++;
+    } catch (e) {
+      console.warn("[IA] tour de correction interrompu :", e instanceof Error ? e.message : e);
+      break;
+    }
+  }
+  return { projet: meilleur!.projet, verification: { rapport: meilleur!.rapport, corrections: meilleur!.corrections, tours } };
 }
 
 /** Traduit une erreur en message clair pour l'utilisateur */

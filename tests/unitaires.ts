@@ -51,6 +51,14 @@ import {
 import { calculerCoupe, calculerFacade } from "../lib/vues/elevations";
 import { dessinerPlan, planSVGExport } from "../lib/vues/plan-svg";
 import { genererIFC } from "../lib/export/ifc";
+import { corrigerPlan, verifierPlan } from "../lib/verification";
+import { maisonCorrecte } from "./plans-test";
+import { decrireChangement, historiqueInitial, LIMITE_HISTORIQUE, reducteurHistorique } from "../lib/historique";
+import { appliquerProposition } from "../lib/genie-civil";
+import { creerPDF } from "../lib/export/pdf";
+import { ajouterCote, ajouterTexte, coller, copier, couperCote, couperMur, supprimerPlusieurs } from "../lib/modele/operations";
+import { enregistrerMeublesPerso, STYLES, verifierIdsCatalogue } from "../lib/catalogue";
+import type { Projet } from "../lib/modele/schema";
 
 let echecs = 0;
 const ok = (condition: boolean, nom: string) => {
@@ -200,6 +208,98 @@ ok(controlesLisibilite(corrigerLisibilite(gris)).every((c) => c.ratio >= c.minim
 const relu = lireTheme(exporterTheme({ ...nuit, pasGrille: 0.25, barreOutils: "haut" }));
 ok(relu.ok && relu.prefs.pasGrille === 0.25 && relu.prefs.barreOutils === "haut" && relu.prefs.couleurs.accent === "#22D3EE", "export puis import d'un thème");
 ok(!lireTheme("pas du json").ok && !lireTheme('{"couleurs":{"fond":"rouge"}}').ok, "un fichier de thème invalide est refusé");
+
+// ---------------------------------------------------------------------------
+// V1.3
+// ---------------------------------------------------------------------------
+console.log("\n— V1.3 : vérificateur de plans (plans volontairement faux)");
+{
+  const fautifs: [string, (p: Projet) => void, string][] = [
+    ["lit dans un mur", (p) => (p.mobilier[0].x = 7.6), "meubles-pieces"],
+    ["fenêtre dans une cloison", (p) => p.fenetres.push({ ...p.fenetres[0], id: "f-cloison", murId: "cloison", position: 4, largeur: 1 }), "fenetres-exterieures"],
+    ["porte sur une fenêtre", (p) => Object.assign(p.portes[0], { murId: "mur-nord", position: 5.4 }), "ouvertures-chevauchement"],
+    ["porte collée à un angle", (p) => (p.portes[0].position = 0.3), "ouvertures-mur"],
+    ["chambre sans fenêtre", (p) => (p.fenetres = p.fenetres.slice(0, 1)), "pieces-fenetres"],
+    ["chambre sans porte", (p) => (p.portes = p.portes.slice(0, 1)), "pieces-portes"],
+    ["armoire sur le lit", (p) => p.mobilier.push({ id: "armoire", niveauId: p.niveaux[0].id, catalogueId: "armoire-2-portes", x: 6.5, y: 2.5, rotation: 0 }), "meubles-chevauchement"],
+    ["table devant la porte", (p) => p.mobilier.push({ id: "tb", niveauId: p.niveaux[0].id, catalogueId: "table-basse", x: 2.0, y: 0.6, rotation: 0 }), "portes-libres"],
+    ["mur en double", (p) => p.murs.push({ ...p.murs[0], id: "mur-double", debut: { x: 1, y: 0 }, fin: { x: 4, y: 0 } }), "murs"],
+  ];
+  ok(verifierPlan(maisonCorrecte()).nbErreurs === 0, "un plan correct n'a aucune erreur");
+  ok(verifierPlan(projetExemple()).nbErreurs === 0, "le projet d'exemple n'a aucune erreur");
+  const t0 = Date.now();
+  for (const [nom, casser, code] of fautifs) {
+    const p = maisonCorrecte();
+    casser(p);
+    const r = verifierPlan(p);
+    ok(r.problemes.some((x) => x.gravite === "erreur" && x.code === code), `${nom} : erreur « ${code} » détectée`);
+    const c = corrigerPlan(p);
+    ok(verifierPlan(c.projet).nbErreurs === 0 && c.corrections.length > 0, `${nom} : corrigé automatiquement (${c.corrections.length} correction(s))`);
+    ok(verifierProjet(c.projet).ok, `${nom} : le plan corrigé reste valide`);
+  }
+  ok(Date.now() - t0 < 15000, `vérification + correction rapides (${Date.now() - t0} ms pour ${fautifs.length} plans)`);
+  const petit = maisonCorrecte();
+  petit.murs.find((m) => m.id === "cloison")!.debut.x = 6.8; // chambre de moins de 9 m²
+  ok(verifierPlan(petit, { surfaces: "avertissement" }).problemes.every((x) => x.code !== "surfaces" || x.gravite === "avertissement"), "surfaces minimales en simple avertissement si demandé");
+}
+
+console.log("\n— V1.3 : outils d'édition et historique");
+{
+  const p = maisonCorrecte();
+  const coupe = couperMur(p, "mur-nord", 3);
+  ok(!!coupe && coupe.projet.murs.length === p.murs.length + 1, "le Rasoir coupe un mur en deux");
+  ok(!!coupe && coupe.projet.fenetres.every((f) => coupe.projet.murs.some((m) => m.id === f.murId)), "les fenêtres suivent leur morceau de mur");
+  ok(couperMur(p, "mur-nord", 0.01) === null, "pas de coupe au ras d'un bout");
+  const avecCote = ajouterCote(p, { x: 0, y: 0 }, { x: 8, y: 0 });
+  ok(avecCote.cotes.length === 1 && verifierProjet(avecCote).ok, "cotation ajoutée");
+  const avecTexte = ajouterTexte(avecCote, { x: 2, y: 2 }, "Séjour lumineux");
+  ok(avecTexte.textes[0].texte === "Séjour lumineux", "texte ajouté");
+  ok(couperCote(avecCote, avecCote.cotes[0].id, { x: 3, y: 0 }).cotes.length === 2, "le Rasoir coupe aussi une cote");
+  const pp = copier(p, "murs", "mur-nord")!;
+  const colle = coller(p, pp);
+  ok(colle.projet.murs.length === p.murs.length + 1 && colle.projet.fenetres.length === p.fenetres.length + 2, "copier-coller d'un mur avec ses fenêtres");
+  ok(verifierProjet(colle.projet).ok, "le projet reste valide après collage");
+  const gomme = supprimerPlusieurs(p, p.mobilier.map((m) => ({ famille: "mobilier" as const, id: m.id })));
+  ok(gomme.mobilier.length === 0, "la Gomme efface plusieurs éléments");
+
+  let h = historiqueInitial(p);
+  for (let i = 0; i < 170; i++) h = reducteurHistorique(h, { type: "appliquer", projet: ajouterMobilier(h.etapes[h.index].projet, "chaise", { x: 1, y: 1 }), historique: true });
+  ok(h.etapes.length === LIMITE_HISTORIQUE && LIMITE_HISTORIQUE >= 100, `historique limité à ${LIMITE_HISTORIQUE} étapes (≥ 100)`);
+  const n = h.etapes[h.index].projet.mobilier.length;
+  h = reducteurHistorique(h, { type: "annuler" });
+  ok(h.etapes[h.index].projet.mobilier.length === n - 1, "Annuler");
+  h = reducteurHistorique(h, { type: "retablir" });
+  ok(h.etapes[h.index].projet.mobilier.length === n, "Rétablir");
+  h = reducteurHistorique(h, { type: "aller", index: 10 });
+  ok(h.index === 10, "saut direct à une étape de l'historique");
+  ok(decrireChangement(p, ajouterMobilier(p, "chaise", { x: 1, y: 1 })).startsWith("Meuble ajouté"), "étape nommée « Meuble ajouté »");
+  ok(decrireChangement(p, coupe!.projet) === "Mur coupé en deux", "étape nommée « Mur coupé en deux »");
+}
+
+console.log("\n— V1.3 : génie civil et PDF");
+{
+  const p = maisonCorrecte();
+  const f = appliquerProposition(p, { libelle: "Semelle", action: "fondation", params: { type: "semelle-filante", largeur: 0.6, profondeur: 0.8 }, etat: "proposee" });
+  ok(f.structure.fondation?.largeur === 0.6 && verifierProjet(f).ok, "proposition « fondation » appliquée");
+  const ch = appliquerProposition(p, { libelle: "Chaînages", action: "chainages", params: {}, etat: "proposee" });
+  ok(!!ch.structure.chainages?.horizontaux, "proposition « chaînages » appliquée");
+  const pdf = new TextDecoder("latin1").decode(creerPDF("Réponse génie civil", [{ texte: "Semelle filante : 60 cm × 30 cm, béton C25/30. ".repeat(80) }], "Pied"));
+  ok(pdf.startsWith("%PDF-1.4") && pdf.trimEnd().endsWith("%%EOF") && pdf.includes("/Type /Page"), "export PDF bien formé");
+}
+
+console.log("\n— V1.3 : mobilier du monde et meubles sur mesure");
+{
+  ok(MOBILIER.length >= 120, `${MOBILIER.length} meubles et ${DECORATION.length} objets de décoration au catalogue`);
+  for (const st of STYLES) ok(MOBILIER.filter((o) => o.styles?.includes(st)).length >= 3, `style « ${st} » représenté`);
+  for (const c of ["Bureau", "Chambre d'enfant", "Dressing", "Buanderie", "Extérieur", "Commerce", "Religieux et culturel", "Sport"]) ok(MOBILIER.some((o) => o.categorie === c), `catégorie « ${c} »`);
+  ok(rechercher(MOBILIER, "tatami").length > 0 && rechercher(MOBILIER, "lit enfant").length > 0, "recherche par mots-clés en français");
+  const perso = { id: "perso-banc-test", nom: "Banc test", categorie: "Mes meubles", largeur: 1.8, profondeur: 0.5, hauteur: 0.85, couleur: "#8a6a4a", solides: [{ t: "b" as const, c: [0, 0, 0] as [number, number, number], d: [1.8, 0.5, 0.45] as [number, number, number], col: "principal" }] };
+  enregistrerMeublesPerso([perso]);
+  const d = deposer(maisonCorrecte(), "perso-banc-test", { x: 2, y: 3 });
+  ok(!("erreur" in d) && d.projet.meublesPerso.length === 1, "un meuble sur mesure posé est recopié dans le projet");
+  ok(!("erreur" in d) && verifierProjet(d.projet).ok && verifierIdsCatalogue(d.projet).length === 0, "projet avec meuble sur mesure valide");
+  ok(!("erreur" in d) && genererIFC(d.projet).includes("Banc test"), "le meuble sur mesure part dans l'IFC");
+}
 
 console.log(echecs ? `\n${echecs} test(s) en échec` : "\nTous les tests unitaires passent");
 process.exit(echecs ? 1 : 0);

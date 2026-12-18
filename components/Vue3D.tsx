@@ -10,18 +10,20 @@
  * Repère three.js : X = est, Y = HAUT, Z = sud (donc z = -y du plan).
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Mur, Projet, Selection } from "@/lib/modele/schema";
 import { boiteEnglobante, coteExterieur, directionMur, morceauxDeMur, ouverturesDuMur, pointSurMur } from "@/lib/modele/geometrie";
 import { couleurMateriau } from "@/lib/vues/couleurs";
+import { chargerModele, modeleCharge } from "@/lib/catalogue/modeles3d";
 import {
   couleurFace,
   dimensionsMobilier,
   formeMobilier,
   localVersPlan,
   melanger,
+  objetCatalogue,
   trouverSol,
   typeFenetre,
   typePorte,
@@ -47,6 +49,7 @@ export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", 
     dessiner: () => void;
   } | null>(null);
   const premiereFois = useRef(true);
+  const [modeles, setModeles] = useState(0); // change quand un modèle 3D importé finit de charger
   const rappelSelection = useRef(onSelection);
   rappelSelection.current = onSelection;
 
@@ -131,7 +134,7 @@ export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", 
     const m = moteur.current;
     if (!m) return;
     viderGroupe(m.groupe);
-    construireBatiment(projet, selection, m.groupe);
+    construireBatiment(projet, selection, m.groupe, () => setModeles((n) => n + 1));
 
     // Premier affichage : on cadre la caméra sur le bâtiment
     if (premiereFois.current) {
@@ -139,7 +142,7 @@ export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", 
       cadrer(projet, m.camera, m.controles);
     }
     m.dessiner();
-  }, [projet, selection]);
+  }, [projet, selection, modeles]);
 
   // --- Couleur du fond (thème)
   useEffect(() => {
@@ -233,7 +236,7 @@ function textureSol(id: string): THREE.CanvasTexture | null {
 }
 
 /** Crée les objets 3D (murs, portes, fenêtres, dalles, sols des pièces, mobilier) */
-function construireBatiment(projet: Projet, selection: Selection, groupe: THREE.Group) {
+function construireBatiment(projet: Projet, selection: Selection, groupe: THREE.Group, modeleCharge3D: () => void) {
   const estSelectionne = (famille: string, id: string) => selection?.famille === famille && selection.id === id;
   const materiau = (couleur: string, choisi: boolean, opacite = 1) =>
     new THREE.MeshLambertMaterial({
@@ -382,6 +385,24 @@ function construireBatiment(projet: Projet, selection: Selection, groupe: THREE.
     const { solides } = formeMobilier(m);
     const alt = dimensionsMobilier(m).altitude;
     const angle = (m.rotation * Math.PI) / 180;
+    // Meuble importé (GLB/OBJ) : son modèle, s'il est chargé dans ce navigateur
+    const cle = projet.meublesPerso.find((p) => p.id === m.catalogueId)?.modele3d;
+    if (cle) {
+      const geos = modeleCharge(cle);
+      if (geos === undefined) chargerModele(cle, modeleCharge3D);
+      if (geos) {
+        const d = dimensionsMobilier(m);
+        const couleur = objetCatalogue(m.catalogueId)?.couleurs.principal ?? "#9a7b5a";
+        for (const g of geos) {
+          const mesh = new THREE.Mesh(g.clone(), materiau(couleur, choisi));
+          mesh.scale.set(d.largeur, d.hauteur, d.profondeur);
+          mesh.rotation.y = angle;
+          mesh.position.set(m.x, alt, -m.y);
+          ajouter(mesh, sel);
+        }
+        continue;
+      }
+    }
     for (const s of solides) {
       const centre = localVersPlan(m, s.cx, s.cy);
       const mat = materiau(s.couleur, choisi, s.opacite);

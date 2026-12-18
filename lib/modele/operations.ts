@@ -6,14 +6,16 @@
  * « annuler / rétablir » très simple : on garde les anciennes versions.
  */
 
-import type { Famille, Mobilier, Mur, Ouverture, Point, Projet, Selection } from "./schema";
+import type { Cote, Famille, Mobilier, Mur, Ouverture, Point, Projet, Selection, Texte } from "./schema";
 import {
   arrondi,
+  distance,
   boiteEnglobante,
   coteDuMur,
   longueurMur,
   pieceDuCote,
   pointDansPolygone,
+  pointSurMur,
   projeterSurMur,
   surfacePolygone,
 } from "./geometrie";
@@ -31,6 +33,7 @@ import {
   typeFenetre,
   typeMur,
   typePorte,
+  meublePersoSource,
 } from "../catalogue";
 
 /** Crée un identifiant unique, ex. « mur-k3x9 » */
@@ -86,6 +89,7 @@ export function projetExemple(): Projet {
       { id: "meuble-2", niveauId: n, catalogueId: "table-basse", x: 2.5, y: 2.35, rotation: 0 },
       { id: "meuble-3", niveauId: n, catalogueId: "plante-grande", x: 0.5, y: 3.5, rotation: 0 },
     ],
+    ...extrasVides(),
   };
 }
 
@@ -102,7 +106,13 @@ export function projetVide(): Projet {
     dalles: [],
     pieces: [],
     mobilier: [],
+    ...extrasVides(),
   };
+}
+
+/** Champs ajoutés en V1.3 (cotes, textes, structure, discussion, meubles perso), vides */
+export function extrasVides(): Pick<Projet, "cotes" | "textes" | "structure" | "discussion" | "meublesPerso"> {
+  return { cotes: [], textes: [], structure: {}, discussion: [], meublesPerso: [] };
 }
 
 /** Ajoute un mur entre deux points (par défaut : le type de mur courant du catalogue) */
@@ -208,6 +218,16 @@ export function deplacer(projet: Projet, famille: Famille, id: string, dx: numbe
     const el = projet.mobilier.find((e) => e.id === id);
     if (!el) return projet;
     return modifier(projet, "mobilier", id, { x: arrondi(el.x + dx), y: arrondi(el.y + dy) });
+  }
+  if (famille === "cotes") {
+    const el = projet.cotes.find((e) => e.id === id);
+    if (!el) return projet;
+    return modifier(projet, "cotes", id, { debut: bouge(el.debut), fin: bouge(el.fin) });
+  }
+  if (famille === "textes") {
+    const el = projet.textes.find((e) => e.id === id);
+    if (!el) return projet;
+    return modifier(projet, "textes", id, { position: bouge(el.position) });
   }
   return projet; // les ouvertures se déplacent le long de leur mur (voir l'éditeur)
 }
@@ -363,11 +383,9 @@ export function tourner(projet: Projet, id: string, delta: number): Projet {
 
 /** Duplique un meuble (la copie est décalée de 30 cm). Renvoie le projet et l'identifiant de la copie. */
 export function dupliquer(projet: Projet, famille: Famille, id: string): { projet: Projet; id: string | null } {
-  if (famille !== "mobilier") return { projet, id: null };
-  const m = projet.mobilier.find((x) => x.id === id);
-  if (!m) return { projet, id: null };
-  const copie: Mobilier = { ...m, id: nouvelId("meuble"), x: arrondi(m.x + 0.3), y: arrondi(m.y - 0.3) };
-  return { projet: { ...projet, mobilier: [...projet.mobilier, copie] }, id: copie.id };
+  const pp = copier(projet, famille, id);
+  if (!pp) return { projet, id: null };
+  return coller(projet, pp, 0.3, -0.3);
 }
 
 /**
@@ -377,6 +395,7 @@ export function dupliquer(projet: Projet, famille: Famille, id: string): { proje
 export function migrerProjet(projet: Projet): Projet {
   const mat = (nom: string) => trouverMateriau(nom)?.id ?? nom;
   return {
+    ...extrasVides(),
     ...projet,
     murs: projet.murs.map((m) => ({ ...m, materiau: mat(m.materiau) })),
     portes: projet.portes.map((o) => ({ ...o, materiau: mat(o.materiau) })),
@@ -429,7 +448,10 @@ export function deposer(projet: Projet, catalogueId: string, point: Point, toler
   if (!genre) return { erreur: "Élément inconnu du catalogue." };
 
   if (genre === "mobilier" || genre === "decoration") {
-    const nouveau = ajouterMobilier(projet, catalogueId, p);
+    let nouveau = ajouterMobilier(projet, catalogueId, p);
+    // Meuble sur mesure pas encore dans ce projet : on l'y recopie (le projet reste autonome)
+    const perso = meublePersoSource(catalogueId);
+    if (perso && !nouveau.meublesPerso.some((x) => x.id === catalogueId)) nouveau = { ...nouveau, meublesPerso: [...nouveau.meublesPerso, perso] };
     const m = nouveau.mobilier.at(-1)!;
     return { projet: nouveau, selection: { famille: "mobilier", id: m.id }, message: `${objetCatalogue(catalogueId)!.nom} posé.` };
   }
@@ -502,3 +524,120 @@ export function deposer(projet: Projet, catalogueId: string, point: Point, toler
 
 /** Dimensions affichables d'un meuble (pour le panneau) */
 export { dimensionsMobilier };
+
+// ---------------------------------------------------------------------------
+// V1.3 : cotes, textes, rasoir, gomme, presse-papiers
+// ---------------------------------------------------------------------------
+
+/** Ajoute une cote (ligne de dimension) entre deux points */
+export function ajouterCote(projet: Projet, debut: Point, fin: Point, decalage = 0.4): Projet {
+  const cote: Cote = { id: nouvelId("cote"), niveauId: niveauCourant(projet).id, debut, fin, decalage };
+  return { ...projet, cotes: [...projet.cotes, cote] };
+}
+
+/** Ajoute un texte libre */
+export function ajouterTexte(projet: Projet, position: Point, texte: string, taille = 0.25): Projet {
+  const t: Texte = { id: nouvelId("texte"), niveauId: niveauCourant(projet).id, position, texte: texte.slice(0, 300), taille };
+  return { ...projet, textes: [...projet.textes, t] };
+}
+
+/**
+ * Outil Rasoir : coupe un mur en deux au point de distance `d` depuis son début.
+ * Les portes et fenêtres suivent le morceau qui contient leur centre.
+ * Renvoie le projet et les identifiants des deux morceaux (ou null si la coupe est trop près d'un bout).
+ */
+export function couperMur(projet: Projet, murId: string, d: number): { projet: Projet; ids: [string, string] } | null {
+  const mur = projet.murs.find((m) => m.id === murId);
+  if (!mur) return null;
+  const L = longueurMur(mur);
+  if (d < 0.05 || d > L - 0.05) return null;
+  const c = pointSurMur(mur, d);
+  const point = { x: arrondi(c.x), y: arrondi(c.y) };
+  const a: Mur = { ...mur, id: nouvelId("mur"), fin: point };
+  const b: Mur = { ...mur, id: nouvelId("mur"), debut: point };
+  const reaffecter = (o: Ouverture): Ouverture => {
+    if (o.murId !== murId) return o;
+    return o.position <= d ? { ...o, murId: a.id } : { ...o, murId: b.id, position: arrondi(o.position - d) };
+  };
+  const i = projet.murs.findIndex((m) => m.id === murId);
+  const murs = [...projet.murs.slice(0, i), a, b, ...projet.murs.slice(i + 1)];
+  return {
+    projet: recadrerOuvertures({ ...projet, murs, portes: projet.portes.map(reaffecter), fenetres: projet.fenetres.map(reaffecter) }),
+    ids: [a.id, b.id],
+  };
+}
+
+/** Coupe une cote en deux (le Rasoir marche aussi sur les lignes de cote) */
+export function couperCote(projet: Projet, coteId: string, p: Point): Projet {
+  const c = projet.cotes.find((x) => x.id === coteId);
+  if (!c) return projet;
+  const L = distance(c.debut, c.fin);
+  const ux = (c.fin.x - c.debut.x) / L;
+  const uy = (c.fin.y - c.debut.y) / L;
+  const t = (p.x - c.debut.x) * ux + (p.y - c.debut.y) * uy;
+  if (t < 0.05 || t > L - 0.05) return projet;
+  const m = { x: arrondi(c.debut.x + ux * t), y: arrondi(c.debut.y + uy * t) };
+  return { ...projet, cotes: projet.cotes.flatMap((x) => (x.id === coteId ? [{ ...x, fin: m }, { ...x, id: nouvelId("cote"), debut: m }] : [x])) };
+}
+
+/** Outil Gomme : supprime plusieurs éléments d'un coup */
+export function supprimerPlusieurs(projet: Projet, elements: { famille: Famille; id: string }[]): Projet {
+  return elements.reduce((p, e) => supprimer(p, e.famille, e.id), projet);
+}
+
+/** Contenu du presse-papiers : une copie d'un élément (et des ouvertures d'un mur) */
+export type PressePapiers = { famille: Famille; element: unknown; ouvertures?: { famille: "portes" | "fenetres"; element: Ouverture }[] };
+
+export function copier(projet: Projet, famille: Famille, id: string): PressePapiers | null {
+  const el = (projet[famille] as { id: string }[]).find((e) => e.id === id);
+  if (!el) return null;
+  const res: PressePapiers = { famille, element: JSON.parse(JSON.stringify(el)) };
+  if (famille === "murs") {
+    res.ouvertures = [
+      ...projet.portes.filter((o) => o.murId === id).map((o) => ({ famille: "portes" as const, element: { ...o } })),
+      ...projet.fenetres.filter((o) => o.murId === id).map((o) => ({ famille: "fenetres" as const, element: { ...o } })),
+    ];
+  }
+  return res;
+}
+
+/**
+ * Colle le contenu du presse-papiers, décalé de (dx, dy).
+ * Une porte ou une fenêtre est recollée dans son mur, un peu plus loin s'il y a la place.
+ */
+export function coller(projet: Projet, pp: PressePapiers, dx = 0.5, dy = -0.5): { projet: Projet; id: string | null } {
+  const bouge = (p: Point) => ({ x: arrondi(p.x + dx), y: arrondi(p.y + dy) });
+  const f = pp.famille;
+  const prefixe: Record<Famille, string> = { murs: "mur", portes: "porte", fenetres: "fenetre", dalles: "dalle", pieces: "piece", mobilier: "meuble", cotes: "cote", textes: "texte" };
+  const id = nouvelId(prefixe[f]);
+  const el = { ...(pp.element as Record<string, unknown>), id } as Record<string, unknown>;
+  if (f === "portes" || f === "fenetres") {
+    const o = el as unknown as Ouverture;
+    const mur = projet.murs.find((m) => m.id === o.murId);
+    if (!mur) return { projet, id: null };
+    const L = longueurMur(mur);
+    const autres = [...projet.portes, ...projet.fenetres].filter((x) => x.murId === mur.id);
+    const libre = (pos: number) =>
+      pos - o.largeur / 2 >= 0.1 && pos + o.largeur / 2 <= L - 0.1 && autres.every((x) => Math.abs(x.position - pos) >= (x.largeur + o.largeur) / 2 + 0.1);
+    const essais = [1, -1, 2, -2, 3, -3].map((k) => arrondi(o.position + k * (o.largeur + 0.2)));
+    const pos = essais.find(libre);
+    if (pos === undefined) return { projet, id: null };
+    return { projet: { ...projet, [f]: [...projet[f], { ...o, position: pos }] }, id };
+  }
+  if (f === "murs") {
+    const m = el as unknown as Mur;
+    const mur: Mur = { ...m, debut: bouge(m.debut), fin: bouge(m.fin) };
+    const ouvertures = pp.ouvertures ?? [];
+    const p2: Projet = { ...projet, murs: [...projet.murs, mur] };
+    for (const o of ouvertures) p2[o.famille] = [...p2[o.famille], { ...o.element, id: nouvelId(o.famille === "portes" ? "porte" : "fenetre"), murId: id }];
+    return { projet: p2, id };
+  }
+  if (f === "pieces" || f === "dalles") {
+    const c = (el.contour as Point[]).map(bouge);
+    return { projet: { ...projet, [f]: [...projet[f], { ...el, contour: c }] }, id };
+  }
+  if (f === "mobilier") return { projet: { ...projet, mobilier: [...projet.mobilier, { ...(el as unknown as Mobilier), x: arrondi((el.x as number) + dx), y: arrondi((el.y as number) + dy) }] }, id };
+  if (f === "cotes") return { projet: { ...projet, cotes: [...projet.cotes, { ...(el as unknown as Cote), debut: bouge(el.debut as Point), fin: bouge(el.fin as Point) }] }, id };
+  if (f === "textes") return { projet: { ...projet, textes: [...projet.textes, { ...(el as unknown as Texte), position: bouge(el.position as Point) }] }, id };
+  return { projet, id: null };
+}

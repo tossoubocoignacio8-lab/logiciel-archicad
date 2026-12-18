@@ -213,7 +213,42 @@ export function dessinerPlan(projet: Projet, tailleTexte = 0.28, pal: PalettePla
     );
   }
 
+  // 8. Cotes et textes libres (outils Cotation et Texte)
+  for (const c of projet.cotes ?? []) parties.push(dessinerCote(c, tailleTexte, pal));
+  for (const t of projet.textes ?? []) {
+    parties.push(
+      `<text x="${n(t.position.x)}" y="${n(-t.position.y)}" font-size="${n(t.taille)}" font-family="${POLICE}" fill="${pal.texte}" data-texte="${echapper(t.id)}">${echapper(t.texte)}</text>`,
+    );
+  }
+
   return parties.join("\n");
+}
+
+/** Une cote : ligne décalée, petits traits obliques aux extrémités et longueur au milieu */
+function dessinerCote(c: { debut: Point; fin: Point; decalage: number }, tailleTexte: number, pal: PalettePlan): string {
+  const L = Math.hypot(c.fin.x - c.debut.x, c.fin.y - c.debut.y);
+  if (L < 1e-6) return "";
+  const ux = (c.fin.x - c.debut.x) / L;
+  const uy = (c.fin.y - c.debut.y) / L;
+  const nx = -uy * c.decalage;
+  const ny = ux * c.decalage;
+  const a = { x: c.debut.x + nx, y: c.debut.y + ny };
+  const b = { x: c.fin.x + nx, y: c.fin.y + ny };
+  const t = 0.01 * pal.epaisseur;
+  const dx = (ux - uy) * 0.06; // trait oblique à 45° (direction u + normale)
+  const dy = (uy + ux) * 0.06;
+  const tic = (p: Point) => `<line x1="${n(p.x - dx)}" y1="${n(-(p.y - dy))}" x2="${n(p.x + dx)}" y2="${n(-(p.y + dy))}" stroke="${pal.traits}" stroke-width="${n(t * 1.6)}"/>`;
+  const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  let angle = (-Math.atan2(uy, ux) * 180) / Math.PI;
+  if (angle > 90 || angle < -90) angle += 180;
+  return [
+    `<line x1="${n(c.debut.x)}" y1="${n(-c.debut.y)}" x2="${n(a.x)}" y2="${n(-a.y)}" stroke="${pal.traits}" stroke-width="${n(t * 0.6)}"/>`,
+    `<line x1="${n(c.fin.x)}" y1="${n(-c.fin.y)}" x2="${n(b.x)}" y2="${n(-b.y)}" stroke="${pal.traits}" stroke-width="${n(t * 0.6)}"/>`,
+    `<line x1="${n(a.x)}" y1="${n(-a.y)}" x2="${n(b.x)}" y2="${n(-b.y)}" stroke="${pal.traits}" stroke-width="${n(t)}"/>`,
+    tic(a),
+    tic(b),
+    `<text x="${n(m.x + nx * 0.25)}" y="${n(-(m.y + ny * 0.25))}" font-size="${n(tailleTexte * 0.85)}" text-anchor="middle" font-family="${echapper(pal.policeCotes)}" fill="${pal.texte}" transform="rotate(${n(angle)} ${n(m.x + nx * 0.25)} ${n(-(m.y + ny * 0.25))})">${formatM(L)}</text>`,
+  ].join("");
 }
 
 /** Symbole d'une porte selon son fonctionnement (battant, coulissant, garage...) */

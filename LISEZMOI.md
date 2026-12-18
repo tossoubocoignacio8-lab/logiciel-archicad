@@ -1,4 +1,4 @@
-# Ossature — atelier d'architecture piloté par l'IA (version 1.2)
+# Ossature — atelier d'architecture piloté par l'IA (version 1.3)
 
 **Ossature** est un logiciel d'architecture en ligne. On y conçoit un bâtiment
 en 2D et en 3D, **à la main** ou **en le décrivant à l'IA**, qui est le moteur
@@ -22,6 +22,18 @@ met automatiquement à jour la 3D, les façades, la coupe et l'export IFC.
 17 fenêtres, 20 matériaux, 21 sols, 14 revêtements muraux, 41 meubles, 19 objets de décoration)
 qu'on glisse sur le plan, et un **espace de travail personnalisable** (5 thèmes, couleurs, disposition).
 
+**Nouveau en version 1.3** :
+- une **nouvelle barre d'outils** (colonne d'icônes, bulles avec raccourci, variantes par appui long ou clic droit),
+  de nouveaux outils (**Cotation**, **Texte**, **Main**, **Zoom**, **Rasoir**, **Gomme**), copier/couper/coller
+  et un panneau **Historique** (150 étapes nommées) ;
+- une **IA minutieuse** : chaque plan est contrôlé par un **vérificateur géométrique** (chevauchements, fenêtres
+  dans les murs extérieurs, dégagements, accès, surfaces…), corrigé automatiquement, puis renvoyé à l'IA
+  si des erreurs restent ; un **rapport de vérification** s'affiche, et les erreurs sont entourées en rouge
+  pendant que vous dessinez ;
+- une **discussion génie civil** (fondations, béton armé, assainissement, métrés…) avec formulaire d'étude de sol ;
+- du **mobilier du monde entier** (10 styles, 8 nouvelles catégories, 123 meubles au total), des filtres,
+  un générateur de **meuble sur mesure** et l'**import de modèles 3D** (GLB / OBJ).
+
 ---
 
 ## 1. Utiliser Ossature
@@ -30,20 +42,43 @@ En haut de l'écran, deux **modes de travail** :
 
 ### Mode « Je dessine »
 
-À gauche, les **outils** (la lettre entre parenthèses est le raccourci clavier) :
+À gauche (ou en haut, selon vos réglages), la **barre d'outils** : une colonne d'icônes. Survolez une icône
+pour voir son nom et son raccourci. Un **petit triangle** dans le coin signale un groupe : **appui long** ou
+**clic droit** ouvre ses variantes (types de murs, de portes, de fenêtres, de meubles ; Sélection ↔ Déplacer ;
+Main ↔ Zoom). L'outil actif est surligné de la couleur d'accent du thème.
 
-| Outil | Ce qu'il fait |
+| Outil | Touche | Ce qu'il fait |
+|---|---|---|
+| **Sélection** | V | Cliquez sur un élément pour voir et modifier ses propriétés. Glissez-le pour le déplacer, tirez ses poignées. Glisser dans le vide déplace la vue. |
+| **Déplacer** | M | Glissez directement un mur, une pièce, une porte, une fenêtre, une cote ou un texte. Quand un mur bouge, les murs et les pièces qui le touchent suivent. |
+| **Mur** | W | Cliquez le début puis la fin : les murs s'enchaînent. Double-clic, clic droit ou Échap pour arrêter. |
+| **Porte** / **Fenêtre** | D / F | Cliquez sur un mur pour y poser une porte ou une fenêtre (du type choisi). |
+| **Pièce** | R | Cliquez les coins, puis le premier point (ou double-clic / Entrée) pour la fermer. |
+| **Mobilier** | B | Chaque clic pose le meuble choisi dans les variantes (lit, canapé, table…). |
+| **Cotation** | Q | Deux clics : une ligne de cote avec sa longueur. |
+| **Texte** | T | Un clic, puis tapez le texte (annotation sur le plan). |
+| **Main** | H (ou Espace maintenu) | Déplace la vue. |
+| **Zoom** | Z | Clic = zoom avant, Alt+clic = zoom arrière. |
+| **Coupe** | S | Deux points : la ligne de coupe A–A' apparaît et l'onglet « Coupe » s'ouvre. |
+| **Rasoir** | C | Cliquez sur un mur (ou une cote) : il est coupé en deux à cet endroit. Les ouvertures suivent leur morceau. |
+| **Gomme** | E | Cliquez sur un élément pour l'effacer, ou glissez pour effacer tout ce que vous touchez (une seule étape d'historique). |
+
+**Autres raccourcis** :
+
+| Raccourci | Action |
 |---|---|
-| **Sélection** (V) | Cliquez sur un élément pour voir et modifier ses propriétés. Glissez-le pour le déplacer, tirez ses poignées (bouts de mur, coins de pièce). Glisser dans le vide déplace la vue. |
-| **Déplacer** (D) | Glissez directement un mur, une pièce, une porte ou une fenêtre. Quand un mur bouge, les murs et les pièces qui le touchent suivent. |
-| **Mur** (M) | Cliquez le début puis la fin : les murs s'enchaînent. Double-clic, clic droit ou Échap pour arrêter. |
-| **Porte** (P) / **Fenêtre** (F) | Cliquez sur un mur pour y poser une porte ou une fenêtre (du type choisi dans la Bibliothèque). |
-| **Pièce** (R) | Cliquez les coins de la pièce, puis le premier point (ou double-clic / Entrée) pour la fermer. Son nom et sa surface s'affichent. |
-| **Coupe** (C) | Cliquez deux points : la ligne de coupe A–A' apparaît et l'onglet « Coupe » s'ouvre. On regarde du côté des flèches. |
-| **Supprimer** (X) | Cliquez sur un élément pour l'effacer. |
+| Ctrl+Z | Annuler |
+| Ctrl+Y ou Ctrl+Maj+Z | Rétablir |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copier / couper / coller l'élément sélectionné (un mur est copié avec ses portes et fenêtres) |
+| Ctrl+D | Dupliquer |
+| Suppr | Effacer l'élément sélectionné |
+| O / Maj+O | Tourner le meuble sélectionné de +15° / −15° |
+| Échap | Arrêter le dessin en cours, désélectionner |
 
-- **Annuler / rétablir** : boutons en haut, ou **Ctrl+Z** / **Ctrl+Y**.
-- **Suppr** efface l'élément sélectionné.
+- **Annuler / rétablir** : aussi avec les flèches en haut de l'écran.
+- **Historique** (3e onglet du panneau de droite) : la liste des étapes nommées (« Mur ajouté », « Porte déplacée »,
+  « Mur coupé en deux », « Plan généré par l'IA »…). Cliquez sur une étape pour revenir à ce moment ; une nouvelle
+  modification efface alors les étapes suivantes. Les 150 dernières étapes sont gardées (pendant la session).
 - **Aimantation** (en bas) : les points s'accrochent à la trame (10 cm par défaut, réglable), aux bouts des murs, et les murs à l'horizontale/verticale.
 - **Molette** : zoom. Boutons **+ / − / ⤢** en haut à droite du plan.
 - **Panneau des propriétés** : propriétés de l'élément choisi. Sans sélection : informations du projet et bouton « Créer la dalle de sol sous les murs ».
@@ -72,8 +107,22 @@ En haut de l'écran, deux **modes de travail** :
 - Sans glisser (écran tactile) : **cliquez la vignette, puis le plan** (Maj+clic pour en poser plusieurs, Échap pour arrêter).
   Cliquer un type de mur, de porte ou de fenêtre le choisit pour l'outil correspondant.
 - **Meubles** : glissez-les pour les déplacer ; tirez la **poignée ronde** pour les tourner (par pas de 15°,
-  rotation libre avec **Maj**) ; touche **T** = +15°, **Maj+T** = −15°, **Ctrl+D** = dupliquer.
+  rotation libre avec **Maj**) ; touche **O** = +15°, **Maj+O** = −15°, **Ctrl+D** = dupliquer.
 - Le bouton **‹** replie la Bibliothèque ou les Propriétés pour agrandir le plan.
+- **Filtres** (mobilier et décoration) : par **pièce** (chambre, salon, bureau, buanderie, commerce, espace de prière…),
+  par **style** (scandinave, japonais, industriel, marocain, africain contemporain, classique français, américain,
+  méditerranéen, tropical, minimaliste) et par **largeur**. Ils se combinent avec la recherche.
+- **Mes meubles** (dernier onglet) :
+  - **Meuble sur mesure** : décrivez un meuble en français (« banc en bois de 1,80 m avec dossier »), donnez si
+    vous voulez ses dimensions en cm, puis « Créer le meuble ». L'IA le dessine en volumes simples ; il est vérifié
+    puis rangé dans « Mes meubles ».
+  - **Importer un modèle 3D** (.glb, .gltf en un seul fichier, ou .obj ; **5 Mo au maximum**). Cochez la case
+    sur les droits d'utilisation : n'importez que vos créations ou des modèles dont la licence le permet (CC0,
+    CC-BY en citant l'auteur…). Le fichier reste **dans ce navigateur** : le modèle s'affiche en 3D, mais le plan,
+    les façades et l'IFC utilisent sa boîte englobante. Les unités sont devinées (un modèle de plus de 10 m est
+    considéré en centimètres) : ajustez les dimensions après l'avoir posé.
+  - Ces meubles sont gardés dans le navigateur et **recopiés dans le projet** dès qu'on les pose (un projet
+    exporté en .json les contient ; seul le fichier 3D importé ne voyage pas).
 
 Tout ce qui est posé apparaît dans le **plan 2D** (symboles d'architecte : sens d'ouverture des portes,
 vantaux des fenêtres, volets, hachures d'isolant), en **3D**, sur les **façades** et dans l'**export IFC**.
@@ -83,13 +132,57 @@ vantaux des fenêtres, volets, hachures d'isolant), en **3D**, sur les **façade
 1. Cliquez sur **L'IA conçoit**.
 2. Décrivez le projet en français, par exemple :
    *« maison de plain-pied de 120 m², 3 chambres, salon ouvert sur la cuisine, 2 salles d'eau »*.
-3. Cliquez sur **Concevoir le plan** (10 secondes à 2 minutes).
+3. Cliquez sur **Concevoir le plan** (10 secondes à 3 minutes, vérification comprise).
 4. L'IA dessine le plan complet puis vous rend la main en **mode vérification** (bandeau orange) :
    modifiez à la main avec les outils, ou redemandez à l'IA. « Refuser la proposition » revient au plan précédent.
+   L'onglet **Vérification** montre le rapport du vérificateur (voir plus bas).
 
 L'IA connaît le catalogue : elle choisit les types de murs, portes, fenêtres et sols, et **meuble les pièces
 si vous le demandez** (« maison meublée… »). En mode « Je dessine », la zone **Demander à l'IA** comprend
 aussi « mets du carrelage 60×60 dans le salon » ou « meuble la chambre 1 ».
+
+### Le rapport de vérification (IA minutieuse)
+
+Chaque plan est contrôlé par un **vérificateur écrit en code** (pas par l'IA), qui teste :
+
+- murs sans doublon ni croisement ; portes et fenêtres entièrement dans leur mur, à 10 cm au moins des angles,
+  sans se chevaucher ; **fenêtres seulement dans les murs extérieurs** ;
+- meubles entièrement dans leur pièce, hors des murs, sans chevauchement, ne bloquant ni le débattement d'une
+  porte ni une fenêtre ; **dégagements** : 70 cm de chaque côté d'un lit, 1 m devant la cuisine, 60 cm devant
+  WC, douche et baignoire, 70 cm devant lavabo, armoire et bureau ; **passages de 90 cm** entre les portes ;
+- chaque pièce a une porte, chambres et séjour une fenêtre ; chambre ≥ 9 m², séjour ≥ 18 m² ;
+  toutes les pièces accessibles depuis l'entrée ; salle d'eau proche des chambres.
+
+Quand **l'IA** propose un plan : vérification → **corrections automatiques par le code** (recalage d'une
+ouverture, fenêtre déplacée vers un mur extérieur, porte ou fenêtre ajoutée, meuble replacé contre un mur…)
+→ s'il reste des erreurs, elles sont **renvoyées à l'IA** avec leur liste précise (jusqu'à 3 tours, avec le
+modèle rapide). L'onglet **Vérification** (2e onglet à droite) montre alors : ✓ les contrôles réussis,
+⚠ les problèmes restants (cliquez dessus : le plan zoome sur l'endroit), et la liste des corrections faites
+avec leur motif. Le bouton **Corriger automatiquement** relance les corrections du code.
+
+En mode **Je dessine**, la vérification tourne en continu : les éléments en erreur sont **entourés en rouge**
+sur le plan (survolez-les pour lire l'explication) et une pastille sur l'onglet Vérification en donne le nombre.
+Les surfaces minimales n'y sont qu'un avertissement (un studio peut avoir moins de 18 m²).
+
+### La discussion génie civil
+
+4e onglet du panneau de droite. Un assistant expert (même IA que pour les plans), qui **connaît votre projet**
+(murs, pièces, surfaces, étude de sol) et répond en français sur : étude de sol, fondations, structure, béton
+armé, maçonnerie, toiture, assainissement, voirie, métrés et devis, planning, pathologies, en s'appuyant sur les
+Eurocodes, les DTU et la pratique courante au Bénin et en Afrique de l'Ouest.
+
+- **Étude de sol** : dépliez le formulaire et notez les résultats de votre rapport (type de sol, contrainte
+  admissible, nappe, essais SPT, pénétromètre, pressiomètre, granulométrie, limites d'Atterberg). L'assistant
+  s'en sert pour ses réponses.
+- **Propositions** : l'assistant peut proposer une modification (fondation, chaînages, type des murs extérieurs
+  ou des cloisons, épaisseur de dalle, hauteur des murs). **Rien n'est appliqué sans votre confirmation** ;
+  une proposition appliquée est une étape d'historique (donc annulable).
+- La discussion est **enregistrée avec le projet** (et dans l'export .json). Chaque réponse s'exporte en
+  **texte (.txt)** ou en **PDF simple**.
+- **Limites** : ce sont des **estimations indicatives**. Elles ne remplacent ni une étude géotechnique réalisée
+  par un laboratoire agréé, ni la vérification des calculs par un ingénieur structure qualifié (rappel affiché
+  en permanence). L'IA peut se tromper : vérifiez les chiffres. Les réponses prennent 5 à 60 secondes et
+  consomment le même quota gratuit que la conception de plans.
 
 ### Personnaliser mon espace
 
@@ -187,7 +280,7 @@ Tout ce qui parle à l'IA est dans **un seul fichier** : `lib/ia/fournisseur.ts`
 | `app/page.tsx`, `app/layout.tsx` | La page web (elle affiche l'éditeur ; le cadre applique le thème avant l'affichage). |
 | `app/personnaliser/page.tsx` | La page « Personnaliser mon espace ». |
 | `app/globals.css` | L'apparence : tout passe par des **variables CSS** (`--fond`, `--accent`, `--rayon`…). |
-| `catalogue/*.json` | **Le catalogue** (données, sans code) : `murs.json`, `portes.json`, `fenetres.json`, `materiaux.json`, `sols.json`, `revetements-muraux.json`, `mobilier.json`, `decoration.json`, et `formes.json` (la forme 3D des meubles). |
+| `catalogue/*.json` | **Le catalogue** (données, sans code) : `murs.json`, `portes.json`, `fenetres.json`, `materiaux.json`, `sols.json`, `revetements-muraux.json`, `mobilier.json`, `decoration.json`, et `formes.json` (la forme 3D des meubles). `mobilier-monde.json` et `formes-monde.json` sont produits par `outils/generer_catalogue_monde.py`. |
 | `lib/catalogue/index.ts` | Lit et vérifie le catalogue ; recherche, couleurs, couches des murs, formes des meubles. |
 | `lib/espace/themes.ts` | Les 5 thèmes, le calcul des couleurs et des contrastes, l'import/export. |
 | `lib/espace/useEspace.ts` | Les préférences d'affichage partagées par l'éditeur et la page Personnaliser. |
@@ -201,6 +294,17 @@ Tout ce qui parle à l'IA est dans **un seul fichier** : `lib/ia/fournisseur.ts`
 | `components/PanneauProprietes.tsx` | Le panneau des propriétés (à droite). |
 | `components/PanneauIA.tsx` | Les zones de saisie pour l'IA. |
 | `components/Icones.tsx` | Les icônes et le logo. |
+| `components/BarreOutils.tsx` | La barre d'outils (groupes, variantes, raccourcis). |
+| `components/RapportVerification.tsx` | L'onglet « Vérification ». |
+| `components/PanneauHistorique.tsx` | L'onglet « Historique ». |
+| `components/PanneauGenieCivil.tsx` | L'onglet « Génie civil » (discussion, étude de sol, exports). |
+| `lib/verification/` | **Le vérificateur de plans** (`verifier.ts`), les règles des meubles (`regles.ts`), les corrections automatiques (`corriger.ts`). |
+| `lib/historique.ts` | Annuler / rétablir et les noms des étapes. |
+| `lib/genie-civil/index.ts` | Résumé du projet pour l'assistant, application des propositions. |
+| `lib/ia/genie-civil.ts`, `app/api/discussion/route.ts` | L'assistant génie civil (côté serveur). |
+| `lib/ia/meuble.ts`, `app/api/meuble/route.ts` | Le générateur de meubles sur mesure (côté serveur). |
+| `lib/catalogue/modeles3d.ts` | Les modèles 3D importés (gardés dans le navigateur). |
+| `lib/export/pdf.ts` | Un petit générateur de PDF (texte simple). |
 | `lib/modele/schema.ts` | **Le modèle de bâtiment** (format JSON + vérifications Zod). |
 | `lib/modele/geometrie.ts` | Calculs : longueurs, surfaces, intersections… |
 | `lib/modele/operations.ts` | Ajouter, modifier, déplacer, supprimer des éléments. |
@@ -359,21 +463,23 @@ python outils/verifier_ifc.py mon-projet.ifc
 
 ---
 
-## 5. Ce qui est simplifié dans cette version 1.2
+## 5. Ce qui est simplifié dans cette version 1.3
 
 - **Un seul niveau** (plain-pied). Le format prévoit déjà plusieurs niveaux.
 - **Jonctions de murs** : chaque mur est prolongé d'une demi-épaisseur à ses extrémités pour fermer les angles (pas de calcul de jonction exact).
 - **Surfaces** : calculées sur le contour de la pièce tel qu'il est dessiné (en général l'axe des murs), et non sur la surface habitable exacte.
 - **Façades et coupe** : dessin en aplats (sans ombres ni perspective), algorithme simple « du plus loin au plus proche ».
-- **Portes, fenêtres et meubles** : volumes simples (boîtes et cylindres), sans modèle 3D détaillé ni texture photo :
-  c'est voulu, pour rester fluide sur un petit ordinateur. Les motifs des sols (carreaux, lames…) sont dessinés par le programme.
-- **Revêtements muraux** : une couleur et un motif sur la face du mur (en 2D, en 3D et sur les façades), sans épaisseur dessinée.
-- **Mobilier IFC** : exporté en volumes simples ; la rotation est gérée, pas les objets suspendus en détail.
-- **Pas de toit, d'escalier ni de cotations automatiques.**
+- **Portes, fenêtres et meubles** : volumes simples (boîtes et cylindres), sans texture photo : c'est voulu, pour rester fluide sur un petit ordinateur.
+- **Modèles 3D importés** : couleur unie (textures ignorées), gardés seulement dans le navigateur où ils ont été importés ; boîte englobante dans le plan, les façades et l'IFC.
+- **Vérificateur** : règles de bon sens (dégagements, surfaces, accès), pas une vérification réglementaire complète (PMR, sécurité incendie…). Le « passage de 90 cm » est testé sur une grille de 5 cm. Les corrections automatiques déplacent ou retirent un meuble en dernier recours.
+- **Cotations** : posées à la main (pas de cotation automatique) ; elles ne suivent pas les murs quand ceux-ci bougent.
+- **Historique** : gardé pendant la session (il repart de zéro au rechargement de la page) ; la discussion génie civil et l'étude de sol ne sont pas concernées par Annuler.
+- **Génie civil** : réponses indicatives de l'IA, PDF en texte simple (sans images ni tableaux), 6 types de propositions applicables.
+- **Pas de toit ni d'escalier.**
 - **Sauvegarde** uniquement dans le navigateur (et export .json manuel).
 
 ## 6. Feuille de route
 
-- **V2** : plusieurs étages, toits, escaliers, cotations, sauvegarde en ligne (comptes utilisateurs), import de modèles 3D (glTF) libres de droits.
-- **V3** : planches PDF mises en page, nomenclatures (portes, fenêtres, surfaces), rendus réalistes, visite animée.
-- **V4** : vérification des normes par l'IA (accessibilité PMR, surfaces minimales, réglementation thermique…).
+- **V2** : plusieurs étages, toits, escaliers, cotations automatiques, sauvegarde en ligne (comptes utilisateurs), modèles 3D importés partagés entre ordinateurs.
+- **V3** : planches PDF mises en page, nomenclatures (portes, fenêtres, surfaces), métrés automatiques, rendus réalistes.
+- **V4** : vérification réglementaire plus poussée (accessibilité PMR, réglementation thermique, sécurité incendie), descente de charges détaillée.

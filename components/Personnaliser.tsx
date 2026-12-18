@@ -200,6 +200,16 @@ export default function Personnaliser() {
               onChange={(v) => modifier({ barreOutils: v })}
             />
             <Choix
+              nom="icones"
+              valeur={prefs.tailleIcones}
+              options={[
+                { v: "petite", libelle: "Petites icônes" },
+                { v: "moyenne", libelle: "Icônes moyennes" },
+                { v: "grande", libelle: "Grandes icônes" },
+              ]}
+              onChange={(v) => modifier({ tailleIcones: v })}
+            />
+            <Choix
               nom="proprietes"
               valeur={prefs.proprietes}
               options={[
@@ -337,12 +347,14 @@ function ApercuAtelier({ prefs }: { prefs: Preferences }) {
   const pas = prefs.pasGrille < 0.25 ? 0.5 : prefs.pasGrille;
   const outils = ["selection", "mur", "porte", "fenetre", "piece"] as const;
   const barre = (horizontale: boolean) => (
-    <nav className={`outils${horizontale ? " horizontale" : ""}`}>
+    <nav className={`barre-outils${horizontale ? " horizontale" : ""}`}>
       {outils.map((o, i) => (
-        <button key={o} type="button" className={i === 1 ? "actif" : ""} tabIndex={-1}>
-          {Icone[o]()}
-          <span>{{ selection: "Sélection", mur: "Mur", porte: "Porte", fenetre: "Fenêtre", piece: "Pièce" }[o]}</span>
-        </button>
+        <div key={o} className="groupe-outil">
+          <button type="button" className={`outil-btn${i === 1 ? " actif" : ""}`} tabIndex={-1}>
+            {Icone[o]()}
+            {i > 0 && i < 4 && <span className="triangle" />}
+          </button>
+        </div>
       ))}
     </nav>
   );

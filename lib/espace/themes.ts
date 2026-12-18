@@ -41,6 +41,7 @@ export const PreferencesSchema = z.object({
   bordures: z.enum(["fines", "epaisses"]).default("fines"),
   policeCotes: z.enum(["normale", "chasse-fixe"]).default("normale"),
   barreOutils: z.enum(["gauche", "haut"]).default("gauche"),
+  tailleIcones: z.enum(["petite", "moyenne", "grande"]).default("moyenne"),
   proprietes: z.enum(["droite", "gauche"]).default("droite"),
   biblioRepliee: z.boolean().default(false),
   proprietesRepliee: z.boolean().default(false),
@@ -220,6 +221,7 @@ export function calculerVariables(p: Preferences): Variables {
     "--bordure-largeur": epaisses ? "2px" : "1px",
     "--police-cotes": p.policeCotes === "chasse-fixe" ? `"JetBrains Mono", "Cascadia Mono", Consolas, "Courier New", monospace` : "inherit",
     "--taille-texte": `${p.tailleTexte}px`,
+    "--taille-icone": p.tailleIcones === "petite" ? "16px" : p.tailleIcones === "grande" ? "24px" : "20px",
     "--espace": p.densite === "compacte" ? "0.72" : p.densite === "aeree" ? "1.3" : "1",
     "--ombre": luminance(c.panneau) < 0.2 ? "0 8px 24px rgba(0,0,0,.55)" : "0 8px 24px rgba(20,40,60,.15)",
   };

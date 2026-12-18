@@ -10,11 +10,49 @@
  *   - on GLISSE une vignette sur le plan pour la poser,
  *     ou on CLIQUE dessus puis sur le plan (pratique sur écran tactile).
  * Pour les murs, portes et fenêtres, un clic choisit aussi le type utilisé par l'outil correspondant.
+ *
+ * V1.3 : filtres par pièce, par style et par largeur (mobilier et décoration),
+ * et un onglet « Mes meubles » : meubles « sur mesure » dessinés par l'IA et modèles
+ * GLB / OBJ importés. Ils sont gardés dans ce navigateur (localStorage + IndexedDB)
+ * et recopiés dans le projet dès qu'on les pose.
  */
 
-import { memo, useMemo, useState } from "react";
+const CLE_MES_MEUBLES = "ossature-mes-meubles";
+
+function lireMesMeubles(): MeublePerso[] {
+  try {
+    const t = localStorage.getItem(CLE_MES_MEUBLES);
+    return t ? (JSON.parse(t) as MeublePerso[]) : [];
+  } catch {
+    return [];
+  }
+}
+function ecrireMesMeubles(liste: MeublePerso[]) {
+  try {
+    localStorage.setItem(CLE_MES_MEUBLES, JSON.stringify(liste));
+  } catch {
+    /* stockage plein ou bloqué : tant pis, le meuble reste dans le projet */
+  }
+}
+
+/** Filtres de largeur proposés (en mètres) */
+const LARGEURS: { libelle: string; min: number; max: number }[] = [
+  { libelle: "Toutes largeurs", min: 0, max: 99 },
+  { libelle: "Moins de 60 cm", min: 0, max: 0.6 },
+  { libelle: "60 cm à 1 m", min: 0.6, max: 1.0 },
+  { libelle: "1 m à 1,6 m", min: 1.0, max: 1.6 },
+  { libelle: "1,6 m à 2,2 m", min: 1.6, max: 2.2 },
+  { libelle: "Plus de 2,2 m", min: 2.2, max: 99 },
+];
+
+import { memo, useEffect, useMemo, useState } from "react";
+import type { MeublePerso } from "@/lib/modele/schema";
+import { analyserModele, enregistrerFichierModele, TAILLE_MAX_MODELE } from "@/lib/catalogue/modeles3d";
 import {
   BIBLIOTHEQUES,
+  enregistrerMeublesPerso,
+  piecesDe,
+  STYLES,
   couchesDuMur,
   formeMobilier,
   MATERIAUX,
@@ -37,19 +75,116 @@ type Props = {
   actifs: string[];
   desactive?: boolean;
   onChoisir: (genre: Genre, id: string) => void;
+  /** Meubles sur mesure déjà présents dans le projet */
+  meublesProjet?: MeublePerso[];
+  onMessage?: (texte: string, erreur?: boolean) => void;
 };
 
-export default function Bibliotheque({ genre, onGenre, actifs, desactive, onChoisir }: Props) {
+const PIECES = [...new Set([...BIBLIOTHEQUES[0].elements, ...BIBLIOTHEQUES[1].elements].flatMap((e) => piecesDe(e)))].sort((a, b) => a.localeCompare(b, "fr"));
+
+export default function Bibliotheque({ genre, onGenre, actifs, desactive, onChoisir, meublesProjet = [], onMessage }: Props) {
   const [texte, setTexte] = useState("");
   const [categorie, setCategorie] = useState<string | null>(null);
+  const [piece, setPiece] = useState("");
+  const [style, setStyle] = useState("");
+  const [largeur, setLargeur] = useState(0);
+  const [perso, setPerso] = useState(false); // onglet « Mes meubles »
+  const [mesMeubles, setMesMeubles] = useState<MeublePerso[]>([]);
+
+  // « Mes meubles » de ce navigateur, + ceux du projet (ouverts depuis un fichier)
+  useEffect(() => {
+    const l = lireMesMeubles();
+    enregistrerMeublesPerso(l);
+    setMesMeubles(l);
+  }, []);
+  const tousPerso = useMemo(() => {
+    const ids = new Set(mesMeubles.map((m) => m.id));
+    return [...mesMeubles, ...meublesProjet.filter((m) => !ids.has(m.id))];
+  }, [mesMeubles, meublesProjet]);
+  const ajouterMeuble = (m: MeublePerso) => {
+    enregistrerMeublesPerso([m]);
+    const l = [m, ...mesMeubles.filter((x) => x.id !== m.id)].slice(0, 60);
+    setMesMeubles(l);
+    ecrireMesMeubles(l);
+  };
+  const retirerMeuble = (id: string) => {
+    const l = mesMeubles.filter((x) => x.id !== id);
+    setMesMeubles(l);
+    ecrireMesMeubles(l);
+  };
 
   const biblio = BIBLIOTHEQUES.find((b) => b.genre === genre) ?? BIBLIOTHEQUES[0];
+  const meubles = genre === "mobilier" || genre === "decoration";
+  const filtrer = (e: (typeof biblio.elements)[number], g: Genre) => {
+    if (g !== "mobilier" && g !== "decoration") return !piece && !style && !largeur;
+    if (piece && !piecesDe(e).includes(piece)) return false;
+    if (style && !(e.styles ?? []).includes(style)) return false;
+    const L = LARGEURS[largeur];
+    if (largeur && !(e.largeur !== undefined && e.largeur >= L.min && e.largeur < L.max)) return false;
+    return true;
+  };
   // Une recherche porte sur TOUS les genres ; sinon on montre le genre choisi
   const resultats = useMemo(() => {
-    if (texte.trim()) return BIBLIOTHEQUES.flatMap((b) => rechercher(b.elements, texte).map((e) => ({ ...e, genre: b.genre })));
-    return biblio.elements.filter((e) => !categorie || e.categorie === categorie).map((e) => ({ ...e, genre: biblio.genre }));
-  }, [texte, biblio, categorie]);
+    if (texte.trim()) return BIBLIOTHEQUES.flatMap((b) => rechercher(b.elements, texte).filter((e) => filtrer(e, b.genre)).map((e) => ({ ...e, genre: b.genre })));
+    return biblio.elements.filter((e) => (!categorie || e.categorie === categorie) && filtrer(e, biblio.genre)).map((e) => ({ ...e, genre: biblio.genre }));
+  }, [texte, biblio, categorie, piece, style, largeur]); // eslint-disable-line react-hooks/exhaustive-deps
   const categories = useMemo(() => [...new Set(biblio.elements.map((e) => e.categorie))], [biblio]);
+  const filtresActifs = !!(piece || style || largeur);
+
+  if (perso) {
+    return (
+      <div className="bibliotheque" data-testid="bibliotheque">
+        <div className="biblio-genres" role="tablist">
+          <button type="button" role="tab" aria-selected={false} onClick={() => setPerso(false)}>
+            ← Catalogue
+          </button>
+          <button type="button" role="tab" aria-selected className="actif" data-testid="onglet-mes-meubles">
+            Mes meubles
+          </button>
+        </div>
+        <MesMeubles desactive={desactive} onAjouter={ajouterMeuble} onMessage={onMessage} />
+        <div className="biblio-grille">
+          {tousPerso.map((m) => (
+            <div
+              key={m.id}
+              className={`vignette${actifs.includes(m.id) ? " actif" : ""}`}
+              draggable={!desactive}
+              role="button"
+              tabIndex={0}
+              title={`${m.nom} — ${Math.round(m.largeur * 100)} × ${Math.round(m.profondeur * 100)} × ${Math.round(m.hauteur * 100)} cm${m.modele3d ? " (modèle importé)" : ""}`}
+              data-catalogue={m.id}
+              data-testid="mon-meuble"
+              onDragStart={(ev) => {
+                ev.dataTransfer.setData(MIME_CATALOGUE, m.id);
+                ev.dataTransfer.setData("text/plain", m.id);
+                ev.dataTransfer.effectAllowed = "copy";
+              }}
+              onClick={() => !desactive && onChoisir("mobilier", m.id)}
+              onKeyDown={(ev) => (ev.key === "Enter" || ev.key === " ") && !desactive && onChoisir("mobilier", m.id)}
+            >
+              <Vignette genre="mobilier" id={m.id} />
+              <span>{m.nom}</span>
+              {mesMeubles.some((x) => x.id === m.id) && (
+                <button
+                  type="button"
+                  className="vignette-retirer"
+                  title="Retirer de « Mes meubles » (les meubles déjà posés restent dans le projet)"
+                  aria-label={`Retirer ${m.nom}`}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    retirerMeuble(m.id);
+                  }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          ))}
+          {!tousPerso.length && <p className="biblio-aide">Aucun meuble pour l'instant : décrivez-en un ou importez un modèle 3D.</p>}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bibliotheque" data-testid="bibliotheque">
@@ -61,6 +196,46 @@ export default function Bibliotheque({ genre, onGenre, actifs, desactive, onChoi
         onChange={(e) => setTexte(e.target.value)}
         aria-label="Rechercher dans la bibliothèque"
       />
+      {(meubles || texte.trim()) && (
+        <div className="biblio-filtres" data-testid="filtres-biblio">
+          <select value={piece} onChange={(e) => setPiece(e.target.value)} aria-label="Filtrer par pièce" data-filtre="piece">
+            <option value="">Toutes pièces</option>
+            {PIECES.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+          <select value={style} onChange={(e) => setStyle(e.target.value)} aria-label="Filtrer par style" data-filtre="style">
+            <option value="">Tous styles</option>
+            {STYLES.map((st) => (
+              <option key={st} value={st}>
+                {st[0].toUpperCase() + st.slice(1)}
+              </option>
+            ))}
+          </select>
+          <select value={largeur} onChange={(e) => setLargeur(Number(e.target.value))} aria-label="Filtrer par largeur" data-filtre="largeur">
+            {LARGEURS.map((l, i) => (
+              <option key={l.libelle} value={i}>
+                {l.libelle}
+              </option>
+            ))}
+          </select>
+          {filtresActifs && (
+            <button
+              type="button"
+              className="lien"
+              onClick={() => {
+                setPiece("");
+                setStyle("");
+                setLargeur(0);
+              }}
+            >
+              Effacer les filtres
+            </button>
+          )}
+        </div>
+      )}
       {!texte.trim() && (
         <>
           <div className="biblio-genres" role="tablist">
@@ -79,6 +254,9 @@ export default function Bibliotheque({ genre, onGenre, actifs, desactive, onChoi
                 {b.nom}
               </button>
             ))}
+            <button type="button" role="tab" aria-selected={false} onClick={() => setPerso(true)} data-testid="ouvrir-mes-meubles">
+              Mes meubles
+            </button>
           </div>
           {categories.length > 1 && (
             <div className="biblio-cats">
@@ -116,13 +294,134 @@ export default function Bibliotheque({ genre, onGenre, actifs, desactive, onChoi
             <span>{e.nom}</span>
           </div>
         ))}
-        {!resultats.length && <p className="biblio-aide">Aucun élément ne correspond à « {texte} ».</p>}
+        {!resultats.length && <p className="biblio-aide">{texte.trim() ? `Aucun élément ne correspond à « ${texte} ».` : "Aucun élément avec ces filtres."}</p>}
       </div>
       <p className="biblio-aide">
         {desactive
           ? "Projet validé : la bibliothèque est en lecture seule."
           : "Glissez un élément sur le plan, ou cliquez-le puis cliquez sur le plan."}
       </p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// « Meuble sur mesure » (IA) et import de modèles 3D
+// ---------------------------------------------------------------------------
+
+function MesMeubles({ desactive, onAjouter, onMessage }: { desactive?: boolean; onAjouter: (m: MeublePerso) => void; onMessage?: (t: string, e?: boolean) => void }) {
+  const [description, setDescription] = useState("");
+  const [dims, setDims] = useState({ largeur: "", profondeur: "", hauteur: "" });
+  const [enCours, setEnCours] = useState(false);
+  const [licence, setLicence] = useState(false);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const nombre = (t: string) => {
+    const n = parseFloat(t.replace(",", "."));
+    return Number.isFinite(n) && n > 0 ? n / 100 : undefined; // saisie en cm
+  };
+
+  const generer = async () => {
+    setErreur(null);
+    setEnCours(true);
+    try {
+      const r = await fetch("/api/meuble", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ description, largeur: nombre(dims.largeur), profondeur: nombre(dims.profondeur), hauteur: nombre(dims.hauteur) }),
+      });
+      const d = (await r.json()) as { meuble?: MeublePerso; erreur?: string };
+      if (!d.meuble) throw new Error(d.erreur ?? "Réponse inattendue.");
+      onAjouter(d.meuble);
+      onMessage?.(`« ${d.meuble.nom} » ajouté à Mes meubles : glissez-le sur le plan.`);
+      setDescription("");
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "Erreur inconnue.");
+    } finally {
+      setEnCours(false);
+    }
+  };
+
+  const importer = async (f: File | undefined) => {
+    setErreur(null);
+    if (!f) return;
+    if (!/\.(glb|gltf|obj)$/i.test(f.name)) return setErreur("Formats acceptés : .glb, .gltf (un seul fichier) ou .obj.");
+    if (f.size > TAILLE_MAX_MODELE) return setErreur(`Fichier trop lourd (${(f.size / 1048576).toFixed(1)} Mo) : 5 Mo au maximum. Simplifiez le modèle.`);
+    if (!licence) return setErreur("Cochez d'abord la case sur les droits d'utilisation du modèle.");
+    setEnCours(true);
+    try {
+      const octets = await f.arrayBuffer();
+      const { taille } = await analyserModele(f.name, octets);
+      // Unités inconnues : un modèle de plus de 10 m est sans doute en centimètres
+      let [lx, hy, pz] = taille;
+      const maxi = Math.max(lx, hy, pz);
+      const ech = maxi > 10 ? (maxi > 1000 ? 0.001 : 0.01) : 1;
+      lx = Math.min(20, Math.max(0.05, lx * ech));
+      hy = Math.min(10, Math.max(0.01, hy * ech));
+      pz = Math.min(20, Math.max(0.02, pz * ech));
+      const r = (v: number) => Math.round(v * 100) / 100;
+      const nom = f.name.replace(/\.[^.]+$/, "").slice(0, 60) || "Modèle importé";
+      const id = `perso-import-${Date.now().toString(36)}`;
+      await enregistrerFichierModele(id, { nom: f.name, octets });
+      onAjouter({
+        id,
+        nom: nom.length >= 2 ? nom : `Modèle ${nom}`,
+        categorie: "Mes meubles",
+        largeur: r(lx),
+        profondeur: r(pz),
+        hauteur: r(hy),
+        couleur: "#9a8f80",
+        solides: [{ t: "b", c: [0, 0, 0], d: [r(lx), r(pz), r(hy)], col: "principal" }],
+        modele3d: id,
+      });
+      onMessage?.(`Modèle « ${nom} » importé (${Math.round(lx * 100)} × ${Math.round(pz * 100)} × ${Math.round(hy * 100)} cm). Ajustez ses dimensions après l'avoir posé.`);
+    } catch (e) {
+      setErreur(`Import impossible : ${e instanceof Error ? e.message : "fichier illisible"}.`);
+    } finally {
+      setEnCours(false);
+    }
+  };
+
+  return (
+    <div className="mes-meubles">
+      <details open>
+        <summary>Meuble sur mesure (IA)</summary>
+        <textarea
+          rows={2}
+          maxLength={600}
+          placeholder="Ex. banc en bois de 1,80 m avec dossier, étagère murale en métal à 4 niveaux…"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          disabled={desactive || enCours}
+          data-testid="description-meuble"
+        />
+        <div className="dims-meuble">
+          {(["largeur", "profondeur", "hauteur"] as const).map((k) => (
+            <label key={k}>
+              {k[0].toUpperCase() + k.slice(1)} (cm)
+              <input inputMode="decimal" value={dims[k]} onChange={(e) => setDims({ ...dims, [k]: e.target.value })} placeholder="auto" disabled={desactive || enCours} />
+            </label>
+          ))}
+        </div>
+        <button type="button" className="primaire" disabled={desactive || enCours || description.trim().length < 3} onClick={generer} data-testid="generer-meuble">
+          {enCours ? "Création en cours…" : "Créer le meuble"}
+        </button>
+      </details>
+      <details>
+        <summary>Importer un modèle 3D (GLB / OBJ)</summary>
+        <p className="biblio-aide">
+          5 Mo au maximum. Le fichier reste dans ce navigateur ; dans le plan, les façades et l'IFC il est représenté par sa boîte. Utilisez
+          uniquement des modèles dont la licence vous autorise l'usage (vos créations, CC0, CC-BY en citant l'auteur…).
+        </p>
+        <label className="case">
+          <input type="checkbox" checked={licence} onChange={(e) => setLicence(e.target.checked)} data-testid="licence-modele" /> J'ai le droit d'utiliser ce modèle
+        </label>
+        <input type="file" accept=".glb,.gltf,.obj" disabled={desactive || enCours} onChange={(e) => importer(e.target.files?.[0])} data-testid="import-modele" />
+      </details>
+      {erreur && (
+        <p className="erreur" role="alert">
+          {erreur}
+        </p>
+      )}
     </div>
   );
 }

@@ -103,6 +103,72 @@ export const Icone = {
       <path d={sens === "replier" ? "M14 6l-6 6 6 6" : "M10 6l6 6-6 6"} />
     </svg>
   ),
+  mobilier: () => (
+    <svg {...base}>
+      <path d="M4 11V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3" />
+      <path d="M3 11h18v5H3zM5 16v3M19 16v3" />
+    </svg>
+  ),
+  cotation: () => (
+    <svg {...base}>
+      <path d="M3 8v8M21 8v8M3 12h18M6 9l-3 3 3 3M18 9l3 3-3 3" />
+    </svg>
+  ),
+  texte: () => (
+    <svg {...base}>
+      <path d="M5 5h14M12 5v14M9 19h6" />
+    </svg>
+  ),
+  main: () => (
+    <svg {...base}>
+      <path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10V4.5a1.5 1.5 0 0 1 3 0V11M14 10.5V6a1.5 1.5 0 0 1 3 0v7.5c0 4-2.5 7-6.5 7-3 0-4.5-1.5-6-4L3 13.3a1.4 1.4 0 0 1 2.2-1.7L8 14" />
+    </svg>
+  ),
+  zoom: () => (
+    <svg {...base}>
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6" />
+    </svg>
+  ),
+  rasoir: () => (
+    <svg {...base}>
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="6" cy="18" r="3" />
+      <path d="M8.5 7.5L20 18M8.5 16.5L20 6" />
+    </svg>
+  ),
+  gomme: () => (
+    <svg {...base}>
+      <path d="M14.5 4.5l5 5L10 19H5l-2-2 11.5-12.5z" />
+      <path d="M8.5 10.5l5 5M10 19h10" />
+    </svg>
+  ),
+  historique: () => (
+    <svg {...base}>
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5M12 7v5l3 2" />
+    </svg>
+  ),
+  verification: () => (
+    <svg {...base}>
+      <path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z" />
+      <path d="M8.5 12l2.5 2.5 4.5-5" />
+    </svg>
+  ),
+  discussion: () => (
+    <svg {...base}>
+      <path d="M4 5h16v11H9l-5 4z" />
+      <path d="M8 9h8M8 12h5" />
+    </svg>
+  ),
+  proprietes: () => (
+    <svg {...base}>
+      <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+      <circle cx="16" cy="6" r="2" />
+      <circle cx="10" cy="12" r="2" />
+      <circle cx="18" cy="18" r="2" />
+    </svg>
+  ),
   ia: () => (
     <svg {...base}>
       <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" />

@@ -14,6 +14,9 @@
 //   « lent »             → le modèle principal ne répond pas avant 50 s, le modèle « lite » répond vite
 //   « carrelage 60 »     → (modifier) sol en carrelage 60×60 dans le séjour / salon
 //   « meuble »           → (modifier) un lit, deux chevets et un meuble INVENTÉ (qui doit être retiré)
+//   « fautif »           → plan plein d'erreurs (fenêtre dans une cloison, lit dans un mur, chambre de 8,8 m²) ;
+//                          le tour de correction (« ERREURS DU VÉRIFICATEUR ») renvoie un plan correct
+//   « discussion »       → (route /api/discussion) réponse d'expert avec une proposition « chainages »
 //   sinon                → une maison simple (mode concevoir) ou le projet + une fenêtre (mode modifier)
 
 import { createServer } from "node:http";
@@ -93,6 +96,45 @@ createServer((req, res) => {
     if (demande.includes("minute")) {
       res.writeHead(429, { "content-type": "application/json" });
       return res.end(JSON.stringify({ error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Quota exceeded.", details: [{ "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId: "GenerateRequestsPerMinutePerProjectPerModel-FreeTier" }] }, { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "20s" }] } }));
+    }
+
+    // Générateur de meuble sur mesure (route /api/meuble)
+    if (message.includes("MEUBLE À CRÉER")) {
+      return repondreTexte(res, JSON.stringify({
+        nom: "Banc à dossier", largeur: 1.8, profondeur: 0.5, hauteur: 0.85, couleur: "#8a6a4a",
+        solides: [
+          { t: "b", c: [0, -0.05, 0.4], d: [1.8, 0.4, 0.05], col: "principal" },
+          { t: "b", c: [0, 0.22, 0.45], d: [1.8, 0.05, 0.4], col: "principal" },
+          { t: "b", c: [-0.85, 0, 0], d: [0.06, 0.45, 0.4], col: "secondaire" },
+          { t: "b", c: [0.85, 0, 0], d: [0.06, 0.45, 0.4], col: "secondaire" },
+        ],
+      }));
+    }
+
+    // Assistant génie civil (route /api/discussion)
+    if (message.includes("QUESTION DE L'UTILISATEUR")) {
+      return repondreTexte(res, JSON.stringify({
+        reponse: "**Fondation conseillée** : semelle filante sous les murs porteurs.\n- Charge linéique estimée : 40 kN/m\n- Contrainte admissible supposée : 1,5 bar\n- Largeur = 40 / 150 = 0,27 m → on retient 0,60 m\n\nÀ faire valider par un laboratoire géotechnique agréé et un ingénieur structure.",
+        propositions: [
+          { libelle: "Ajouter des chaînages horizontaux et verticaux", action: "chainages", params: { section: "20×20" } },
+          { libelle: "Action inventée", action: "demolir-tout", params: {} },
+        ],
+      }));
+    }
+    // Tour de correction demandé par le vérificateur : on renvoie la maison correcte
+    if (message.includes("ERREURS DU VÉRIFICATEUR")) {
+      console.log("(tour de correction, modèle :", req.url.split("/models/")[1]?.split(":")[0], ")");
+      return repondreTexte(res, JSON.stringify({ message: "Erreurs corrigées.", projet: maison() }));
+    }
+    if (demande.includes("fautif")) {
+      const m = maison();
+      m.murs[5].debut.y = 2.2; // chambre 1 : 4 × 2,2 = 8,8 m² (trop petite : seule l'IA peut la refaire)
+      m.murs[5].fin.y = 2.2;
+      m.pieces[1].contour = [{ x: 6, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 2.2 }, { x: 6, y: 2.2 }];
+      m.pieces[2].contour = [{ x: 6, y: 2.2 }, { x: 10, y: 2.2 }, { x: 10, y: 8 }, { x: 6, y: 8 }];
+      m.fenetres.push({ id: "fenetre-cloison", murId: "mur-5", position: 4.5, largeur: 1, hauteur: 1.25, allege: 0.9, materiau: "aluminium" });
+      m.mobilier = [{ id: "lit-dans-mur", catalogueId: "lit-140", x: 9.6, y: 6.5, rotation: 0 }];
+      return repondreTexte(res, JSON.stringify({ message: "Plan avec des erreurs.", projet: m }));
     }
 
     const invalide = () => {

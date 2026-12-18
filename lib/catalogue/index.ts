@@ -12,7 +12,7 @@
  */
 
 import { z } from "zod";
-import type { Mobilier, Mur, Point, Projet } from "../modele/schema";
+import type { MeublePerso, Mobilier, Mur, Point, Projet } from "../modele/schema";
 
 import materiauxJSON from "../../catalogue/materiaux.json";
 import mursJSON from "../../catalogue/murs.json";
@@ -23,6 +23,8 @@ import revetementsJSON from "../../catalogue/revetements-muraux.json";
 import mobilierJSON from "../../catalogue/mobilier.json";
 import decorationJSON from "../../catalogue/decoration.json";
 import formesJSON from "../../catalogue/formes.json";
+import mobilierMondeJSON from "../../catalogue/mobilier-monde.json";
+import formesMondeJSON from "../../catalogue/formes-monde.json";
 
 // ---------------------------------------------------------------------------
 // 1. La forme attendue de chaque fichier
@@ -130,6 +132,20 @@ export const ObjetSchema = z.object({
     classe: z.enum(["IfcFurniture", "IfcSanitaryTerminal", "IfcElectricAppliance", "IfcLightFixture", "IfcTank"]),
     typePredefini: z.string(),
   }),
+  styles: z.array(z.string()).optional(), // « scandinave », « japonais »... (filtre de la bibliothèque)
+  pieces: z.array(z.string()).optional(), // pièces où on le trouve (filtre « par pièce »)
+  // règles de pose pour le vérificateur (sinon déduites de la forme : voir lib/verification/regles.ts)
+  pose: z
+    .object({
+      contreMur: z.boolean().optional(),
+      avant: z.number().min(0).max(3).optional(),
+      cotes: z.number().min(0).max(3).optional(),
+      siege: z.boolean().optional(),
+      table: z.boolean().optional(),
+      mural: z.boolean().optional(),
+      exterieur: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 const Trois = z.tuple([z.number(), z.number(), z.number()]);
@@ -177,10 +193,10 @@ export const TYPES_PORTES: TypePorte[] = lire("portes.json", TypePorteSchema, po
 export const TYPES_FENETRES: TypeFenetre[] = lire("fenetres.json", TypeFenetreSchema, fenetresJSON);
 export const SOLS: Sol[] = lire("sols.json", SolSchema, solsJSON);
 export const REVETEMENTS_MURAUX: RevetementMural[] = lire("revetements-muraux.json", RevetementMuralSchema, revetementsJSON);
-export const MOBILIER: Objet[] = lire("mobilier.json", ObjetSchema, mobilierJSON);
+export const MOBILIER: Objet[] = [...lire("mobilier.json", ObjetSchema, mobilierJSON), ...lire("mobilier-monde.json", ObjetSchema, mobilierMondeJSON)];
 export const DECORATION: Objet[] = lire("decoration.json", ObjetSchema, decorationJSON);
 export const FORMES: Record<string, Recette> = Object.fromEntries(
-  Object.entries(formesJSON.formes).map(([nom, f]) => {
+  Object.entries({ ...formesJSON.formes, ...formesMondeJSON.formes }).map(([nom, f]) => {
     const r = RecetteSchema.safeParse(f);
     if (!r.success) throw new Error(`Catalogue « formes.json », forme « ${nom} » invalide : ${r.error.issues[0]?.message}`);
     return [nom, r.data];
@@ -189,7 +205,8 @@ export const FORMES: Record<string, Recette> = Object.fromEntries(
 
 /** Les 8 bibliothèques, dans l'ordre du panneau « Bibliothèque » */
 export type Genre = "murs" | "portes" | "fenetres" | "materiaux" | "sols" | "revetements" | "mobilier" | "decoration";
-export const BIBLIOTHEQUES: { genre: Genre; nom: string; elements: { id: string; nom: string; categorie: string; motsCles?: string[] }[] }[] = [
+export type ElementBiblio = { id: string; nom: string; categorie: string; motsCles?: string[]; styles?: string[]; pieces?: string[]; largeur?: number; profondeur?: number };
+export const BIBLIOTHEQUES: { genre: Genre; nom: string; elements: ElementBiblio[] }[] = [
   { genre: "mobilier", nom: "Mobilier", elements: MOBILIER },
   { genre: "decoration", nom: "Décoration", elements: DECORATION },
   { genre: "murs", nom: "Murs", elements: TYPES_MURS },
@@ -222,7 +239,7 @@ for (const t of [...TYPES_PORTES, ...TYPES_FENETRES]) {
 
 /** Genre d'un identifiant du catalogue (ou null s'il n'existe pas) */
 export function genreDe(id: string): Genre | null {
-  return INDEX.get(id)?.genre ?? null;
+  return INDEX.get(id)?.genre ?? (MEUBLES_PERSO.has(id) ? "mobilier" : null);
 }
 
 // Éléments proposés par défaut
@@ -251,7 +268,56 @@ export const typeMur = (id?: string) => (id ? TYPES_MURS.find((t) => t.id === id
 export const typePorte = (id?: string) => (id ? TYPES_PORTES.find((t) => t.id === id) : undefined);
 export const typeFenetre = (id?: string) => (id ? TYPES_FENETRES.find((t) => t.id === id) : undefined);
 export const revetementMural = (id?: string) => (id ? REVETEMENTS_MURAUX.find((t) => t.id === id) : undefined);
-export const objetCatalogue = (id?: string) => (id ? MOBILIER.find((o) => o.id === id) ?? DECORATION.find((o) => o.id === id) : undefined);
+export const objetCatalogue = (id?: string): Objet | undefined =>
+  id ? MOBILIER.find((o) => o.id === id) ?? DECORATION.find((o) => o.id === id) ?? MEUBLES_PERSO.get(id)?.objet : undefined;
+
+// ---------------------------------------------------------------------------
+// Meubles « sur mesure » (générés par l'IA ou importés) : enregistrés dans le projet
+// ---------------------------------------------------------------------------
+
+const MEUBLES_PERSO = new Map<string, { objet: Objet; recette: Recette; source: MeublePerso }>();
+
+/** Le meuble perso tel qu'enregistré (pour le recopier dans un projet qui ne l'a pas encore) */
+export const meublePersoSource = (id: string): MeublePerso | undefined => MEUBLES_PERSO.get(id)?.source;
+
+/** Transforme un meuble perso du projet en élément de catalogue (avec sa forme) */
+export function objetPerso(m: MeublePerso): { objet: Objet; recette: Recette } {
+  const objet: Objet = {
+    id: m.id,
+    nom: m.nom,
+    categorie: m.categorie,
+    forme: m.id,
+    largeur: m.largeur,
+    profondeur: m.profondeur,
+    hauteur: m.hauteur,
+    altitude: 0,
+    couleurs: { principal: m.couleur },
+    ifc: { classe: "IfcFurniture", typePredefini: "USERDEFINED" },
+    motsCles: ["sur mesure", "perso"],
+  };
+  const recette: Recette = { ref: [m.largeur, m.profondeur, m.hauteur], solides: m.solides.map((s) => ({ ...s })) as Recette["solides"] };
+  return { objet, recette };
+}
+
+/** Déclare les meubles perso d'un projet (à appeler quand le projet change) */
+export function enregistrerMeublesPerso(liste: MeublePerso[] | undefined) {
+  for (const m of liste ?? []) {
+    const r = objetPerso(m);
+    MEUBLES_PERSO.set(m.id, { ...r, source: m });
+    FORMES[m.id] = r.recette;
+  }
+}
+
+/** Styles proposés dans le filtre de la bibliothèque */
+export const STYLES = ["scandinave", "japonais", "industriel", "marocain", "africain contemporain", "classique français", "américain", "méditerranéen", "tropical", "minimaliste"];
+
+/** Pièces où l'on trouve un meuble (champ « pieces », sinon sa catégorie) */
+export function piecesDe(o: { categorie: string; pieces?: string[] }): string[] {
+  if (o.pieces?.length) return o.pieces;
+  const c = o.categorie;
+  const table: Record<string, string[]> = { "Salle à manger": ["Salle à manger"], Plantes: ["Salon"], Tapis: ["Salon", "Chambre"], Luminaires: ["Salon", "Chambre"], Rideaux: ["Salon", "Chambre"], "Cadres et miroirs": ["Salon", "Chambre", "Salle d'eau"], Rangements: ["Salon", "Chambre"], Textiles: ["Salon", "Chambre"] };
+  return table[c] ?? [c];
+}
 
 /** Revêtement de sol à partir de son identifiant ou d'un ancien nom (« carrelage », « parquet ») */
 export function trouverSol(id: string | undefined): Sol | undefined {
@@ -454,8 +520,9 @@ export function coinsSolide(m: Mobilier, s: Solide): Point[] {
 
 export function verifierIdsCatalogue(projet: Projet): string[] {
   const erreurs: string[] = [];
+  const perso = new Set((projet.meublesPerso ?? []).map((p) => p.id));
   for (const m of projet.mobilier ?? []) {
-    if (!objetCatalogue(m.catalogueId)) erreurs.push(`meuble « ${m.id} » : « ${m.catalogueId} » n'existe pas dans le catalogue`);
+    if (!objetCatalogue(m.catalogueId) && !perso.has(m.catalogueId)) erreurs.push(`meuble « ${m.id} » : « ${m.catalogueId} » n'existe pas dans le catalogue`);
   }
   for (const m of projet.murs) {
     if (m.typeId && !typeMur(m.typeId)) erreurs.push(`mur « ${m.id} » : type « ${m.typeId} » inconnu`);

@@ -53,6 +53,8 @@ const MODELE_CLAUDE = "claude-opus-5-5";
 /** Temps maximum laissé à l'IA pour répondre, toutes tentatives comprises (millisecondes).
  *  Doit rester sous la limite de Vercel (maxDuration = 120 s dans app/api/ia/route.ts). */
 export const DELAI_MAX_MS = 110_000;
+/** Durée maximale totale d'une demande, tours de vérification compris (la route Vercel coupe à 300 s) */
+export const DELAI_TOTAL_MS = 270_000;
 
 // ============================================================================
 // Les erreurs possibles, avec un code simple que l'interface sait expliquer
@@ -88,8 +90,13 @@ export function descriptionFournisseur(): string {
  * Fonction principale : envoie une consigne + un message, renvoie le texte de l'IA.
  * `finAvant` : heure limite (Date.now() + ...) au-delà de laquelle on abandonne.
  */
-export async function appelerIA(consigne: string, message: string, finAvant = Date.now() + DELAI_MAX_MS): Promise<string> {
-  return FOURNISSEUR === "gemini" ? appelerGemini(consigne, message, finAvant) : appelerClaude(consigne, message, finAvant);
+export async function appelerIA(
+  consigne: string,
+  message: string,
+  finAvant = Date.now() + DELAI_MAX_MS,
+  options: { rapide?: boolean } = {},
+): Promise<string> {
+  return FOURNISSEUR === "gemini" ? appelerGemini(consigne, message, finAvant, options.rapide) : appelerClaude(consigne, message, finAvant);
 }
 
 /** Temps restant avant l'heure limite (lève une erreur « délai » s'il n'en reste presque plus) */
@@ -108,12 +115,15 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /**
  * Essaie le modèle principal (2 fois si Google est surchargé), puis les modèles de secours.
  */
-async function appelerGemini(consigne: string, message: string, finAvant: number): Promise<string> {
+async function appelerGemini(consigne: string, message: string, finAvant: number, rapide = false): Promise<string> {
   const cle = process.env.GEMINI_API_KEY;
   if (!cle) throw new ErreurIA("cle_absente", "Clé GEMINI_API_KEY absente");
 
-  const essais = [MODELE_GEMINI, MODELE_GEMINI, ...MODELES_SECOURS.filter((m) => m !== MODELE_GEMINI)];
   const plusRapide = MODELES_SECOURS.at(-1)!;
+  // « rapide » : tours de correction, confiés au modèle le plus léger (Flash-Lite, quota plus large)
+  const essais = rapide
+    ? [plusRapide, plusRapide, ...MODELES_SECOURS.filter((m) => m !== plusRapide)]
+    : [MODELE_GEMINI, MODELE_GEMINI, ...MODELES_SECOURS.filter((m) => m !== MODELE_GEMINI)];
   let derniere: ErreurIA | null = null;
   for (let i = 0; i < essais.length; i++) {
     const modele = essais[i];

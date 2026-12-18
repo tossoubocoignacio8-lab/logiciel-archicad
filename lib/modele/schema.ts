@@ -134,6 +134,99 @@ export const MobilierSchema = z.object({
     .catch(undefined),
 });
 
+/** Cote (ligne de dimension) posée avec l'outil Cotation : de `debut` à `fin`, décalée sur le côté */
+export const CoteSchema = z.object({
+  id: Id,
+  niveauId: Id,
+  debut: PointSchema,
+  fin: PointSchema,
+  decalage: z.coerce.number().min(-20).max(20).default(0.4), // décalage de la ligne de cote (m, vers la gauche)
+});
+
+/** Texte libre posé sur le plan avec l'outil Texte */
+export const TexteSchema = z.object({
+  id: Id,
+  niveauId: Id,
+  position: PointSchema,
+  texte: z.string().min(1).max(300),
+  taille: z.coerce.number().min(0.05).max(5).default(0.25), // hauteur des lettres (m)
+});
+
+/** Structure (proposée par l'assistant génie civil, appliquée après confirmation) */
+export const TYPES_FONDATION = ["semelle-filante", "semelles-isolees", "radier", "pieux"] as const;
+export const StructureSchema = z.object({
+  fondation: z
+    .object({
+      type: z.enum(TYPES_FONDATION).catch("semelle-filante"),
+      largeur: metres(0.6, 0.2, 5), // largeur de la semelle (ou diamètre des pieux)
+      hauteur: metres(0.3, 0.1, 3), // épaisseur de la semelle / du radier
+      profondeur: metres(0.8, 0.2, 30), // profondeur d'ancrage (fond de fouille) ou longueur des pieux
+      beton: z.string().max(20).default("C25/30"),
+    })
+    .optional(),
+  chainages: z
+    .object({
+      horizontaux: z.boolean().default(true), // en tête de mur
+      verticaux: z.boolean().default(true), // aux angles et jonctions
+      section: z.string().max(20).default("20×20"), // cm
+      armatures: z.string().max(60).default("4 HA10, cadres HA6 / 20 cm"),
+    })
+    .optional(),
+  remarques: z.string().max(2000).optional(),
+});
+
+/** Résultats d'une étude de sol (formulaire « Étude de sol ») — tout est facultatif */
+export const EtudeSolSchema = z.object({
+  typeSol: z.string().max(80).optional(), // argile, sable, latérite, remblai...
+  contrainteAdmissible: z.coerce.number().min(0).max(100).optional(), // bar
+  nappe: z.coerce.number().min(0).max(100).optional(), // profondeur de la nappe (m)
+  spt: z.string().max(200).optional(), // valeurs N par profondeur
+  penetrometre: z.string().max(200).optional(), // résistance de pointe (MPa ou kg/cm²)
+  pressiometre: z.string().max(200).optional(), // pression limite, module (MPa)
+  granulometrie: z.string().max(200).optional(),
+  atterberg: z.string().max(200).optional(), // WL, WP, IP
+  remarques: z.string().max(2000).optional(),
+});
+
+/** Action proposée par l'assistant génie civil (appliquée seulement si l'utilisateur confirme) */
+export const ACTIONS_PROPOSEES = ["fondation", "chainages", "type-murs-exterieurs", "type-cloisons", "epaisseur-dalle", "hauteur-murs"] as const;
+export const PropositionSchema = z.object({
+  libelle: z.string().min(2).max(200),
+  action: z.enum(ACTIONS_PROPOSEES),
+  params: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).default({}),
+  etat: z.enum(["proposee", "appliquee", "refusee"]).default("proposee"),
+});
+
+export const MessageDiscussionSchema = z.object({
+  role: z.enum(["utilisateur", "assistant"]),
+  texte: z.string().max(30000),
+  date: z.string().max(40),
+  propositions: z.array(PropositionSchema).max(6).optional(),
+});
+
+/** Meuble « sur mesure » (généré par l'IA ou dessiné) : enregistré dans le projet */
+const Trois = z.tuple([z.coerce.number(), z.coerce.number(), z.coerce.number()]);
+export const MeublePersoSchema = z.object({
+  id: z.string().regex(/^perso-[a-z0-9-]+$/).max(60),
+  nom: z.string().min(2).max(80),
+  categorie: z.string().max(40).default("Mes meubles"),
+  largeur: metres(1, 0.05, 20),
+  profondeur: metres(0.6, 0.02, 20),
+  hauteur: metres(0.8, 0.005, 10),
+  couleur: z.string().regex(/^#[0-9a-fA-F]{6}$/).catch("#9a7b5a"),
+  // solides en mètres, repère local du meuble (b = boîte, c = cylindre), comme catalogue/formes.json
+  solides: z
+    .array(
+      z.discriminatedUnion("t", [
+        z.object({ t: z.literal("b"), c: Trois, d: Trois, col: z.string().max(20).default("principal") }),
+        z.object({ t: z.literal("c"), c: Trois, r: z.coerce.number().positive(), h: z.coerce.number().positive(), col: z.string().max(20).default("principal") }),
+      ]),
+    )
+    .min(1)
+    .max(40),
+  modele3d: z.string().max(80).optional(), // modèle 3D importé (GLB/OBJ), gardé dans ce navigateur
+});
+
 // -----------------------------------------------------------------------------
 // Le projet complet
 // -----------------------------------------------------------------------------
@@ -149,6 +242,12 @@ export const ProjetSchema = z.object({
   dalles: z.array(DalleSchema).default([]),
   pieces: z.array(PieceSchema).default([]),
   mobilier: z.array(MobilierSchema).default([]),
+  cotes: z.array(CoteSchema).default([]),
+  textes: z.array(TexteSchema).default([]),
+  structure: StructureSchema.default({}),
+  etudeSol: EtudeSolSchema.optional(),
+  discussion: z.array(MessageDiscussionSchema).max(200).default([]),
+  meublesPerso: z.array(MeublePersoSchema).max(100).default([]),
 });
 
 // Les « types » TypeScript, déduits automatiquement des schémas
@@ -162,10 +261,17 @@ export type Mobilier = z.infer<typeof MobilierSchema>;
 export type Revetement = z.infer<typeof RevetementSchema>;
 export type Protection = (typeof PROTECTIONS)[number];
 export type Projet = z.infer<typeof ProjetSchema>;
+export type Cote = z.infer<typeof CoteSchema>;
+export type Texte = z.infer<typeof TexteSchema>;
+export type Structure = z.infer<typeof StructureSchema>;
+export type EtudeSol = z.infer<typeof EtudeSolSchema>;
+export type Proposition = z.infer<typeof PropositionSchema>;
+export type MessageDiscussion = z.infer<typeof MessageDiscussionSchema>;
+export type MeublePerso = z.infer<typeof MeublePersoSchema>;
 
 // Les familles d'éléments sélectionnables dans l'éditeur
-export type Famille = "murs" | "portes" | "fenetres" | "dalles" | "pieces" | "mobilier";
-export const FAMILLES: Famille[] = ["murs", "portes", "fenetres", "dalles", "pieces", "mobilier"];
+export type Famille = "murs" | "portes" | "fenetres" | "dalles" | "pieces" | "mobilier" | "cotes" | "textes";
+export const FAMILLES: Famille[] = ["murs", "portes", "fenetres", "dalles", "pieces", "mobilier", "cotes", "textes"];
 export type Selection = { famille: Famille; id: string } | null;
 
 // -----------------------------------------------------------------------------
@@ -189,7 +295,7 @@ export function verifierProjet(donnees: unknown): ResultatVerification {
 
   // 1. Les identifiants doivent être uniques
   const vus = new Set<string>();
-  for (const famille of ["niveaux", "murs", "portes", "fenetres", "dalles", "pieces", "mobilier"] as const) {
+  for (const famille of ["niveaux", "murs", "portes", "fenetres", "dalles", "pieces", "mobilier", "cotes", "textes"] as const) {
     for (const el of projet[famille]) {
       if (vus.has(el.id)) erreurs.push(`identifiant en double : « ${el.id} »`);
       vus.add(el.id);
@@ -199,7 +305,7 @@ export function verifierProjet(donnees: unknown): ResultatVerification {
   // 2. Les références doivent exister
   const niveaux = new Set(projet.niveaux.map((n) => n.id));
   const murs = new Map(projet.murs.map((m) => [m.id, m]));
-  for (const el of [...projet.murs, ...projet.dalles, ...projet.pieces, ...projet.mobilier]) {
+  for (const el of [...projet.murs, ...projet.dalles, ...projet.pieces, ...projet.mobilier, ...projet.cotes, ...projet.textes]) {
     if (!niveaux.has(el.niveauId)) erreurs.push(`« ${el.id} » : niveau « ${el.niveauId} » inconnu`);
   }
   for (const m of projet.murs) {

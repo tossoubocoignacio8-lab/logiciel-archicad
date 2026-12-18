@@ -170,6 +170,8 @@ const NOMS: Record<Famille, string> = {
   dalles: "Dalle",
   pieces: "Pièce",
   mobilier: "Meuble",
+  cotes: "Cote",
+  textes: "Texte",
 };
 
 const NOMS_PROTECTION: Record<Protection, string> = {
@@ -268,6 +270,36 @@ export default function PanneauProprietes({ projet, selection, lectureSeule, onA
       Supprimer {NOMS[famille].toLowerCase()}
     </button>
   );
+
+  // ---------- Cote
+  if (famille === "cotes") {
+    const c = projet.cotes.find((x) => x.id === id);
+    if (!c) return null;
+    return (
+      <div className="panneau-contenu" data-testid="proprietes">
+        <h2>Cote</h2>
+        <div className="infos">
+          <Info label="Longueur" valeur={`${formatM(Math.hypot(c.fin.x - c.debut.x, c.fin.y - c.debut.y))} m`} />
+        </div>
+        <ChampNombre label="Décalage de la ligne (m)" valeur={c.decalage} min={-5} max={5} pas={0.05} desactive={ro} onChange={(v) => maj("cotes", id, { decalage: v })} />
+        {effacer}
+      </div>
+    );
+  }
+
+  // ---------- Texte libre
+  if (famille === "textes") {
+    const t = projet.textes.find((x) => x.id === id);
+    if (!t) return null;
+    return (
+      <div className="panneau-contenu" data-testid="proprietes">
+        <h2>Texte</h2>
+        <ChampTexte label="Texte" valeur={t.texte} desactive={ro} onChange={(v) => v.trim() && maj("textes", id, { texte: v })} />
+        <ChampNombre label="Taille des lettres (m)" valeur={t.taille} min={0.05} max={3} pas={0.05} desactive={ro} onChange={(v) => maj("textes", id, { taille: v })} />
+        {effacer}
+      </div>
+    );
+  }
 
   // ---------- Mur
   if (famille === "murs") {
