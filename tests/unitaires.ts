@@ -3,7 +3,7 @@
 
 import { verifierProjet } from "../lib/modele/schema";
 import { genererPlan, NB_VARIANTES, ProgrammeImpossible } from "../lib/generateur/generer";
-import { normaliserProgramme, programmeDepuisTexte } from "../lib/generateur/programme";
+import { fusionnerCuisineOuverte, normaliserProgramme, programmeDepuisTexte } from "../lib/generateur/programme";
 import { surfacePolygone, morceauxDeMur, longueurMur } from "../lib/modele/geometrie";
 import {
   ajouterMobilier,
@@ -335,6 +335,15 @@ console.log("\n— Générateur de plans (programme → plan, sans IA)");
   ok(p.pieces.filter((x) => x.type === "chambre").length === 3 && p.pieces.some((x) => x.type === "bureau") && p.pieces.some((x) => x.type === "sejour-cuisine") && p.sejour === "nord", "programme déduit du texte sans IA (T4, bureau, cuisine ouverte, nord)");
   const n = normaliserProgramme({ pieces: [{ type: "salon", nom: "Grand salon" }, { type: "Chambre parentale", meubles: ["lit-160", "meuble-invente"] }] });
   ok(n.pieces[0].type === "sejour" && n.pieces[1].type === "chambre" && n.pieces[1].meubles.join() === "lit-160", "programme normalisé : synonymes reconnus, meuble inventé retiré");
+  // essai réel du 18/12/2026 : l'IA avait séparé séjour et cuisine malgré « salon ouvert sur la cuisine »
+  const demande120 = "maison de plain-pied de 120 m², 3 chambres, salon ouvert sur la cuisine, 2 salles d'eau";
+  const prog120 = { pieces: [{ type: "sejour", surface: 35 }, { type: "cuisine", surface: 20 }, { type: "chambre", surface: 13 }, { type: "chambre", surface: 13 }, { type: "chambre", surface: 13 }, { type: "salle-eau", surface: 6 }, { type: "salle-eau", surface: 6 }, { type: "wc", surface: 5 }], voisinages: [["cuisine", "sejour"]] as [string, string][], meuble: true };
+  const f120 = fusionnerCuisineOuverte(prog120, demande120);
+  const sc = f120.programme.pieces.find((x) => x.type === "sejour-cuisine");
+  ok(f120.fusion && sc?.surface === 55 && !f120.programme.pieces.some((x) => x.type === "cuisine" || x.type === "sejour"), "« salon ouvert sur la cuisine » : séjour et cuisine réunis (55 m²)");
+  const plan120 = genererPlan(normaliserProgramme(f120.programme), 0);
+  ok(plan120.rapport.nbErreurs === 0 && plan120.projet.pieces.length === 8, `maison de 120 m² à cuisine ouverte : ${plan120.projet.pieces.length} pièces, ${plan120.projet.mobilier.length} meubles, aucune erreur`);
+  ok(!fusionnerCuisineOuverte(prog120, "maison de 120 m², 3 chambres").fusion && programmeDepuisTexte(demande120).pieces.some((x) => x.type === "sejour-cuisine"), "cuisine fermée gardée si rien n'est demandé ; texte seul : cuisine ouverte reconnue");
 }
 
 console.log(echecs ? `\n${echecs} test(s) en échec` : "\nTous les tests unitaires passent");

@@ -23,7 +23,7 @@ import { corrigerPlan, verifierPlan, type OptionsVerification, type Rapport } fr
 import { ProjetSchema, verifierProjet, type Projet, type Selection } from "../modele/schema";
 import { migrerProjet, recadrerOuvertures } from "../modele/operations";
 import { genererPlan, NB_VARIANTES, ProgrammeImpossible } from "../generateur/generer";
-import { normaliserProgramme, programmeDepuisTexte, ProgrammeSchema, TYPES_PIECE, type ProgrammeNormalise } from "../generateur/programme";
+import { fusionnerCuisineOuverte, normaliserProgramme, programmeDepuisTexte, ProgrammeSchema, TYPES_PIECE, type ProgrammeNormalise } from "../generateur/programme";
 import {
   DEFAUTS,
   enregistrerMeublesPerso,
@@ -83,7 +83,7 @@ const CONSIGNE_PROGRAMME = `Tu es architecte. On te décrit une habitation en fr
 FORMAT :
 {"message":"1 à 2 phrases en français","nom":"Maison T3","pieces":[{"type":"sejour","surface":28},{"type":"cuisine","surface":10},{"type":"chambre","surface":12,"meubles":["lit-160","chevet","chevet","armoire-2-portes"]},{"type":"salle-eau","surface":5},{"type":"wc"}],"voisinages":[["cuisine","sejour"]],"sejour":"sud","entree":"sud","terrain":{"largeur":15,"profondeur":20},"meuble":true,"murExterieur":"mur-parpaing-20-enduit"}
 RÈGLES :
-- "type" parmi : ${TYPES_PIECE.join(", ")}. Un studio = une "sejour-cuisine" + une "salle-eau".
+- "type" parmi : ${TYPES_PIECE.join(", ")}. Un studio = une "sejour-cuisine" + une "salle-eau". Cuisine ouverte (« salon ouvert sur la cuisine », « cuisine américaine ») = UNE seule pièce "sejour-cuisine" (surface du séjour + de la cuisine).
 - "surface" en m² (ou "surfaceMin"/"surfaceMax"). La somme des pièces ≈ la surface demandée (sans couloir, ajouté automatiquement). Chambre ≥ 9.6, séjour ≥ 18.5.
 - "sejour" et "entree" : façade (sud, nord, est, ouest). "terrain" seulement s'il est donné.
 - "meuble": true seulement si l'utilisateur veut un plan meublé ; "meubles" facultatif, identifiants parmi : ${MEUBLES_COURANTS}.
@@ -91,14 +91,17 @@ RÈGLES :
 - Plain-pied uniquement. Pas de coordonnées.`;
 
 /** Lit et vérifie le programme renvoyé par l'IA (erreur = fournisseur suivant) */
-function validerProgramme(texte: string): { programme: ProgrammeNormalise; message: string } {
+function validerProgramme(texte: string, demande = ""): { programme: ProgrammeNormalise; message: string } {
   const brut = lireJSON(texte) as Record<string, unknown>;
   const source = (brut.programme && typeof brut.programme === "object" ? { ...brut, ...(brut.programme as object) } : brut) as Record<string, unknown>;
   const lu = ProgrammeSchema.safeParse(source);
   if (!lu.success) throw new ErreurIA("reponse_invalide", `programme invalide : ${lu.error.issues[0]?.message}`);
-  const programme = normaliserProgramme(lu.data);
+  // « salon ouvert sur la cuisine » : une seule pièce, sans cloison, même si l'IA les a séparés
+  const { programme: brutProg, fusion } = fusionnerCuisineOuverte(lu.data, demande);
+  const programme = normaliserProgramme(brutProg);
   if (programme.pieces.length < 1) throw new ErreurIA("reponse_invalide", "programme sans pièce reconnue");
-  const message = typeof brut.message === "string" ? brut.message.slice(0, 500) : `Plan conçu : ${programme.pieces.length} pièces, ${Math.round(programme.surfaceTotale)} m².`;
+  let message = typeof brut.message === "string" ? brut.message.slice(0, 500) : `Plan conçu : ${programme.pieces.length} pièces, ${Math.round(programme.surfaceTotale)} m².`;
+  if (fusion) message = `${message.trim().replace(/[.!?…]?$/, ".")} Séjour et cuisine réunis en une seule pièce (cuisine ouverte demandée).`;
   return { programme, message };
 }
 
@@ -122,7 +125,7 @@ async function concevoirParProgramme(d: DemandeIA, utilisateur?: string): Promis
   let message: string;
   let retourVers: string | undefined;
   try {
-    const r = await appelerAvecRelais("conception", CONSIGNE_PROGRAMME, `DEMANDE : ${d.demande.trim()}`, { valider: validerProgramme, finAvant, utilisateur });
+    const r = await appelerAvecRelais("conception", CONSIGNE_PROGRAMME, `DEMANDE : ${d.demande.trim()}`, { valider: (t) => validerProgramme(t, d.demande), finAvant, utilisateur });
     ({ programme, message } = r.resultat);
     ia = r.ia;
     depuisCache = r.depuisCache;
@@ -155,7 +158,7 @@ async function concevoirParProgramme(d: DemandeIA, utilisateur?: string): Promis
 TON PROGRAMME PRÉCÉDENT EST IMPOSSIBLE À DESSINER : ${e.message}
 PROGRAMME PRÉCÉDENT : ${JSON.stringify({ pieces: programme.pieces.map((p) => ({ type: p.type, surface: Math.round(p.cible * 10) / 10 })), terrain: programme.terrain })}
 Renvoie un programme corrigé.`,
-      { valider: validerProgramme, finAvant, cache: false },
+      { valider: (t) => validerProgramme(t, d.demande), finAvant, cache: false },
     );
     ({ programme, message } = r.resultat);
     ia = r.ia;

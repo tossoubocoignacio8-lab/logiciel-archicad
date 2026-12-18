@@ -205,6 +205,32 @@ export function normaliserProgramme(p: Programme): ProgrammeNormalise {
 const CHIFFRES: Record<string, number> = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6 };
 const nombreDe = (t: string | undefined) => (t ? (CHIFFRES[t] ?? Number(t)) : NaN);
 
+/** La demande veut-elle une cuisine ouverte (« salon ouvert sur la cuisine », « cuisine américaine »…) ? */
+export function cuisineOuverteDemandee(texte: string): boolean {
+  const t = sansAccent(texte);
+  return /cuisine (ouverte|americaine)|sejour.?cuisine|(salon|sejour|living|piece de vie)s? ouverte?s? sur (la |une )?cuisine|cuisine ouverte sur|open.?space/.test(t);
+}
+
+/**
+ * Si la demande veut une cuisine ouverte mais que le programme sépare séjour et cuisine,
+ * on les réunit en une seule pièce « sejour-cuisine » (pas de cloison entre les deux).
+ */
+export function fusionnerCuisineOuverte(p: Programme, demande: string): { programme: Programme; fusion: boolean } {
+  if (!cuisineOuverteDemandee(demande)) return { programme: p, fusion: false };
+  const is = p.pieces.findIndex((x) => x.type === "sejour");
+  const ic = p.pieces.findIndex((x) => x.type === "cuisine");
+  if (is < 0 || ic < 0 || p.pieces.some((x) => x.type === "sejour-cuisine")) return { programme: p, fusion: false };
+  const s = p.pieces[is];
+  const c = p.pieces[ic];
+  const surf = (x: typeof s) => x.surface ?? (x.surfaceMin && x.surfaceMax ? (x.surfaceMin + x.surfaceMax) / 2 : (x.surfaceMin ?? x.surfaceMax));
+  const ss = surf(s);
+  const sc = surf(c);
+  const reunie = { ...s, type: "sejour-cuisine" as const, surface: ss && sc ? ss + sc : undefined, surfaceMin: undefined, surfaceMax: undefined, meubles: s.meubles || c.meubles ? [...(s.meubles ?? []), ...(c.meubles ?? [])] : undefined };
+  const pieces = p.pieces.filter((_, i) => i !== ic).map((x, i) => (i === (ic < is ? is - 1 : is) ? reunie : x));
+  const voisinages = p.voisinages?.map((v) => v.map((t) => (t === "sejour" || t === "cuisine" ? "sejour-cuisine" : t))).filter((v) => v[0] !== v[1]);
+  return { programme: { ...p, pieces, ...(p.voisinages ? { voisinages } : {}) } as Programme, fusion: true };
+}
+
 export function programmeDepuisTexte(texte: string): Programme {
   const t = sansAccent(texte);
   const surface = Number(t.match(/(\d{2,3})\s*(?:m2|m²|m\b|metres? carres)/)?.[1] ?? NaN);
@@ -213,7 +239,7 @@ export function programmeDepuisTexte(texte: string): Programme {
   const studio = /studio/.test(t) || tN === 1;
   if (!Number.isFinite(chambres)) chambres = studio ? 0 : Number.isFinite(tN) ? Math.max(1, tN - 1) : surface ? Math.max(1, Math.min(5, Math.round((surface - 35) / 22))) : 2;
   const sde = nombreDe(t.match(/(\d|un|une|deux|trois)\s+salles? d.?eau|(\d|deux|trois)\s+salles? de bains?/)?.slice(1).find(Boolean)) || (chambres >= 4 ? 2 : 1);
-  const ouverte = studio || /cuisine (ouverte|americaine)|sejour.?cuisine/.test(t);
+  const ouverte = studio || cuisineOuverteDemandee(texte);
   const pieces: Programme["pieces"] = [];
   pieces.push(ouverte ? { type: "sejour-cuisine" } : { type: "sejour" });
   if (!ouverte) pieces.push({ type: "cuisine" });
