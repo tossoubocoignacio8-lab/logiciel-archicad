@@ -34,7 +34,7 @@ export async function GET(requete: Request) {
             candidatsPresents: candidats.filter((c) => ids.includes(c) || ids.includes(`models/${c}`)),
             candidatsAbsents: candidats.filter((c) => !ids.includes(c) && !ids.includes(`models/${c}`)),
             // extrait utile : modèles des familles demandées
-            familles: ids.filter((i) => /deepseek|kimi|glm|qwen|gpt-oss|gemini.*flash|:free/i.test(i)).slice(0, 80),
+            familles: url.searchParams.get("catalogues") === "complet" ? ids : ids.filter((i) => /deepseek|kimi|glm|qwen|gpt-oss|gemini.*flash|:free/i.test(i)).slice(0, 80),
           };
         } catch (e) {
           catalogues[f.id] = { erreur: e instanceof Error ? e.message.slice(0, 200) : "erreur" };

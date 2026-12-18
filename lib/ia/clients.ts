@@ -42,7 +42,8 @@ function erreurHTTP(f: Fournisseur, id: string, statut: number, corps: string): 
   }
   if (statut === 402) return new ErreurIA("credit", quoi);
   if (statut === 401 || statut === 403 || (statut === 400 && /api key|api_key|unauthorized|invalid key/.test(t))) return new ErreurIA("cle_invalide", quoi);
-  if (statut === 404 || (statut === 400 && /model.*(not|n't).*(exist|found|support)|unknown model|invalid model|model_not_found|no endpoints/.test(t))) {
+  // 410 : modèle arrivé en fin de vie chez le fournisseur → identifiant suivant
+  if (statut === 404 || statut === 410 || (statut === 400 && /model.*(not|n't).*(exist|found|support)|unknown model|invalid model|model_not_found|no endpoints/.test(t))) {
     return new ErreurIA("modele_introuvable", quoi);
   }
   return new ErreurIA("surcharge", quoi, undefined, statut >= 500 || statut === 408);
