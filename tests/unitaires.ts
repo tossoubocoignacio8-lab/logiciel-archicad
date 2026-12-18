@@ -5,6 +5,9 @@ import { verifierProjet } from "../lib/modele/schema";
 import { genererPlan, NB_VARIANTES, ProgrammeImpossible } from "../lib/generateur/generer";
 import { fusionnerCuisineOuverte, normaliserProgramme, programmeDepuisTexte } from "../lib/generateur/programme";
 import { surfacePolygone, morceauxDeMur, longueurMur } from "../lib/modele/geometrie";
+import { coordonneesAffichees, cotesAutomatiques, cotesPieces, dessinerMesures, emprise, graduations, longueurEchelle, pasDesGraduations } from "../lib/vues/mesures";
+import { positionSoleil, directionSoleil } from "../lib/vues/soleil";
+import { projetVide } from "../lib/modele/operations";
 import {
   ajouterMobilier,
   ajouterMur,
@@ -344,6 +347,76 @@ console.log("\n— Générateur de plans (programme → plan, sans IA)");
   const plan120 = genererPlan(normaliserProgramme(f120.programme), 0);
   ok(plan120.rapport.nbErreurs === 0 && plan120.projet.pieces.length === 8, `maison de 120 m² à cuisine ouverte : ${plan120.projet.pieces.length} pièces, ${plan120.projet.mobilier.length} meubles, aucune erreur`);
   ok(!fusionnerCuisineOuverte(prog120, "maison de 120 m², 3 chambres").fusion && programmeDepuisTexte(demande120).pieces.some((x) => x.type === "sejour-cuisine"), "cuisine fermée gardée si rien n'est demandé ; texte seul : cuisine ouverte reconnue");
+}
+
+
+console.log("\n— V1.5 : règles, cotations et soleil");
+{
+  // graduations adaptées au zoom (pixels par mètre)
+  const cas: [number, number, number][] = [
+    // zoom, pas des chiffres attendu, pas des petits traits attendu
+    [8, 10, 1],
+    [20, 5, 0.5],
+    [60, 1, 0.5],
+    [150, 0.5, 0.05],
+    [400, 0.5, 0.05],
+    [1000, 0.1, 0.01],
+  ];
+  for (const [zoom, etiq, mineur] of cas) {
+    const p = pasDesGraduations(zoom);
+    ok(p.etiquettes === etiq && p.mineur === mineur && p.etiquettes * zoom >= 56 && p.mineur * zoom >= 7, `zoom ${zoom} px/m : un chiffre tous les ${etiq} m, un trait tous les ${mineur * 100} cm`);
+  }
+  const g = graduations(-0.3, 2.05, 150);
+  const chiffres = g.filter((x) => x.etiquette).map((x) => x.etiquette);
+  ok(chiffres.join(" ") === "0,0 0,5 1,0 1,5 2,0" && g.length === 48 && g[0].valeur === -0.3, `graduations de -0,3 à 2,05 m au zoom 150 : ${chiffres.join(" ")} (${g.length} traits)`);
+  const g2 = graduations(0, 30, 20);
+  ok(g2.filter((x) => x.etiquette).map((x) => x.etiquette).join(" ") === "0 5 10 15 20 25 30", "graduations au zoom 20 : un chiffre tous les 5 m");
+  ok(longueurEchelle(60) === 2 && longueurEchelle(12) === 10, "échelle graphique : longueur ronde selon le zoom");
+  const c = coordonneesAffichees({ x: 3.257, y: -1.5 }, { origine: { x: 1, y: -2 } });
+  ok(c.x === 2.257 && c.y === 0.5, "coordonnées du curseur par rapport à une origine déplacée");
+
+  // plan connu : rectangle de 10 × 8 m à l'axe, murs de 20 cm, cloison de 10 cm à x = 4,
+  // porte de 90 cm centrée à 2 m sur le mur sud, fenêtre de 1,20 m centrée à 7 m sur le mur nord
+  const p = projetVide();
+  const mur = (id: string, a: [number, number], b: [number, number], e = 0.2) => ({ id, niveauId: "niv-0", debut: { x: a[0], y: a[1] }, fin: { x: b[0], y: b[1] }, epaisseur: e, hauteur: 2.7, materiau: "parpaing" });
+  p.murs = [mur("s", [0, 0], [10, 0]), mur("e", [10, 0], [10, 8]), mur("n", [10, 8], [0, 8]), mur("o", [0, 8], [0, 0]), mur("c", [4, 0], [4, 8], 0.1)];
+  p.portes = [{ id: "p1", murId: "s", position: 2, largeur: 0.9, hauteur: 2.1, allege: 0, materiau: "bois" }];
+  p.fenetres = [{ id: "f1", murId: "n", position: 3, largeur: 1.2, hauteur: 1.2, allege: 1, materiau: "bois" }]; // mur nord dessiné de x=10 vers x=0 : centre à x = 7
+  p.pieces = [
+    { id: "a", niveauId: "niv-0", nom: "Séjour", contour: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 8 }, { x: 0, y: 8 }], materiauSol: "sol-carrelage-45x45" },
+    { id: "b", niveauId: "niv-0", nom: "Chambre", contour: [{ x: 4, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 8 }, { x: 4, y: 8 }], materiauSol: "sol-carrelage-45x45" },
+  ];
+  ok(verifierProjet(p).ok, "plan de mesure valide");
+  const b = emprise(p)!;
+  ok(b.min.x === -0.1 && b.max.x === 10.1 && b.min.y === -0.1 && b.max.y === 8.1, "emprise : faces extérieures des murs");
+  const cotes = cotesAutomatiques(p);
+  const ens = cotes.filter((x) => x.genre === "ensemble").map((x) => x.valeur);
+  ok(ens.join(" ") === "10.2 8.2", `cotes d'ensemble : 10,20 m × 8,20 m (${ens.join(" × ")})`);
+  const val = (genre: string, axe: "x" | "y", v: number) => cotes.filter((x) => x.genre === genre && Math.abs(x.q1[axe] - v) < 1e-6).map((x) => x.valeur.toFixed(2)).join(" ");
+  ok(val("murs", "y", -1.2) === "10.20", `chaîne des murs au sud : ${val("murs", "y", -1.2)}`);
+  ok(val("ouvertures", "y", -0.7) === "1.65 0.90 7.65", `chaîne des ouvertures au sud (porte de 90 cm à 1,65 m du bord) : ${val("ouvertures", "y", -0.7)}`);
+  ok(val("ouvertures", "y", 8.7) === "6.50 1.20 2.50", `chaîne des ouvertures au nord (fenêtre de 1,20 m) : ${val("ouvertures", "y", 8.7)}`);
+  ok(val("murs", "x", -1.2) === "8.20" && val("murs", "x", 11.2) === "8.20", "chaînes des murs à l'ouest et à l'est : 8,20 m");
+  const somme = cotes.filter((x) => x.genre === "ouvertures" && Math.abs(x.q1.y + 0.7) < 1e-6).reduce((s, x) => s + x.valeur, 0);
+  ok(Math.abs(somme - 10.2) < 0.005, "la chaîne des ouvertures fait bien la longueur totale (au centimètre)");
+  const pieces = cotesPieces(p);
+  ok(pieces[0].longueur === 3.85 && pieces[0].largeur === 7.8 && Math.abs(pieces[0].surface - 30.03) < 0.005, `séjour : 3,85 × 7,80 m intérieur, 30,03 m² utiles (${pieces[0].longueur} × ${pieces[0].largeur}, ${pieces[0].surface})`);
+  ok(pieces[1].longueur === 5.85 && pieces[1].largeur === 7.8, `chambre : 5,85 × 7,80 m intérieur (${pieces[1].longueur} × ${pieces[1].largeur})`);
+  const svg = dessinerMesures(p, { ensemble: true, detail: true, pieces: true }, 0.25, { cote: "#333", coteEnsemble: "#000", fond: "#fff", texte: "#000", police: "Arial" });
+  ok(svg.includes(">10,20<") && svg.includes(">0,90<") && svg.includes("3,85 × 7,80 m · 30,0 m² utiles"), "cotes dessinées en SVG (valeurs au centimètre)");
+
+  // soleil à Porto-Novo (6,5° N)
+  const midiJuin = positionSoleil({ date: new Date(Date.UTC(2026, 5, 21, 11, 50)), latitude: 6.4969, longitude: 2.6289 });
+  ok(midiJuin.hauteur > 72 && midiJuin.hauteur < 75 && (midiJuin.azimut < 20 || midiJuin.azimut > 340), `21 juin vers midi solaire : soleil haut (${midiJuin.hauteur.toFixed(1)}°) et au NORD (azimut ${midiJuin.azimut.toFixed(0)}°)`);
+  const midiDec = positionSoleil({ date: new Date(Date.UTC(2026, 11, 21, 11, 45)), latitude: 6.4969, longitude: 2.6289 });
+  ok(midiDec.hauteur > 58 && midiDec.hauteur < 62 && midiDec.azimut > 160 && midiDec.azimut < 200, `21 décembre vers midi : soleil au SUD (${midiDec.hauteur.toFixed(1)}°, azimut ${midiDec.azimut.toFixed(0)}°)`);
+  const matin = positionSoleil({ date: new Date(Date.UTC(2026, 2, 20, 6, 30)), latitude: 6.4969, longitude: 2.6289 });
+  ok(matin.azimut > 80 && matin.azimut < 100 && matin.hauteur > 0 && matin.hauteur < 20, `équinoxe, 7 h 30 : soleil bas à l'est (${matin.hauteur.toFixed(1)}°, azimut ${matin.azimut.toFixed(0)}°)`);
+  const nuit = positionSoleil({ date: new Date(Date.UTC(2026, 2, 20, 22, 0)), latitude: 6.4969, longitude: 2.6289 });
+  ok(nuit.hauteur < 0, "22 h : soleil sous l'horizon");
+  const d = directionSoleil({ hauteur: 0, azimut: 90 }, 0);
+  const d90 = directionSoleil({ hauteur: 0, azimut: 90 }, 90);
+  ok(Math.abs(d.x - 1) < 1e-9 && Math.abs(d.y) < 1e-9 && Math.abs(d90.y + 1) < 1e-9, "direction du soleil sur le plan : le nord orientable tourne le soleil");
 }
 
 console.log(echecs ? `\n${echecs} test(s) en échec` : "\nTous les tests unitaires passent");

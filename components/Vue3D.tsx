@@ -1,421 +1,332 @@
 "use client";
 /**
- * Vue3D.tsx — LA VUE 3D INTERACTIVE (three.js)
+ * Vue3D.tsx — LA VUE 3D INTERACTIVE (interface autour du moteur three.js)
  *
- * La scène est reconstruite à partir du modèle à chaque changement.
- * Pour rester léger sur un petit ordinateur, l'image n'est redessinée
- * que lorsque quelque chose bouge (pas de boucle permanente),
- * sauf pendant l'animation de visite (projet validé).
- *
- * Repère three.js : X = est, Y = HAUT, Z = sud (donc z = -y du plan).
+ * Le moteur (lib/vues/moteur3d.ts) ne redessine l'image que lorsque quelque chose bouge.
+ * Ce composant ajoute les commandes : vues rapides, visite, toit, coupe, rayons X,
+ * mobilier, mesure, soleil (heure, jour, latitude), qualité et légende des couleurs.
  */
 
-import { useEffect, useRef, useState } from "react";
-import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import type { Mur, Projet, Selection } from "@/lib/modele/schema";
-import { boiteEnglobante, coteExterieur, directionMur, morceauxDeMur, ouverturesDuMur, pointSurMur } from "@/lib/modele/geometrie";
-import { couleurMateriau } from "@/lib/vues/couleurs";
-import { chargerModele, modeleCharge } from "@/lib/catalogue/modeles3d";
-import {
-  couleurFace,
-  dimensionsMobilier,
-  formeMobilier,
-  localVersPlan,
-  melanger,
-  objetCatalogue,
-  trouverSol,
-  typeFenetre,
-  typePorte,
-} from "@/lib/catalogue";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Projet, Selection } from "@/lib/modele/schema";
+import { Moteur3D, NOMS_QUALITE, type Coupe, type NomVue, type Qualite } from "@/lib/vues/moteur3d";
+import { cleDe, type Coloration } from "@/lib/vues/scene3d";
+import { directionSoleil, instantLocal, PORTO_NOVO, positionSoleil } from "@/lib/vues/soleil";
+import { repereDe } from "@/lib/vues/mesures";
+
+export type Reglages3D = { qualite: "auto" | Qualite; coloration: Coloration; latitude: number; longitude: number; fuseau: number };
 
 type Props = {
   projet: Projet;
   selection: Selection;
   animation: boolean; // true = visite animée (caméra qui tourne autour du bâtiment)
-  fond?: string; // couleur du ciel (suit le thème)
+  fond?: string; // couleur du fond (suit le thème)
+  accent?: string; // couleur de sélection (suit le thème)
+  reglages?: Reglages3D;
+  onReglages?: (r: Partial<Reglages3D>) => void;
   onSelection: (s: Selection) => void;
+  compact?: boolean; // vue côte à côte avec le plan : commandes réduites
 };
 
-export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", onSelection }: Props) {
+const REGLAGES_DEFAUT: Reglages3D = { qualite: "auto", coloration: "materiaux", latitude: PORTO_NOVO.latitude, longitude: PORTO_NOVO.longitude, fuseau: PORTO_NOVO.fuseau };
+
+const VUES: { id: NomVue; nom: string; titre: string }[] = [
+  { id: "iso", nom: "3D", titre: "Vue 3D isométrique" },
+  { id: "dessus", nom: "Dessus", titre: "Vue de dessus" },
+  { id: "nord", nom: "N", titre: "Façade nord (haut du plan)" },
+  { id: "sud", nom: "S", titre: "Façade sud" },
+  { id: "est", nom: "E", titre: "Façade est" },
+  { id: "ouest", nom: "O", titre: "Façade ouest" },
+  { id: "recentrer", nom: "Recentrer", titre: "Recentrer sur le bâtiment" },
+];
+
+const aujourdhui = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const heureTexte = (h: number) => `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
+const virgule = (v: number, d = 1) => v.toFixed(d).replace(".", ",");
+
+export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", accent = "#2563eb", reglages, onReglages, onSelection, compact }: Props) {
+  const R = { ...REGLAGES_DEFAUT, ...reglages };
   const conteneur = useRef<HTMLDivElement>(null);
-  // Les objets three.js survivent entre deux affichages React
-  const moteur = useRef<{
-    rendu: THREE.WebGLRenderer;
-    scene: THREE.Scene;
-    camera: THREE.PerspectiveCamera;
-    controles: OrbitControls;
-    groupe: THREE.Group;
-    dessiner: () => void;
-  } | null>(null);
-  const premiereFois = useRef(true);
-  const [modeles, setModeles] = useState(0); // change quand un modèle 3D importé finit de charger
+  const etiquette = useRef<HTMLDivElement>(null);
+  const moteur = useRef<Moteur3D | null>(null);
   const rappelSelection = useRef(onSelection);
   rappelSelection.current = onSelection;
+  const projetRef = useRef(projet);
+  projetRef.current = projet;
 
-  // --- 1. Création de la scène (une seule fois)
+  const [pret, setPret] = useState(false);
+  const [toit, setToit] = useState(false);
+  const [mobilier, setMobilier] = useState(true);
+  const [rayonsX, setRayonsX] = useState(false);
+  const [coupe, setCoupe] = useState<Coupe>({ actif: false, axe: "horizontale", valeur: 1.2 });
+  const [mesure, setMesure] = useState(false);
+  const [distance, setDistance] = useState<{ d: number | null; n: number }>({ d: null, n: 0 });
+  const [visite, setVisite] = useState(false);
+  const [panneau, setPanneau] = useState<null | "soleil" | "reglages">(null);
+  const [legende, setLegende] = useState(false);
+  const [jour, setJour] = useState(aujourdhui);
+  const [heure, setHeure] = useState(10);
+  const [qualite, setQualite] = useState<Qualite>("moyenne");
+  const [avis, setAvis] = useState<string | null>(null);
+  const [infos, setInfos] = useState({ fps: 0, appels: 0, triangles: 0, carte: "" });
+
+  // --- 1. Création du moteur (une seule fois)
   useEffect(() => {
-    const el = conteneur.current!;
-    const rendu = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-    rendu.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // limite la charge sur les petits processeurs
-    rendu.setSize(el.clientWidth, el.clientHeight);
-    el.appendChild(rendu.domElement);
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#e9eef3");
-    const camera = new THREE.PerspectiveCamera(45, el.clientWidth / el.clientHeight, 0.3, 600);
-    camera.position.set(15, 12, 15);
-
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x9aa5b1, 2.2));
-    const soleil = new THREE.DirectionalLight(0xffffff, 1.6);
-    soleil.position.set(20, 30, 12);
-    scene.add(soleil);
-
-    // Sol (grande surface claire) + grille de 1 m
-    const sol = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: "#dfe6dc" }));
-    sol.rotation.x = -Math.PI / 2;
-    sol.position.y = -0.21;
-    scene.add(sol);
-    const grille = new THREE.GridHelper(60, 60, 0xd2d9cf, 0xd8dfd5);
-    grille.position.y = -0.2;
-    scene.add(grille);
-
-    const groupe = new THREE.Group();
-    scene.add(groupe);
-
-    const controles = new OrbitControls(camera, rendu.domElement);
-    controles.maxPolarAngle = Math.PI / 2 - 0.02; // on ne passe pas sous le sol
-    const dessiner = () => rendu.render(scene, camera);
-    controles.addEventListener("change", dessiner);
-
-    moteur.current = { rendu, scene, camera, controles, groupe, dessiner };
-
-    // Adaptation à la taille de la zone
-    const obs = new ResizeObserver(() => {
-      const w = el.clientWidth;
-      const h = el.clientHeight;
-      if (!w || !h) return;
-      rendu.setSize(w, h);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      dessiner();
-    });
-    obs.observe(el);
-
-    // Clic sur un élément → sélection
-    let depart = { x: 0, y: 0 };
-    const auAppui = (e: PointerEvent) => (depart = { x: e.clientX, y: e.clientY });
-    const auRelache = (e: PointerEvent) => {
-      if (Math.hypot(e.clientX - depart.x, e.clientY - depart.y) > 4) return; // c'était une rotation
-      const r = rendu.domElement.getBoundingClientRect();
-      const souris = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-      const rayon = new THREE.Raycaster();
-      rayon.setFromCamera(souris, camera);
-      const touche = rayon.intersectObjects(groupe.children, false)[0];
-      rappelSelection.current(touche ? (touche.object.userData.selection as Selection) : null);
-    };
-    rendu.domElement.addEventListener("pointerdown", auAppui);
-    rendu.domElement.addEventListener("pointerup", auRelache);
-
+    const m = new Moteur3D(
+      conteneur.current!,
+      {
+        onSelection: (cle) => {
+          if (!cle) return rappelSelection.current(null);
+          const i = cle.indexOf(":");
+          rappelSelection.current({ famille: cle.slice(0, i) as NonNullable<Selection>["famille"], id: cle.slice(i + 1) });
+        },
+        onQualiteAuto: (q, raison) => {
+          setQualite(q);
+          setAvis(`Affichage un peu lent (${raison}) : qualité abaissée à « ${NOMS_QUALITE[q]} ».`);
+        },
+        onVisite: setVisite,
+        onMesure: (d, n) => setDistance({ d, n }),
+      },
+      { fond, accent, qualite: R.qualite },
+    );
+    m.etiquetteMesure = etiquette.current;
+    moteur.current = m;
+    setQualite(m.qualite);
+    m.charger(projetRef.current, { coloration: R.coloration, animer: false, cadrer: true });
+    setPret(true);
     return () => {
-      obs.disconnect();
-      controles.dispose();
-      rendu.domElement.removeEventListener("pointerdown", auAppui);
-      rendu.domElement.removeEventListener("pointerup", auRelache);
-      viderGroupe(groupe);
-      rendu.dispose();
-      el.removeChild(rendu.domElement);
+      m.dispose();
       moteur.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // --- 2. Reconstruction du bâtiment quand le projet ou la sélection change
+  // --- 2. Mise à jour en direct quand le projet change (au plus une reconstruction par image)
+  const premier = useRef(true);
   useEffect(() => {
-    const m = moteur.current;
-    if (!m) return;
-    viderGroupe(m.groupe);
-    construireBatiment(projet, selection, m.groupe, () => setModeles((n) => n + 1));
-
-    // Premier affichage : on cadre la caméra sur le bâtiment
-    if (premiereFois.current) {
-      premiereFois.current = false;
-      cadrer(projet, m.camera, m.controles);
+    if (premier.current) {
+      premier.current = false;
+      return;
     }
-    m.dessiner();
-  }, [projet, selection, modeles]);
+    const id = requestAnimationFrame(() => moteur.current?.charger(projet, { coloration: R.coloration, animer: true }));
+    return () => cancelAnimationFrame(id);
+  }, [projet, R.coloration]);
 
-  // --- Couleur du fond (thème)
+  // --- Sélection (sans reconstruire la scène)
+  useEffect(() => {
+    moteur.current?.setSelection(selection ? cleDe(selection) : null);
+  }, [selection, pret]);
+
+  useEffect(() => moteur.current?.setFond(fond, accent), [fond, accent]);
+
   useEffect(() => {
     const m = moteur.current;
     if (!m) return;
-    m.scene.background = new THREE.Color(fond);
-    m.dessiner();
-  }, [fond]);
+    m.setQualite(R.qualite);
+    setQualite(m.qualite);
+  }, [R.qualite]);
 
-  // --- 3. Animation de visite (projet validé)
+  useEffect(() => moteur.current?.setAffichage({ toit, mobilier, rayonsX, coupe }), [toit, mobilier, rayonsX, coupe, pret]);
+  useEffect(() => moteur.current?.setMesure(mesure), [mesure]);
+
+  // --- Soleil : heure, jour, latitude (Porto-Novo par défaut) ; le nord du plan est pris en compte
+  const nord = repereDe(projet).nord;
+  const soleil = useMemo(
+    () => positionSoleil({ date: instantLocal(jour, heure, R.fuseau), latitude: R.latitude, longitude: R.longitude }),
+    [jour, heure, R.fuseau, R.latitude, R.longitude],
+  );
+  useEffect(() => moteur.current?.setSoleil(directionSoleil(soleil, nord)), [soleil, nord, pret]);
+
+  // --- Animation de présentation (projet validé)
   useEffect(() => {
-    const m = moteur.current;
-    if (!m || !animation) return;
-    cadrer(projet, m.camera, m.controles, 1.25);
-    m.controles.autoRotate = true;
-    m.controles.autoRotateSpeed = 1.6;
-    let id = 0;
-    const boucle = () => {
-      m.controles.update();
-      m.dessiner();
-      id = requestAnimationFrame(boucle);
-    };
-    boucle();
-    return () => {
-      cancelAnimationFrame(id);
-      m.controles.autoRotate = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    moteur.current?.setRotationAuto(animation);
   }, [animation]);
 
-  return <div ref={conteneur} className="vue3d" data-testid="vue3d" />;
+  // --- Informations de performance (rafraîchies quand le panneau des réglages est ouvert)
+  useEffect(() => {
+    if (panneau !== "reglages") return;
+    const f = () => {
+      const s = moteur.current?.stats;
+      if (s) setInfos({ fps: s.fps, appels: s.appels, triangles: s.triangles, carte: s.carte });
+    };
+    f();
+    const id = setInterval(f, 800);
+    return () => clearInterval(id);
+  }, [panneau]);
+
+  useEffect(() => {
+    if (!avis) return;
+    const id = setTimeout(() => setAvis(null), 5000);
+    return () => clearTimeout(id);
+  }, [avis]);
+
+  const m = moteur.current;
+  const [bMin, bMax] = m?.bornesCoupe(coupe.axe) ?? [0.1, 3];
+  const nomSel = selection && m ? m.nomElement(cleDe(selection)) : null;
+  const entrees = m?.legende ?? [];
+
+  const bouton = (actif: boolean, nom: string, titre: string, action: () => void, testid: string) => (
+    <button type="button" className={actif ? "actif" : ""} aria-pressed={actif} title={titre} onClick={action} data-testid={testid}>
+      {nom}
+    </button>
+  );
+
+  return (
+    <div className={`vue3d${compact ? " compacte" : ""}`} data-testid="vue3d">
+      <div ref={conteneur} className="vue3d-toile" />
+
+      {/* Vues rapides et visite */}
+      <div className="barre3d barre3d-g" role="toolbar" aria-label="Vues rapides">
+        {VUES.filter((v) => !compact || ["iso", "dessus", "recentrer"].includes(v.id)).map((v) => (
+          <button key={v.id} type="button" title={v.titre} onClick={() => m?.vue(v.id)} data-vue={v.id}>
+            {v.nom}
+          </button>
+        ))}
+        <span className="sep" />
+        {bouton(visite, visite ? "Quitter la visite" : "Visite", "Visite à la première personne (ZQSD ou flèches, souris pour regarder)", () => (visite ? m?.quitterVisite() : m?.entrerVisite()), "visite")}
+      </div>
+
+      {/* Outils d'affichage */}
+      <div className="barre3d barre3d-d" role="toolbar" aria-label="Affichage 3D">
+        {bouton(toit, "Toit", "Afficher le toit et les plafonds", () => setToit(!toit), "outil-toit")}
+        {bouton(coupe.actif, "Coupe", "Vue en coupe : faites glisser le plan de coupe", () => setCoupe({ ...coupe, actif: !coupe.actif }), "outil-coupe")}
+        {bouton(rayonsX, "Rayons X", "Murs semi-transparents pour voir le mobilier", () => setRayonsX(!rayonsX), "outil-rayons-x")}
+        {bouton(mobilier, "Mobilier", "Afficher ou masquer le mobilier", () => setMobilier(!mobilier), "outil-mobilier")}
+        {bouton(mesure, "Mesurer", "Mesure : cliquez deux points", () => setMesure(!mesure), "outil-mesure")}
+        {bouton(panneau === "soleil", "Soleil", "Position du soleil (heure, jour, lieu)", () => setPanneau(panneau === "soleil" ? null : "soleil"), "outil-soleil")}
+        {bouton(panneau === "reglages", "Réglages", "Qualité d'affichage et couleurs", () => setPanneau(panneau === "reglages" ? null : "reglages"), "outil-reglages")}
+      </div>
+
+      {coupe.actif && (
+        <div className="panneau3d coupe3d" data-testid="panneau-coupe">
+          <label>
+            Coupe{" "}
+            <select value={coupe.axe} onChange={(e) => {
+              const axe = e.target.value as Coupe["axe"];
+              const [a, b] = m?.bornesCoupe(axe) ?? [0, 3];
+              setCoupe({ actif: true, axe, valeur: axe === "horizontale" ? Math.min(1.2, b) : (a + b) / 2 });
+            }}>
+              <option value="horizontale">horizontale (hauteur)</option>
+              <option value="verticale">verticale (est-ouest)</option>
+            </select>
+          </label>
+          <input
+            type="range"
+            min={bMin}
+            max={bMax}
+            step={0.05}
+            value={Math.min(bMax, Math.max(bMin, coupe.valeur))}
+            onChange={(e) => setCoupe({ ...coupe, valeur: Number(e.target.value) })}
+            aria-label="Position du plan de coupe"
+            data-testid="curseur-coupe"
+          />
+          <span>{virgule(coupe.valeur, 2)} m</span>
+        </div>
+      )}
+
+      {panneau === "soleil" && (
+        <div className="panneau3d soleil3d" data-testid="panneau-soleil">
+          <strong>Soleil</strong>
+          <label>
+            Jour <input type="date" value={jour} onChange={(e) => e.target.value && setJour(e.target.value)} data-testid="soleil-jour" />
+          </label>
+          <label>
+            Heure <input type="range" min={5} max={19.5} step={0.25} value={heure} onChange={(e) => setHeure(Number(e.target.value))} data-testid="soleil-heure" />
+            <span>{heureTexte(heure)}</span>
+          </label>
+          <label>
+            Latitude{" "}
+            <input type="number" step={0.01} min={-66} max={66} value={R.latitude} onChange={(e) => onReglages?.({ latitude: Math.max(-66, Math.min(66, Number(e.target.value) || 0)) })} data-testid="soleil-latitude" />°
+          </label>
+          <p className="discret" data-testid="soleil-position">
+            {soleil.hauteur > 0
+              ? `Hauteur ${virgule(soleil.hauteur)}° · azimut ${virgule(soleil.azimut, 0)}° (${pointCardinal(soleil.azimut)})`
+              : "Le soleil est sous l'horizon."}
+          </p>
+          {(R.latitude !== PORTO_NOVO.latitude || R.longitude !== PORTO_NOVO.longitude) && (
+            <button type="button" className="lien" onClick={() => onReglages?.({ latitude: PORTO_NOVO.latitude, longitude: PORTO_NOVO.longitude, fuseau: PORTO_NOVO.fuseau })}>
+              Revenir à {PORTO_NOVO.nom}
+            </button>
+          )}
+          {R.latitude === PORTO_NOVO.latitude && <p className="discret">Lieu : {PORTO_NOVO.nom}</p>}
+        </div>
+      )}
+
+      {panneau === "reglages" && (
+        <div className="panneau3d reglages3d" data-testid="panneau-reglages">
+          <strong>Qualité d&apos;affichage</strong>
+          <select value={R.qualite} onChange={(e) => onReglages?.({ qualite: e.target.value as Reglages3D["qualite"] })} data-testid="qualite">
+            <option value="auto">Automatique (actuelle : {NOMS_QUALITE[qualite]})</option>
+            <option value="basse">Basse : sans ombres, la plus fluide</option>
+            <option value="moyenne">Moyenne : ombres douces, reflets</option>
+            <option value="haute">Haute : + occlusion ambiante</option>
+          </select>
+          <strong>Couleurs</strong>
+          <div className="choix-ligne">
+            <label>
+              <input type="radio" name="coloration" checked={R.coloration === "materiaux"} onChange={() => onReglages?.({ coloration: "materiaux" })} /> Matériaux réels
+            </label>
+            <label>
+              <input type="radio" name="coloration" checked={R.coloration === "categories"} onChange={() => onReglages?.({ coloration: "categories" })} data-testid="coloration-categories" /> Par catégorie
+            </label>
+          </div>
+          <p className="discret" data-testid="infos-perf">
+            {infos.fps ? `${infos.fps} images/s en mouvement · ` : ""}
+            {infos.appels} appels de dessin · {Math.round(infos.triangles / 1000)} k triangles
+          </p>
+          <p className="discret">Carte graphique : {infos.carte || "—"}</p>
+        </div>
+      )}
+
+      {/* Légende repliable */}
+      {!compact && (
+        <div className={`legende3d${legende ? " ouverte" : ""}`}>
+          <button type="button" onClick={() => setLegende(!legende)} aria-expanded={legende} data-testid="legende-3d">
+            Légende {legende ? "▾" : "▸"}
+          </button>
+          {legende && (
+            <ul>
+              {entrees.map((e) => (
+                <li key={e.nom}>
+                  <span className="pastille3d" style={{ background: e.couleur }} /> {e.nom}
+                </li>
+              ))}
+              <li className="discret">{R.coloration === "materiaux" ? "Couleurs des matériaux réels." : "Une couleur par catégorie d'élément."}</li>
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Bandeau d'information */}
+      <div className="info3d" data-testid="info-3d">
+        {visite
+          ? "Visite : ZQSD (ou WASD) et flèches pour marcher, Maj pour aller plus vite, glisser la souris pour regarder, Échap pour sortir."
+          : mesure
+            ? distance.d !== null
+              ? `Distance : ${virgule(distance.d, 2)} m — cliquez un nouveau point pour recommencer.`
+              : distance.n === 1
+                ? "Cliquez le second point."
+                : "Cliquez le premier point à mesurer."
+            : nomSel
+              ? nomSel
+              : compact
+                ? "3D en direct"
+                : "Glisser : tourner · clic droit ou Maj + glisser : déplacer · molette : zoom vers le curseur · clic : sélectionner"}
+      </div>
+      <div ref={etiquette} className="etiquette-mesure" data-testid="mesure-3d" style={{ display: "none" }} />
+      {avis && (
+        <div className="avis3d" role="status" data-testid="avis-qualite">
+          {avis}
+        </div>
+      )}
+    </div>
+  );
 }
 
-/** Place la caméra pour voir tout le bâtiment */
-function cadrer(projet: Projet, camera: THREE.PerspectiveCamera, controles: OrbitControls, recul = 1) {
-  const b = boiteEnglobante(projet) ?? { min: { x: 0, y: 0 }, max: { x: 10, y: 8 } };
-  const cx = (b.min.x + b.max.x) / 2;
-  const cz = -(b.min.y + b.max.y) / 2;
-  const taille = Math.max(b.max.x - b.min.x, b.max.y - b.min.y, 4);
-  controles.target.set(cx, 1.2, cz);
-  camera.position.set(cx + taille * 0.9 * recul, taille * 0.75 * recul + 2, cz + taille * 1.1 * recul);
-  controles.update();
-}
-
-/** Libère la mémoire des objets 3D */
-function viderGroupe(groupe: THREE.Group) {
-  for (const objet of [...groupe.children]) {
-    groupe.remove(objet);
-    if (objet instanceof THREE.Mesh) {
-      objet.geometry.dispose();
-      const mats = Array.isArray(objet.material) ? objet.material : [objet.material];
-      mats.forEach((m: THREE.Material) => m.dispose()); // les textures de sol, partagées, sont gardées
-    }
-  }
-}
-
-/** Texture de sol (carreaux, lames...) dessinée sur un petit canevas : légère, sans fichier externe */
-const texturesSol = new Map<string, THREE.CanvasTexture>();
-function textureSol(id: string): THREE.CanvasTexture | null {
-  const sol = trouverSol(id);
-  if (!sol || sol.motif === "uni" || typeof document === "undefined") return null;
-  const deja = texturesSol.get(sol.id);
-  if (deja) return deja;
-  const c = document.createElement("canvas");
-  c.width = c.height = 64;
-  const ctx = c.getContext("2d")!;
-  ctx.fillStyle = sol.couleur;
-  ctx.fillRect(0, 0, 64, 64);
-  ctx.strokeStyle = melanger(sol.couleur, "#000000", 0.3);
-  ctx.fillStyle = melanger(sol.couleur, "#000000", 0.3);
-  ctx.lineWidth = 2;
-  if (sol.motif === "carreaux" || sol.motif === "dalles") ctx.strokeRect(0, 0, 64, 64);
-  else if (sol.motif === "lames") {
-    ctx.beginPath();
-    ctx.moveTo(0, 0); ctx.lineTo(64, 0); ctx.moveTo(0, 32); ctx.lineTo(64, 32);
-    ctx.moveTo(0, 0); ctx.lineTo(0, 32); ctx.moveTo(32, 32); ctx.lineTo(32, 64);
-    ctx.stroke();
-  } else {
-    for (const [x, y, r] of [[8, 10, 2], [40, 20, 1.5], [22, 44, 2.5], [54, 52, 1.5], [30, 6, 1]]) {
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  const [fx, fy] = sol.format ?? [0.4, 0.4];
-  // carreaux : 1 carreau par motif ; lames : le motif contient 2 rangées
-  t.repeat.set(sol.motif === "lames" ? 1 / fy : 1 / fx, sol.motif === "lames" ? 1 / (2 * fx) : 1 / fy);
-  t.colorSpace = THREE.SRGBColorSpace;
-  texturesSol.set(sol.id, t);
-  return t;
-}
-
-/** Crée les objets 3D (murs, portes, fenêtres, dalles, sols des pièces, mobilier) */
-function construireBatiment(projet: Projet, selection: Selection, groupe: THREE.Group, modeleCharge3D: () => void) {
-  const estSelectionne = (famille: string, id: string) => selection?.famille === famille && selection.id === id;
-  const materiau = (couleur: string, choisi: boolean, opacite = 1) =>
-    new THREE.MeshLambertMaterial({
-      color: choisi ? "#4f93e6" : couleur,
-      transparent: opacite < 1,
-      opacity: opacite,
-      emissive: choisi ? new THREE.Color("#163f73") : new THREE.Color("#000000"),
-    });
-
-  /**
-   * Boîte orientée le long d'un mur : de d1 à d2 (le long), de z1 à z2 (hauteur),
-   * d'épaisseur `epaisseur`, décalée de `decalage` vers la gauche du mur.
-   */
-  const boite = (
-    mur: Mur,
-    d1: number,
-    d2: number,
-    z1: number,
-    z2: number,
-    epaisseur: number,
-    mat: THREE.Material | THREE.Material[],
-    decalage = 0,
-  ) => {
-    const u = directionMur(mur);
-    const centre = pointSurMur(mur, (d1 + d2) / 2);
-    const g = new THREE.BoxGeometry(Math.max(d2 - d1, 0.001), Math.max(z2 - z1, 0.001), Math.max(epaisseur, 0.001));
-    const mesh = new THREE.Mesh(g, mat);
-    mesh.position.set(centre.x - u.y * decalage, (z1 + z2) / 2, -(centre.y + u.x * decalage));
-    mesh.rotation.y = Math.atan2(u.y, u.x); // tourne la boîte dans l'axe du mur
-    return mesh;
-  };
-  const ajouter = (mesh: THREE.Mesh, sel: Selection) => {
-    mesh.userData.selection = sel;
-    groupe.add(mesh);
-  };
-
-  for (const mur of projet.murs) {
-    const choisi = estSelectionne("murs", mur.id);
-    const sel: Selection = { famille: "murs", id: mur.id };
-    // Faces de la boîte : [+x, -x, +y, -y, +z (face droite), -z (face gauche)]
-    const tranche = materiau(couleurMateriau(mur.materiau), choisi);
-    const mats = [tranche, tranche, tranche, tranche, materiau(couleurFace(mur, "droite"), choisi), materiau(couleurFace(mur, "gauche"), choisi)];
-    for (const m of morceauxDeMur(projet, mur)) {
-      ajouter(boite(mur, m.debut, m.fin, m.bas, m.haut, mur.epaisseur, mats), sel);
-    }
-    const sExt = coteExterieur(projet, mur) === "gauche" ? 1 : -1;
-    const e2 = mur.epaisseur / 2;
-    for (const o of ouverturesDuMur(projet, mur.id)) {
-      const famille = o.type === "porte" ? "portes" : "fenetres";
-      const s2: Selection = { famille, id: o.id };
-      const choisi2 = estSelectionne(famille, o.id);
-      const d1 = o.position - o.largeur / 2;
-      const d2 = o.position + o.largeur / 2;
-      const z1 = o.allege;
-      const z2 = o.allege + o.hauteur;
-      if (o.type === "porte") {
-        const t = typePorte(o.typeId);
-        const f = t?.fonctionnement ?? "battant";
-        const couleur = t?.couleur ?? couleurMateriau(o.materiau);
-        const panneau = materiau(couleur, choisi2);
-        const vitrage = t?.vitrage ?? 0;
-        const vantaux = f === "double-battant" ? [[d1, o.position - 0.005], [o.position + 0.005, d2]] : f === "pliant" ? [0, 1, 2, 3].map((k) => [d1 + (k * o.largeur) / 4 + 0.004, d1 + ((k + 1) * o.largeur) / 4 - 0.004]) : [[d1, d2]];
-        for (const [a, b] of vantaux) {
-          if (vitrage > 0) {
-            const zv = z2 - o.hauteur * vitrage;
-            ajouter(boite(mur, a, b, z1, zv, 0.05, panneau), s2);
-            ajouter(boite(mur, a, b, zv, z2, 0.05, panneau), s2); // cadre (masqué par la vitre)
-            ajouter(boite(mur, a + 0.06, b - 0.06, zv + 0.04, z2 - 0.06, 0.06, materiau("#8fc3ea", choisi2, 0.5)), s2);
-          } else ajouter(boite(mur, a, b, z1, z2, 0.05, panneau), s2);
-        }
-        if (f === "sectionnelle") {
-          for (let k = 1; k < 5; k++) {
-            const z = z1 + (k * o.hauteur) / 5;
-            ajouter(boite(mur, d1, d2, z - 0.01, z + 0.01, 0.07, materiau(melanger(couleur, "#000000", 0.25), choisi2)), s2);
-          }
-        }
-      } else {
-        const t = typeFenetre(o.typeId);
-        const f = t?.fonctionnement ?? "battant";
-        const couleur = t?.couleur ?? couleurMateriau(o.materiau);
-        const cadre = materiau(couleur, choisi2);
-        const ep = 0.07;
-        const verre = materiau("#8fc3ea", choisi2, 0.45);
-        const parties = [
-          boite(mur, d1, d2, z1, z1 + ep, ep, cadre),
-          boite(mur, d1, d2, z2 - ep, z2, ep, cadre),
-          boite(mur, d1, d1 + ep, z1, z2, ep, cadre),
-          boite(mur, d2 - ep, d2, z1, z2, ep, cadre),
-        ];
-        const n = t?.vantaux ?? 2;
-        for (let k = 1; k < n; k++) {
-          const x = d1 + (k * o.largeur) / n;
-          parties.push(boite(mur, x - ep / 2, x + ep / 2, z1, z2, ep, cadre));
-        }
-        if (f === "nacos") {
-          for (let z = z1 + ep + 0.05; z < z2 - ep; z += 0.1) parties.push(boite(mur, d1 + ep, d2 - ep, z - 0.035, z + 0.035, 0.012, verre));
-        } else parties.push(boite(mur, d1 + ep, d2 - ep, z1 + ep, z2 - ep, 0.02, verre));
-        // Protections, côté extérieur
-        const protection = o.protection ?? t?.protection ?? "aucune";
-        const dec = sExt * (e2 + 0.03);
-        const bois = materiau("#7d8f6b", choisi2);
-        if (protection === "volets") {
-          parties.push(boite(mur, d1 - o.largeur / 2, d1, z1, z2, 0.03, bois, dec), boite(mur, d2, d2 + o.largeur / 2, z1, z2, 0.03, bois, dec));
-        } else if (protection === "volet-roulant") {
-          parties.push(boite(mur, d1, d2, z2 - 0.02, Math.min(mur.hauteur, z2 + 0.2), 0.2, materiau("#d8dcdf", choisi2), sExt * (e2 + 0.1)));
-        } else if (protection === "grille") {
-          const fer = materiau("#2f3439", choisi2);
-          for (let x = d1 + 0.1; x < d2 - 0.05; x += 0.12) parties.push(boite(mur, x - 0.008, x + 0.008, z1, z2, 0.016, fer, dec));
-          parties.push(boite(mur, d1, d2, z1 + 0.1, z1 + 0.12, 0.016, fer, dec), boite(mur, d1, d2, z2 - 0.12, z2 - 0.1, 0.016, fer, dec));
-        }
-        for (const p of parties) ajouter(p, s2);
-      }
-    }
-  }
-
-  // Dalles : polygone extrudé vers le bas
-  for (const d of projet.dalles) {
-    const forme = new THREE.Shape(d.contour.map((p) => new THREE.Vector2(p.x, p.y)));
-    const g = new THREE.ExtrudeGeometry(forme, { depth: d.epaisseur, bevelEnabled: false });
-    g.rotateX(-Math.PI / 2); // le plan (x, y) devient horizontal ; y du plan → -z
-    g.translate(0, -d.epaisseur, 0);
-    ajouter(new THREE.Mesh(g, materiau(couleurMateriau(d.materiau), estSelectionne("dalles", d.id))), { famille: "dalles", id: d.id });
-  }
-
-  // Sols des pièces : une fine surface avec la texture du revêtement
-  for (const p of projet.pieces) {
-    const forme = new THREE.Shape(p.contour.map((q) => new THREE.Vector2(q.x, q.y)));
-    const g = new THREE.ShapeGeometry(forme);
-    g.rotateX(-Math.PI / 2);
-    g.translate(0, 0.02, 0); // légèrement au-dessus de la dalle
-    const choisi = estSelectionne("pieces", p.id);
-    const mat = materiau(couleurMateriau(p.materiauSol), choisi);
-    const tex = choisi ? null : textureSol(p.materiauSol);
-    if (tex) {
-      mat.map = tex;
-      mat.color.set("#ffffff");
-    }
-    mat.side = THREE.DoubleSide;
-    ajouter(new THREE.Mesh(g, mat), { famille: "pieces", id: p.id });
-  }
-
-  // Mobilier : des boîtes et des cylindres assemblés (formes du catalogue)
-  for (const m of projet.mobilier) {
-    const choisi = estSelectionne("mobilier", m.id);
-    const sel: Selection = { famille: "mobilier", id: m.id };
-    const { solides } = formeMobilier(m);
-    const alt = dimensionsMobilier(m).altitude;
-    const angle = (m.rotation * Math.PI) / 180;
-    // Meuble importé (GLB/OBJ) : son modèle, s'il est chargé dans ce navigateur
-    const cle = projet.meublesPerso.find((p) => p.id === m.catalogueId)?.modele3d;
-    if (cle) {
-      const geos = modeleCharge(cle);
-      if (geos === undefined) chargerModele(cle, modeleCharge3D);
-      if (geos) {
-        const d = dimensionsMobilier(m);
-        const couleur = objetCatalogue(m.catalogueId)?.couleurs.principal ?? "#9a7b5a";
-        for (const g of geos) {
-          const mesh = new THREE.Mesh(g.clone(), materiau(couleur, choisi));
-          mesh.scale.set(d.largeur, d.hauteur, d.profondeur);
-          mesh.rotation.y = angle;
-          mesh.position.set(m.x, alt, -m.y);
-          ajouter(mesh, sel);
-        }
-        continue;
-      }
-    }
-    for (const s of solides) {
-      const centre = localVersPlan(m, s.cx, s.cy);
-      const mat = materiau(s.couleur, choisi, s.opacite);
-      let mesh: THREE.Mesh;
-      if (s.t === "b") {
-        mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(s.dx, 0.002), Math.max(s.dz, 0.002), Math.max(s.dy, 0.002)), mat);
-        mesh.position.set(centre.x, alt + s.z + s.dz / 2, -centre.y);
-      } else {
-        mesh = new THREE.Mesh(new THREE.CylinderGeometry(s.r, s.r, Math.max(s.h, 0.002), s.r > 0.3 ? 24 : 14), mat);
-        mesh.position.set(centre.x, alt + s.z + s.h / 2, -centre.y);
-      }
-      mesh.rotation.y = angle;
-      ajouter(mesh, sel);
-    }
-  }
+function pointCardinal(azimut: number): string {
+  const noms = ["nord", "nord-est", "est", "sud-est", "sud", "sud-ouest", "ouest", "nord-ouest"];
+  return noms[Math.round((((azimut % 360) + 360) % 360) / 45) % 8];
 }

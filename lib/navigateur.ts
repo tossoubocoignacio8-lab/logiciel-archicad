@@ -74,7 +74,16 @@ export function telecharger(contenu: Blob | string, nom: string, type = "applica
 }
 
 /** Convertit un SVG en image PNG (dessinée sur un canevas) */
-export async function svgVersPNG(svg: string, largeur: number, hauteur: number): Promise<Blob> {
+/** Comme svgVersPNG, en JPEG (pour le PDF) : renvoie les octets et la taille de l'image */
+export async function svgVersJPEG(svg: string, largeur: number, hauteur: number): Promise<{ octets: Uint8Array; largeur: number; hauteur: number }> {
+  const blob = await svgVersPNG(svg, largeur, hauteur, "image/jpeg");
+  const image = await createImageBitmap(blob);
+  const res = { octets: new Uint8Array(await blob.arrayBuffer()), largeur: image.width, hauteur: image.height };
+  image.close();
+  return res;
+}
+
+export async function svgVersPNG(svg: string, largeur: number, hauteur: number, format = "image/png"): Promise<Blob> {
   // Limite la taille de l'image pour rester léger sur un petit ordinateur
   const facteur = Math.min(2, 4000 / Math.max(largeur, hauteur));
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
@@ -94,7 +103,7 @@ export async function svgVersPNG(svg: string, largeur: number, hauteur: number):
     ctx.fillRect(0, 0, canevas.width, canevas.height);
     ctx.drawImage(image, 0, 0, canevas.width, canevas.height);
     return await new Promise<Blob>((ok, ko) =>
-      canevas.toBlob((b) => (b ? ok(b) : ko(new Error("Conversion PNG impossible"))), "image/png"),
+      canevas.toBlob((b) => (b ? ok(b) : ko(new Error("Conversion PNG impossible"))), format, 0.92),
     );
   } finally {
     URL.revokeObjectURL(url);

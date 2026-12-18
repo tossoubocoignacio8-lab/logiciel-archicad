@@ -31,6 +31,9 @@ export const CouleursSchema = z.object({
 export const FORMES = { droit: 0, standard: 8, doux: 14, pilule: 8 } as const;
 export const PAS_GRILLE = [0.05, 0.1, 0.25, 0.5, 1] as const;
 
+export const AFFICHAGE_DEFAUT = { regles: true, repere: true, grille: true, cotesEnsemble: true, cotesDetail: false, cotesPieces: false, guides: true };
+export const VUE3D_DEFAUT = { qualite: "auto" as const, coloration: "materiaux" as const, latitude: 6.4969, longitude: 2.6289, fuseau: 1 };
+
 export const PreferencesSchema = z.object({
   version: z.literal(1).default(1),
   themeId: z.string().max(40).default("calque"),
@@ -49,6 +52,30 @@ export const PreferencesSchema = z.object({
   tailleTexte: z.number().min(12).max(18).default(14),
   epaisseurTraits: z.number().min(0.5).max(2.5).default(1),
   pasGrille: z.number().min(0.05).max(1).default(0.1),
+  /** Menu « Affichage » du plan 2D */
+  affichage: z
+    .object({
+      regles: z.boolean().default(true),
+      repere: z.boolean().default(true),
+      grille: z.boolean().default(true),
+      cotesEnsemble: z.boolean().default(true),
+      cotesDetail: z.boolean().default(false),
+      cotesPieces: z.boolean().default(false),
+      guides: z.boolean().default(true),
+    })
+    .default(AFFICHAGE_DEFAUT),
+  /** Exports PNG, SVG et PDF : inclure les cotes, l'échelle et le nord */
+  exportMesures: z.boolean().default(true),
+  /** Réglages de la vue 3D */
+  vue3d: z
+    .object({
+      qualite: z.enum(["auto", "basse", "moyenne", "haute"]).default("auto"),
+      coloration: z.enum(["materiaux", "categories"]).default("materiaux"),
+      latitude: z.number().min(-90).max(90).default(6.4969),
+      longitude: z.number().min(-180).max(180).default(2.6289),
+      fuseau: z.number().min(-12).max(14).default(1),
+    })
+    .default(VUE3D_DEFAUT),
 });
 export type Couleurs = z.infer<typeof CouleursSchema>;
 export type Preferences = z.infer<typeof PreferencesSchema>;

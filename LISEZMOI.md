@@ -1,4 +1,4 @@
-# Ossature — atelier d'architecture piloté par l'IA (version 1.4)
+# Ossature — atelier d'architecture piloté par l'IA (version 1.5)
 
 **Ossature** est un logiciel d'architecture en ligne. On y conçoit un bâtiment
 en 2D et en 3D, **à la main** ou **en le décrivant à l'IA**, qui est le moteur
@@ -12,7 +12,7 @@ de conception. Tout fonctionne dans le navigateur (Chrome), sans rien installer.
                                      ▼ CATALOGUE (dossier catalogue/, fichiers JSON)
                  types de murs · portes · fenêtres · matériaux · sols · revêtements · meubles
                  │            │             │              │               │
-              Plan 2D        3D         Façades          Coupe        Export IFC / PNG / SVG
+              Plan 2D        3D         Façades          Coupe     Export IFC / PNG / SVG / PDF
 ```
 
 Chaque vue est **calculée à partir du modèle** : modifier un mur dans le plan
@@ -44,6 +44,15 @@ qu'on glisse sur le plan, et un **espace de travail personnalisable** (5 thèmes
 - si **toutes les IA sont épuisées**, « L'IA conçoit » dessine quand même le plan à partir de votre texte ;
 - une page **État des IA** (fournisseurs actifs ou épuisés, consommation du jour) et, sous chaque réponse,
   la mention discrète de l'IA qui l'a produite.
+
+**Nouveau en version 1.5** :
+- une **3D plus claire et plus nette** : arêtes soulignées, couleurs par matériau ou par catégorie (avec légende),
+  vitrages transparents, soleil réglable (heure, jour, latitude ; Porto-Novo par défaut) avec ombres douces,
+  vues rapides animées, **mode Visite** à la première personne, coupe animée, rayons X, mesure en 3D,
+  trois niveaux de qualité choisis automatiquement, et un onglet **Plan + 3D** côte à côte ;
+- des **mesures dans « Je dessine »** : règles graduées, guides, repère d'origine déplaçable, coordonnées du curseur,
+  cotations automatiques (ensemble, chaînes, pièces), saisie au clavier de la longueur d'un mur, échelle et nord,
+  menu **Affichage**, et export **PDF** du plan.
 
 Tout reste **léger** : le générateur dessine et meuble une maison de 150 m² en une demi-seconde environ
 (un peu plus sur un petit ordinateur type Core i3), sans bibliothèque supplémentaire.
@@ -106,6 +115,32 @@ Main ↔ Zoom). L'outil actif est surligné de la couleur d'accent du thème.
 - **Demander à l'IA** (en bas à droite) : tapez une demande sur le plan en cours, par exemple
   « ajoute une fenêtre dans la chambre » ou « agrandis le salon de 2 m ». Si un élément est
   sélectionné, l'IA sait que « ce mur » ou « cette pièce » le désigne.
+
+### Mesures et repère dans « Je dessine » (nouveau en 1.5)
+
+- **Règles graduées** en haut et à gauche du plan, en mètres. Les graduations s'adaptent au zoom
+  (tous les 10 cm, 50 cm, 1 m, 5 m ou 10 m) et les chiffres restent lisibles. La position de la souris
+  est marquée en direct sur les deux règles (petit trait de la couleur d'accent).
+- **Guides** : glissez depuis une règle vers le plan pour créer une ligne de repère (depuis la règle du haut :
+  guide horizontal ; depuis celle de gauche : guide vertical). Un guide se déplace en le faisant glisser
+  (outil Sélection) et se supprime en le ramenant sur sa règle. Les points s'aimantent sur les guides.
+- **Repère** : l'origine (0, 0) est marquée par l'axe X en rouge, l'axe Y en vert et un petit cercle.
+  Les **coordonnées du curseur** (X et Y en mètres, 2 décimales) s'affichent en bas à gauche de l'écran.
+  Menu **Affichage → Placer l'origine** : cliquez un point (par exemple l'angle du terrain) pour y mettre
+  l'origine ; **Revenir au centre** la remet en (0, 0). Le même menu oriente le **nord** (en degrés).
+- **Cotations automatiques** :
+  - **cotes d'ensemble** : longueur et largeur totales du bâtiment, à l'extérieur du plan ;
+  - **cotes détaillées** : chaîne de la longueur de chaque mur, et chaîne de la position des portes et fenêtres, sur chaque façade ;
+  - **cotes des pièces** : longueur × largeur intérieures (entre les faces des murs) et surface utile, au centre de la pièce.
+- **Mur de longueur exacte** : pendant le dessin d'un mur, sa longueur et son angle s'affichent près du curseur.
+  Tapez une longueur au clavier (par exemple `4.50` ou `4,50`) puis **Entrée** : le mur est posé avec
+  cette longueur exacte, dans la direction de la souris. Retour arrière corrige, Échap annule la saisie.
+- **Échelle graphique et flèche du nord** en bas à gauche (le nord suit l'orientation choisie).
+- **Grille à deux niveaux** : traits fins tous les 10 cm et traits marqués tous les mètres ; les traits fins
+  s'estompent quand on dézoome.
+- Menu **Affichage** (en haut à gauche du plan) : cases pour afficher ou masquer les règles, le repère,
+  la grille, les cotes d'ensemble, les cotes détaillées, les cotes des pièces et les guides.
+  Tout suit les couleurs du thème choisi.
 
 ### La Bibliothèque (à côté des outils)
 
@@ -232,10 +267,69 @@ Tout change **immédiatement** (aperçu en direct) et reste enregistré dans ce 
 
 ### Les vues (onglets)
 
-- **Plan 2D** : noms des pièces et surfaces en m².
-- **3D** : clic gauche pour tourner, molette pour zoomer, clic droit pour déplacer. Cliquer un élément le sélectionne.
+- **Plan 2D** : noms des pièces et surfaces en m², règles, cotes (voir plus haut).
+- **3D** : la maquette en volume (détails ci-dessous).
+- **Plan + 3D** : le plan et la 3D côte à côte ; la 3D se met à jour en direct pendant que vous dessinez
+  (les nouveaux éléments apparaissent avec une petite animation).
 - **Façades** : nord, sud, est et ouest, générées depuis le modèle.
 - **Coupe** : selon la ligne tracée avec l'outil Coupe.
+
+### La vue 3D (nouveau en 1.5)
+
+**Navigation** (caméra fluide, avec inertie) :
+
+| Geste | Action |
+|---|---|
+| Glisser (clic gauche) | Tourner autour du bâtiment |
+| Clic droit + glisser, ou Maj + glisser | Déplacer la vue |
+| Molette | Zoomer **vers le curseur** |
+| Clic sur un élément | Le sélectionner (contour coloré) ; ses propriétés s'affichent à droite, et il est aussi sélectionné en 2D |
+| Survol | L'élément sous la souris s'éclaire légèrement |
+
+**Vues rapides** (barre en haut à gauche, avec transition animée) : **3D** (isométrique), **Dessus**,
+façades **N**, **S**, **E**, **O** (nommées d'après le haut du plan), et **Recentrer**.
+
+**Mode Visite** (bouton « Visite ») : on marche dans la maison à hauteur des yeux (1,60 m), sans traverser les murs
+(on passe par les portes).
+
+| Touche | Action |
+|---|---|
+| Z / W ou ↑ | Avancer |
+| S ou ↓ | Reculer |
+| Q / A et D | Pas de côté |
+| ← / → | Tourner |
+| Maj (maintenue) | Aller plus vite |
+| Glisser la souris | Regarder autour de soi |
+| Échap | Quitter la visite |
+
+**Outils d'affichage** (colonne en haut à droite) :
+- **Toit** : affiche ou masque le toit et les plafonds (masqués par défaut pour voir l'intérieur) ;
+- **Coupe** : plan de coupe animé, horizontal (hauteur) ou vertical, qu'on fait glisser avec le curseur ;
+- **Rayons X** : murs semi-transparents pour voir le mobilier (un clic sélectionne alors les meubles à travers les murs) ;
+- **Mobilier** : affiche ou masque les meubles ;
+- **Mesurer** : cliquez deux points, la distance s'affiche (en mètres, au centimètre) ;
+- **Soleil** : jour, heure et latitude. Le soleil est calculé pour **Porto-Novo (Bénin)** par défaut ; ses ombres
+  servent à étudier l'ensoleillement et les protections solaires. Le nord du plan (menu Affichage du plan) est pris en compte ;
+- **Réglages** : qualité d'affichage et couleurs.
+
+**Lisibilité** : toutes les arêtes sont soulignées par un trait fin (foncé sur les thèmes clairs, clair sur les
+thèmes sombres). Deux colorations : **Matériaux réels** (couleur et rugosité de chaque matériau : béton,
+parpaing enduit, bois, carrelage, tôle…) ou **Par catégorie** (murs porteurs, cloisons, dalles, sols,
+menuiseries, vitrages, mobilier, toit). La **légende** repliable (en bas à gauche) explique les couleurs.
+Les vitrages sont transparents avec un léger reflet.
+
+**Qualité d'affichage** (Réglages) :
+
+| Niveau | Ce qui est affiché | Pour qui |
+|---|---|---|
+| **Basse** | Arêtes, couleurs, anticrénelage, résolution 1× ; pas d'ombres ni de reflets | Ordinateurs modestes, téléphones, rendu sans carte graphique |
+| **Moyenne** | + ombres douces du soleil, reflets légers, résolution jusqu'à 1,25× | Portables à carte graphique intégrée (Core i3/i5) |
+| **Haute** | + occlusion ambiante (coins plus réalistes), ombres plus fines, résolution jusqu'à 2× | Cartes graphiques dédiées |
+| **Automatique** (par défaut) | Choisie d'après la carte graphique ; **baisse toute seule** si l'image passe sous 30 images/s | — |
+
+Pour rester fluide, la 3D n'est redessinée **que quand quelque chose bouge** ; les éléments d'une même
+catégorie sont fusionnés en un seul objet et les meubles répétés sont « instanciés » (une seule géométrie
+pour toutes les chaises identiques). Le panneau Réglages affiche le nombre d'images par seconde et d'appels de dessin.
 
 ### Valider le projet
 
@@ -250,7 +344,8 @@ Bouton **Exporter** :
   (avec masse volumique et conductivité thermique), la **composition des murs en couches**
   (IfcMaterialLayerSet), les **revêtements** de sols et de murs (IfcCovering) et le **mobilier**
   (IfcFurniture, IfcSanitaryTerminal, IfcElectricAppliance, IfcLightFixture, IfcTank) ;
-- **Plan 2D** en image **PNG** ou en **SVG** (vectoriel, avec titre, échelle et nord) ;
+- **Plan 2D** en image **PNG**, en **SVG** (vectoriel) ou en **PDF** prêt à imprimer (A4) ; la case
+  « Inclure les cotes, l'échelle et le nord » ajoute ou retire les cotes automatiques, l'échelle et la flèche du nord ;
 - **Sauvegarde du projet** (.json) et **Ouvrir une sauvegarde** : pour garder une copie ou changer d'ordinateur.
 
 ### Sauvegarde automatique
@@ -398,7 +493,11 @@ cas échéant. Même chose en ligne de commande : `/api/etat-ia?essai=zai` (ou `
 | `app/api/ia/route.ts` | La route serveur du moteur IA (`/api/ia`). |
 | `components/Editeur.tsx` | L'application : modes, onglets, annuler/rétablir, sauvegarde, exports. |
 | `components/Plan2D.tsx` | L'éditeur de plan 2D : outils, aimantation, souris. |
-| `components/Vue3D.tsx` | La vue 3D (three.js). |
+| `components/Vue3D.tsx` | La vue 3D : boutons (vues, visite, outils, soleil, qualité, légende). |
+| `lib/vues/moteur3d.ts` | Le moteur 3D (three.js) : rendu à la demande, qualité, soleil et ombres, caméra, visite, coupe, mesure. |
+| `lib/vues/scene3d.ts` | La construction de la scène 3D : géométries fusionnées, meubles instanciés, arêtes, couleurs par catégorie. |
+| `lib/vues/mesures.ts` | Règles graduées, repère, cotations automatiques (calcul et dessin SVG). |
+| `lib/vues/soleil.ts` | Position du soleil (heure, jour, latitude). |
 | `components/VuesElevation.tsx` | Les façades et la coupe. |
 | `components/PanneauProprietes.tsx` | Le panneau des propriétés (à droite). |
 | `components/PanneauIA.tsx` | Les zones de saisie pour l'IA. |
@@ -413,7 +512,7 @@ cas échéant. Même chose en ligne de commande : `/api/etat-ia?essai=zai` (ou `
 | `lib/ia/genie-civil.ts`, `app/api/discussion/route.ts` | L'assistant génie civil (côté serveur). |
 | `lib/ia/meuble.ts`, `app/api/meuble/route.ts` | Le générateur de meubles sur mesure (côté serveur). |
 | `lib/catalogue/modeles3d.ts` | Les modèles 3D importés (gardés dans le navigateur). |
-| `lib/export/pdf.ts` | Un petit générateur de PDF (texte simple). |
+| `lib/export/pdf.ts` | Un petit générateur de PDF (texte simple, ou une image : le plan à imprimer). |
 | `lib/modele/schema.ts` | **Le modèle de bâtiment** (format JSON + vérifications Zod). |
 | `lib/modele/geometrie.ts` | Calculs : longueurs, surfaces, intersections… |
 | `lib/modele/operations.ts` | Ajouter, modifier, déplacer, supprimer des éléments. |
@@ -571,11 +670,14 @@ git push
 npm test
 ```
 → Tests unitaires (modèle, catalogue, vues, IFC, **générateur** : studio de 30 m², T3 de 70 m², maison de
-4 chambres de 150 m², chaque variante sans erreur) puis **tests du relais** avec de faux fournisseurs
+4 chambres de 150 m², chaque variante sans erreur ; **graduations des règles** à plusieurs zooms, **cotes au
+centimètre** sur un plan connu de 10 × 8 m, position du **soleil**) puis **tests du relais** avec de faux fournisseurs
 (`tests/faux-ia.mjs` : épuisé, lent, en panne, JSON invalide, modèle introuvable, et 25 scénarios au hasard).
 
 Le dossier `tests/` contient aussi un **faux serveur Gemini** (`faux-gemini.mjs`) et un test complet dans un
-navigateur (`e2e.cjs`, nécessite Playwright). Les instructions sont en tête de chaque fichier.
+navigateur (`e2e.cjs`, nécessite Playwright) : il vérifie aussi les règles, les coordonnées du curseur, les
+guides, la saisie d'une longueur de mur, l'export PDF, les outils 3D, la visite et le nombre d'images par
+seconde en qualité Basse. Les instructions sont en tête de chaque fichier.
 
 Pour vérifier un fichier IFC exporté (après l'avoir glissé dans Codespaces) :
 
@@ -586,7 +688,7 @@ python outils/verifier_ifc.py mon-projet.ifc
 
 ---
 
-## 5. Ce qui est simplifié dans cette version 1.4
+## 5. Ce qui est simplifié dans cette version 1.5
 
 - **Un seul niveau** (plain-pied). Le format prévoit déjà plusieurs niveaux.
 - **Jonctions de murs** : chaque mur est prolongé d'une demi-épaisseur à ses extrémités pour fermer les angles (pas de calcul de jonction exact).
@@ -595,7 +697,13 @@ python outils/verifier_ifc.py mon-projet.ifc
 - **Portes, fenêtres et meubles** : volumes simples (boîtes et cylindres), sans texture photo : c'est voulu, pour rester fluide sur un petit ordinateur.
 - **Modèles 3D importés** : couleur unie (textures ignorées), gardés seulement dans le navigateur où ils ont été importés ; boîte englobante dans le plan, les façades et l'IFC.
 - **Vérificateur** : règles de bon sens (dégagements, surfaces, accès), pas une vérification réglementaire complète (PMR, sécurité incendie…). Le « passage de 90 cm » est testé sur une grille de 5 cm. Les corrections automatiques déplacent ou retirent un meuble en dernier recours.
-- **Cotations** : posées à la main (pas de cotation automatique) ; elles ne suivent pas les murs quand ceux-ci bougent.
+- **Cotations** : les cotes automatiques (ensemble, chaînes, pièces) suivent le plan ; les chaînes de cotes ne
+  concernent que les murs horizontaux et verticaux (les murs en biais ne sont cotés que dans les cotes posées à la main).
+  Les cotes posées à la main ne suivent pas les murs quand ceux-ci bougent. Les cotes d'une pièce non rectangulaire
+  sont celles de son rectangle englobant (signalées par « ≈ »).
+- **3D** : matériaux par couleur et rugosité (pas de textures photo, sauf le motif des sols dessiné par le logiciel) ;
+  toit plat simple ; façades « N, S, E, O » nommées d'après le haut du plan (pas d'après le nord orienté) ;
+  la visite ne monte pas les marches et traverse le mobilier ; la mesure 3D vise les surfaces (pas d'aimantation sur les angles).
 - **Historique** : gardé pendant la session (il repart de zéro au rechargement de la page) ; la discussion génie civil et l'étude de sol ne sont pas concernées par Annuler.
 - **Génie civil** : réponses indicatives de l'IA, PDF en texte simple (sans images ni tableaux), 6 types de propositions applicables.
 - **Générateur de plans** : maisons de plain-pied **rectangulaires** en bandes (jour / couloir / nuit). Les
@@ -603,11 +711,11 @@ python outils/verifier_ifc.py mon-projet.ifc
   d'étage. Quand une pièce est trop petite, certains meubles ne sont pas posés (le message les cite).
 - **Compteurs des IA** : en mémoire du serveur tant qu'Upstash Redis n'est pas ajouté (ils repartent de zéro à
   chaque redémarrage, et chaque instance de serveur a les siens). La limite par utilisateur repose sur l'adresse IP.
-- **Pas de toit ni d'escalier.**
+- **Pas de toit en pente ni d'escalier** (un toit plat simple est affiché en 3D).
 - **Sauvegarde** uniquement dans le navigateur (et export .json manuel).
 
 ## 6. Feuille de route
 
-- **V2** : plusieurs étages, toits, escaliers, cotations automatiques, sauvegarde en ligne (comptes utilisateurs), modèles 3D importés partagés entre ordinateurs.
+- **V2** : plusieurs étages, toits en pente, escaliers, cotes des murs en biais, sauvegarde en ligne (comptes utilisateurs), modèles 3D importés partagés entre ordinateurs.
 - **V3** : planches PDF mises en page, nomenclatures (portes, fenêtres, surfaces), métrés automatiques, rendus réalistes.
 - **V4** : vérification réglementaire plus poussée (accessibilité PMR, réglementation thermique, sécurité incendie), descente de charges détaillée.

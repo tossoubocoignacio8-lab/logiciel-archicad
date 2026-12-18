@@ -121,3 +121,57 @@ function octets(t: string): Uint8Array {
   }
   return res;
 }
+
+/**
+ * PDF d'une seule page A4 contenant une image JPEG (le plan 2D), avec un titre et un pied de page.
+ * Orientation choisie selon la forme de l'image ; l'image garde ses proportions.
+ */
+export function creerPDFImage(titre: string, jpeg: Uint8Array, largeurPx: number, hauteurPx: number, piedDePage = ""): Uint8Array {
+  const paysage = largeurPx > hauteurPx;
+  const L = paysage ? 841.89 : 595.28;
+  const H = paysage ? 595.28 : 841.89;
+  const marge = 36;
+  const haut = 30; // place du titre
+  const echelle = Math.min((L - 2 * marge) / largeurPx, (H - 2 * marge - haut - 14) / hauteurPx);
+  const w = largeurPx * echelle;
+  const h = hauteurPx * echelle;
+  const x = (L - w) / 2;
+  const y = marge + 14 + (H - 2 * marge - haut - 14 - h) / 2;
+  const flux = [
+    `BT /F1 14 Tf ${marge} ${(H - marge - 14).toFixed(1)} Td (${echapperPDF(nettoyer(titre))}) Tj ET`,
+    `q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /Im1 Do Q`,
+    `BT /F1 8 Tf ${marge} 22 Td (${echapperPDF(nettoyer(piedDePage))}) Tj ET`,
+  ].join("\n");
+  const morceaux: Uint8Array[] = [];
+  const positions: number[] = [];
+  let taille = 0;
+  const ajouter = (m: Uint8Array) => {
+    morceaux.push(m);
+    taille += m.length;
+  };
+  const objet = (i: number, ...contenu: (string | Uint8Array)[]) => {
+    positions[i] = taille;
+    ajouter(octets(`${i} 0 obj\n`));
+    for (const c of contenu) ajouter(typeof c === "string" ? octets(c) : c);
+    ajouter(octets("\nendobj\n"));
+  };
+  ajouter(octets("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"));
+  objet(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  objet(2, "<< /Type /Pages /Kids [4 0 R] /Count 1 >>");
+  objet(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  objet(4, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${L} ${H}] /Resources << /Font << /F1 3 0 R >> /XObject << /Im1 6 0 R >> >> /Contents 5 0 R >>`);
+  objet(5, `<< /Length ${octets(flux).length} >>\nstream\n${flux}\nendstream`);
+  objet(6, `<< /Type /XObject /Subtype /Image /Width ${Math.round(largeurPx)} /Height ${Math.round(hauteurPx)} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`, jpeg, "\nendstream");
+  const xref = taille;
+  let fin = `xref\n0 7\n0000000000 65535 f \n`;
+  for (let i = 1; i <= 6; i++) fin += `${String(positions[i]).padStart(10, "0")} 00000 n \n`;
+  fin += `trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  ajouter(octets(fin));
+  const res = new Uint8Array(taille);
+  let k = 0;
+  for (const m of morceaux) {
+    res.set(m, k);
+    k += m.length;
+  }
+  return res;
+}

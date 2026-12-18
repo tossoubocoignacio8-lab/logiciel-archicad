@@ -232,6 +232,18 @@ export const MeublePersoSchema = z.object({
 // Le projet complet
 // -----------------------------------------------------------------------------
 
+/**
+ * Repère du dessin : origine des coordonnées affichées (règles, barre du bas), orientation du nord
+ * et guides (lignes de repère tirées depuis les règles). N'influence pas la géométrie du bâtiment.
+ *   nord : angle (degrés, sens des aiguilles d'une montre) entre le haut du plan (+Y) et le nord vrai.
+ */
+export const GuideSchema = z.object({ id: Id, axe: z.enum(["x", "y"]), valeur: z.coerce.number().min(-1000).max(1000) });
+export const RepereSchema = z.object({
+  origine: PointSchema.default({ x: 0, y: 0 }),
+  nord: z.coerce.number().min(-360).max(360).default(0),
+  guides: z.array(GuideSchema).max(60).default([]),
+});
+
 export const ProjetSchema = z.object({
   version: z.literal(1).default(1),
   nom: z.string().max(120).default("Nouveau projet"),
@@ -249,10 +261,13 @@ export const ProjetSchema = z.object({
   etudeSol: EtudeSolSchema.optional(),
   discussion: z.array(MessageDiscussionSchema).max(200).default([]),
   meublesPerso: z.array(MeublePersoSchema).max(100).default([]),
+  repere: RepereSchema.optional(),
 });
 
 // Les « types » TypeScript, déduits automatiquement des schémas
 export type Point = z.infer<typeof PointSchema>;
+export type Repere = z.infer<typeof RepereSchema>;
+export type Guide = z.infer<typeof GuideSchema>;
 export type Niveau = z.infer<typeof NiveauSchema>;
 export type Mur = z.infer<typeof MurSchema>;
 export type Ouverture = z.infer<typeof OuvertureSchema>;

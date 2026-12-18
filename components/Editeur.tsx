@@ -24,7 +24,9 @@ import { useEspace } from "@/lib/espace/useEspace";
 import { formatM } from "@/lib/modele/geometrie";
 import { genererIFC } from "@/lib/export/ifc";
 import { planSVGExport } from "@/lib/vues/plan-svg";
-import { chargerCoupeLocale, chargerProjetLocal, nomFichier, sauverCoupeLocale, sauverProjetLocal, svgVersPNG, telecharger } from "@/lib/navigateur";
+import { chargerCoupeLocale, chargerProjetLocal, nomFichier, sauverCoupeLocale, sauverProjetLocal, svgVersJPEG, svgVersPNG, telecharger } from "@/lib/navigateur";
+import { creerPDFImage } from "@/lib/export/pdf";
+import { coordonneesAffichees, repereDe } from "@/lib/vues/mesures";
 import Plan2D, { type MarquePlan, type Outil } from "./Plan2D";
 import BarreOutils, { OUTILS, type CleVariante } from "./BarreOutils";
 import RapportVerification from "./RapportVerification";
@@ -44,7 +46,7 @@ const Vue3D = dynamic(() => import("./Vue3D"), {
   loading: () => <div className="vide">Chargement de la 3D…</div>,
 });
 
-type Onglet = "plan" | "3d" | "facades" | "coupe";
+type Onglet = "plan" | "3d" | "double" | "facades" | "coupe";
 type Mode = "dessin" | "ia";
 
 type OngletDroit = "proprietes" | "verification" | "historique" | "genie";
@@ -65,6 +67,7 @@ function heureLocale(message: string, retourVers?: string): string {
 const ONGLETS: { id: Onglet; nom: string }[] = [
   { id: "plan", nom: "Plan 2D" },
   { id: "3d", nom: "3D" },
+  { id: "double", nom: "Plan + 3D" },
   { id: "facades", nom: "Façades" },
   { id: "coupe", nom: "Coupe" },
 ];
@@ -288,7 +291,7 @@ export default function Editeur() {
   const choisirOutil = (o: Outil) => {
     setOutil(o);
     setAPoser(null);
-    setOnglet("plan");
+    setOnglet((x) => (x === "double" ? x : "plan"));
   };
 
   // --- Appel du moteur IA (route serveur /api/ia)
@@ -375,13 +378,27 @@ export default function Editeur() {
   };
 
   // --- Exports
-  const exporter = async (format: "ifc" | "svg" | "png" | "json") => {
+  const exporter = async (format: "ifc" | "svg" | "png" | "pdf" | "json") => {
     setMenuExport(false);
+    // cotes, échelle et nord : selon la case du menu ; cotes détaillées et des pièces : selon le menu Affichage
+    const options = { mesures: prefs.exportMesures, detail: prefs.affichage.cotesDetail, pieces: prefs.affichage.cotesPieces };
     if (format === "ifc") telecharger(genererIFC(projet), nomFichier(projet, "ifc"), "application/x-step");
     if (format === "json") telecharger(JSON.stringify(projet, null, 2), nomFichier(projet, "json"), "application/json");
-    if (format === "svg") telecharger(planSVGExport(projet).svg, nomFichier(projet, "svg"), "image/svg+xml");
+    if (format === "svg") telecharger(planSVGExport(projet, options).svg, nomFichier(projet, "svg"), "image/svg+xml");
+    if (format === "pdf") {
+      const { svg, largeur, hauteur } = planSVGExport(projet, options);
+      try {
+        const img = await svgVersJPEG(svg, largeur, hauteur);
+        const pdf = creerPDFImage(projet.nom, img.octets, img.largeur, img.hauteur, `Ossature — plan du ${new Date().toLocaleDateString("fr-FR")}`);
+        const copie = new Uint8Array(pdf.length);
+        copie.set(pdf);
+        telecharger(new Blob([copie.buffer], { type: "application/pdf" }), nomFichier(projet, "pdf"), "application/pdf");
+      } catch {
+        alert("La création du PDF a échoué. Essayez l'export SVG.");
+      }
+    }
     if (format === "png") {
-      const { svg, largeur, hauteur } = planSVGExport(projet);
+      const { svg, largeur, hauteur } = planSVGExport(projet, options);
       try {
         telecharger(await svgVersPNG(svg, largeur, hauteur), nomFichier(projet, "png"));
       } catch {
@@ -445,7 +462,7 @@ export default function Editeur() {
   /** La barre d'outils compacte (colonne à gauche ou ligne en haut) */
   const barreOutils = (horizontale: boolean) => (
     <BarreOutils
-      outil={onglet === "plan" && !aPoser ? outil : null}
+      outil={(onglet === "plan" || onglet === "double") && !aPoser ? outil : null}
       variantes={typesOutils}
       horizontale={horizontale}
       desactive={lectureSeule}
@@ -455,6 +472,54 @@ export default function Editeur() {
         setGenreBiblio(outil === "mur" ? "murs" : outil === "porte" ? "portes" : outil === "fenetre" ? "fenetres" : "mobilier");
         if (prefs.biblioRepliee) modifierPrefs({ biblioRepliee: false });
       }}
+    />
+  );
+
+  // Vues partagées entre les onglets « Plan 2D », « 3D » et « Plan + 3D »
+  const vuePlan = (
+    <Plan2D
+                  key={cadrage}
+                  projet={projet}
+                  selection={selection}
+                  outil={outil}
+                  aimantation={aimantation}
+                  lectureSeule={lectureSeule}
+                  ligneCoupe={ligneCoupe}
+                  onSelection={setSelection}
+                  onAppliquer={appliquer}
+                  onDebutGeste={debutGeste}
+                  onLigneCoupe={(l) => {
+                    setLigneCoupe(l);
+                    if (l) setOnglet("coupe");
+                  }}
+                  onCurseur={setCurseur}
+                  couleurs={couleursPlan}
+                  pasGrille={prefs.pasGrille}
+                  typeMurOutil={typesOutils.mur}
+                  typePorteOutil={typesOutils.porte}
+                  typeFenetreOutil={typesOutils.fenetre}
+                  aPoser={aPoser}
+                  onPose={() => setAPoser(null)}
+                  onMessage={message}
+                  meubleOutil={typesOutils.mobilier}
+                  marques={marques}
+                  focus={focus}
+                  affichage={prefs.affichage}
+                  onAffichage={(a) => modifierPrefs((p) => ({ ...p, affichage: { ...p.affichage, ...a } }))}
+                />
+  );
+  const vue3d = (compact: boolean) => (
+    <Vue3D
+      key={cadrage}
+      projet={projet}
+      selection={selection}
+      animation={lectureSeule && !compact}
+      onSelection={setSelection}
+      fond={prefs.couleurs.fond}
+      accent={prefs.couleurs.accent}
+      reglages={prefs.vue3d}
+      onReglages={(r) => modifierPrefs((p) => ({ ...p, vue3d: { ...p.vue3d, ...r } }))}
+      compact={compact}
     />
   );
 
@@ -510,6 +575,12 @@ export default function Editeur() {
                 <button type="button" role="menuitem" onClick={() => exporter("svg")}>
                   Plan 2D vectoriel <em>.svg</em>
                 </button>
+                <button type="button" role="menuitem" onClick={() => exporter("pdf")}>
+                  Plan 2D à imprimer <em>.pdf</em>
+                </button>
+                <label className="case export-mesures">
+                  <input type="checkbox" checked={prefs.exportMesures} data-testid="export-mesures" onChange={(e) => modifierPrefs({ exportMesures: e.target.checked })} /> Inclure les cotes, l&apos;échelle et le nord
+                </label>
                 <hr />
                 <button type="button" role="menuitem" onClick={() => exporter("json")}>
                   Sauvegarde du projet <em>.json</em>
@@ -679,38 +750,13 @@ export default function Editeur() {
                 {toast.texte}
               </div>
             )}
-            {onglet === "plan" && (
-              <Plan2D
-                key={cadrage}
-                projet={projet}
-                selection={selection}
-                outil={outil}
-                aimantation={aimantation}
-                lectureSeule={lectureSeule}
-                ligneCoupe={ligneCoupe}
-                onSelection={setSelection}
-                onAppliquer={appliquer}
-                onDebutGeste={debutGeste}
-                onLigneCoupe={(l) => {
-                  setLigneCoupe(l);
-                  if (l) setOnglet("coupe");
-                }}
-                onCurseur={setCurseur}
-                couleurs={couleursPlan}
-                pasGrille={prefs.pasGrille}
-                typeMurOutil={typesOutils.mur}
-                typePorteOutil={typesOutils.porte}
-                typeFenetreOutil={typesOutils.fenetre}
-                aPoser={aPoser}
-                onPose={() => setAPoser(null)}
-                onMessage={message}
-                meubleOutil={typesOutils.mobilier}
-                marques={marques}
-                focus={focus}
-              />
-            )}
-            {onglet === "3d" && (
-              <Vue3D key={cadrage} projet={projet} selection={selection} animation={lectureSeule} onSelection={setSelection} fond={prefs.couleurs.fond} />
+            {onglet === "plan" && vuePlan}
+            {onglet === "3d" && vue3d(false)}
+            {onglet === "double" && (
+              <div className="vue-double" data-testid="vue-double">
+                <div className="moitie">{vuePlan}</div>
+                <div className="moitie">{vue3d(true)}</div>
+              </div>
             )}
             {onglet === "facades" && <VueFacades projet={projet} />}
             {onglet === "coupe" && (
@@ -835,7 +881,12 @@ export default function Editeur() {
 
       {/* ===================== Barre du bas ===================== */}
       <footer className="barre-bas">
-        <span className="coord">{curseur ? `x ${formatM(curseur.x)} m · y ${formatM(curseur.y)} m` : "—"}</span>
+        <span className="coord" data-testid="coordonnees" title="Coordonnées du curseur par rapport à l'origine (menu Affichage du plan)">
+          {curseur ? (() => {
+            const c = coordonneesAffichees(curseur, repereDe(projet));
+            return `X ${formatM(c.x)} m · Y ${formatM(c.y)} m`;
+          })() : "X — · Y —"}
+        </span>
         <label className="bascule">
           <input type="checkbox" checked={aimantation} onChange={(e) => setAimantation(e.target.checked)} />
           <Icone.aimant /> Aimantation (trame {formatM(prefs.pasGrille * 100, 0)} cm)

@@ -323,7 +323,7 @@ function nettoyerCatalogue(projet: Record<string, unknown>) {
 
 /** Projet allégé envoyé à l'IA : on n'envoie jamais ce dont elle n'a pas besoin */
 function compacter(p: Projet) {
-  const { discussion: _d, cotes: _c, textes: _t, meublesPerso, etudeSol: _e, structure: _s, ...reste } = p;
+  const { discussion: _d, cotes: _c, textes: _t, meublesPerso, etudeSol: _e, structure: _s, repere: _r, ...reste } = p;
   return { ...reste, meublesPerso: meublesPerso.map((m) => ({ id: m.id, nom: m.nom, largeur: m.largeur, profondeur: m.profondeur, hauteur: m.hauteur })) };
 }
 
@@ -331,7 +331,7 @@ function compacter(p: Projet) {
 function restaurer(brut: unknown, original?: Projet): unknown {
   if (!original || !brut || typeof brut !== "object") return brut;
   const p = brut as Record<string, unknown>;
-  return { ...p, discussion: original.discussion, cotes: original.cotes, textes: original.textes, meublesPerso: original.meublesPerso, etudeSol: original.etudeSol, structure: original.structure };
+  return { ...p, discussion: original.discussion, cotes: original.cotes, textes: original.textes, meublesPerso: original.meublesPerso, etudeSol: original.etudeSol, structure: original.structure, repere: original.repere };
 }
 
 export async function genererProjet(d: DemandeIA, utilisateur?: string): Promise<ReponseIA> {

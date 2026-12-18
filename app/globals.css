@@ -656,12 +656,74 @@ textarea {
   cursor: pointer;
   font-size: 16px;
 }
-.plan2d-nord {
+/* V1.5 : règles, menu Affichage, échelle et nord */
+.plan2d-regle {
+  position: absolute;
+  display: block;
+  cursor: copy;
+  z-index: 3;
+}
+.plan2d-regle.haut { left: 0; top: 0; }
+.plan2d-regle.gauche { left: 0; top: 0; }
+.plan2d-regle text { pointer-events: none; user-select: none; }
+.plan2d-regle-coin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--texte-doux);
+  border-right: 1px solid var(--bordure-forte);
+  border-bottom: 1px solid var(--bordure-forte);
+}
+.plan2d .plan2d-regle ~ .plan2d-commandes { top: 30px; }
+.plan2d-affichage {
   position: absolute;
   left: 12px;
-  top: 10px;
+  top: 12px;
+  z-index: 6;
+}
+.plan2d-affichage .menu-liste.affichage-liste {
+  left: 0;
+  right: auto;
+  min-width: 270px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.affichage-liste .case {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: var(--rayon-petit);
+  cursor: pointer;
+}
+.affichage-liste .case:hover { background: var(--survol); }
+.affichage-liste .menu-liste button,
+.affichage-liste .ligne-boutons button { width: auto; }
+.affichage-repere { padding: 4px 8px; font-size: 0.92em; color: var(--texte-doux); }
+.affichage-repere .ligne-boutons { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.affichage-nord { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 8px; font-size: 0.92em; }
+.affichage-nord input { width: 72px; }
+.plan2d-echelle {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 2;
+}
+.plan2d-nord {
   pointer-events: none;
   color: var(--plan-traits);
+  transition: transform 0.25s ease;
+  line-height: 0;
 }
 .plan2d-aide {
   position: absolute;
@@ -703,6 +765,141 @@ textarea {
 .vue3d {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+}
+.vue3d-toile {
+  position: absolute;
+  inset: 0;
+}
+.vue3d-toile canvas {
+  display: block;
+  outline: none;
+}
+/* Barres de commandes de la 3D (vues rapides, outils) */
+.barre3d {
+  position: absolute;
+  top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  background: color-mix(in srgb, var(--panneau) 92%, transparent);
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  box-shadow: var(--ombre);
+  max-width: calc(100% - 140px);
+  z-index: 2;
+}
+.barre3d.barre3d-g { left: 10px; }
+.barre3d.barre3d-d { right: 10px; flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+.barre3d.barre3d-d button { text-align: left; }
+.barre3d button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--texte);
+  border-radius: 7px;
+  padding: 5px 9px;
+  font: inherit;
+  font-size: 0.86em;
+  cursor: pointer;
+  min-width: 30px;
+}
+.barre3d button:hover { background: var(--accent-clair); color: var(--sur-accent-clair); }
+.barre3d button.actif { background: var(--accent); color: var(--sur-accent); }
+.barre3d .sep { width: 1px; background: var(--bordure); margin: 2px 2px; }
+.panneau3d {
+  position: absolute;
+  right: 112px;
+  top: 10px;
+  width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--panneau);
+  color: var(--texte);
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  box-shadow: var(--ombre);
+  font-size: 0.88em;
+  z-index: 3;
+}
+.panneau3d label { display: flex; align-items: center; gap: 6px; }
+.panneau3d input[type="range"] { flex: 1; accent-color: var(--accent); }
+.panneau3d input[type="number"] { width: 80px; }
+.panneau3d .discret, .legende3d .discret { color: var(--texte-doux); margin: 0; font-size: 0.92em; }
+.panneau3d .choix-ligne { display: flex; flex-direction: column; gap: 4px; }
+.panneau3d.coupe3d { left: 50%; right: auto; transform: translateX(-50%); top: auto; bottom: 46px; width: min(420px, calc(100% - 20px)); flex-direction: row; align-items: center; }
+.legende3d {
+  position: absolute;
+  left: 10px;
+  bottom: 44px;
+  background: color-mix(in srgb, var(--panneau) 94%, transparent);
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  box-shadow: var(--ombre);
+  font-size: 0.85em;
+  z-index: 2;
+  max-width: 240px;
+}
+.legende3d > button { border: 0; background: transparent; color: var(--texte); font: inherit; font-weight: 600; padding: 6px 10px; cursor: pointer; }
+.legende3d ul { list-style: none; margin: 0; padding: 0 10px 8px; display: flex; flex-direction: column; gap: 4px; }
+.legende3d .pastille3d { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.25); vertical-align: -2px; margin-right: 4px; }
+.info3d {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 20px);
+  padding: 5px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panneau) 90%, transparent);
+  color: var(--texte);
+  border: 1px solid var(--bordure);
+  font-size: 0.82em;
+  text-align: center;
+  pointer-events: none;
+  z-index: 2;
+}
+.etiquette-mesure {
+  position: absolute;
+  transform: translate(-50%, -140%);
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--sur-accent);
+  font-weight: 700;
+  font-size: 0.9em;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 2;
+}
+.avis3d {
+  position: absolute;
+  left: 50%;
+  top: 60px;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--alerte-fond);
+  color: var(--alerte-texte);
+  font-size: 0.86em;
+  box-shadow: var(--ombre);
+  z-index: 4;
+}
+.vue3d.compacte .barre3d.barre3d-g { max-width: calc(100% - 130px); }
+/* Plan et 3D côte à côte */
+.vue-double {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  background: var(--bordure);
+}
+.vue-double > .moitie { position: relative; overflow: hidden; background: var(--fond); }
+@media (max-width: 900px) {
+  .vue-double { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
 }
 
 .vide {
@@ -1764,3 +1961,6 @@ a.ia-etat {
 a.ia-etat:hover {
   text-decoration: underline;
 }
+
+/* V1.5 : case « inclure les cotes » du menu Exporter */
+.menu-liste .export-mesures { display: flex; gap: 8px; align-items: center; padding: 8px 10px; font-size: 0.9em; color: var(--texte-doux); cursor: pointer; }

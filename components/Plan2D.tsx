@@ -8,14 +8,17 @@
  *   - les outils : sélection, déplacement, mur, porte, fenêtre, pièce, coupe, suppression ;
  *   - l'aimantation : sur la trame (10 cm par défaut, réglable), sur les extrémités des murs, et à l'horizontale/verticale ;
  *   - le glisser-déposer depuis la Bibliothèque (meubles, portes, types de murs, sols...) ;
- *   - le mobilier : sélection, déplacement, poignée de rotation (pas de 15°, libre avec Maj).
+ *   - le mobilier : sélection, déplacement, poignée de rotation (pas de 15°, libre avec Maj) ;
+ *   - les mesures (V1.5) : règles graduées en haut et à gauche, guides tirés depuis les règles
+ *     (avec aimantation), origine déplaçable (axes X rouge et Y vert), cotes automatiques,
+ *     longueur et angle du mur en cours, saisie au clavier d'une longueur exacte, échelle et nord.
  *
  * Ce composant ne garde pas le projet : il le reçoit (props) et demande
  * les changements à l'éditeur principal (onAppliquer).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Famille, Point, Projet, Selection } from "@/lib/modele/schema";
+import type { Famille, Guide, Point, Projet, Selection } from "@/lib/modele/schema";
 import {
   arrondi,
   boiteEnglobante,
@@ -43,6 +46,8 @@ import {
   supprimer,
 } from "@/lib/modele/operations";
 import { dessinerPlan, PALETTE_PAPIER, type PalettePlan } from "@/lib/vues/plan-svg";
+import { coordonneesAffichees, dessinerMesures, graduations, longueurEchelle, repereDe } from "@/lib/vues/mesures";
+import { AFFICHAGE_DEFAUT } from "@/lib/espace/themes";
 import { dimensionsMobilier, empreinteMobilier, localVersPlan, typeFenetre, typePorte } from "@/lib/catalogue";
 
 /** Type MIME utilisé pour glisser un élément de la bibliothèque vers le plan */
@@ -67,6 +72,11 @@ export type Outil =
   | "coupe"
   | "rasoir"
   | "gomme";
+
+/** Ce que le menu « Affichage » montre ou masque */
+export type Affichage = typeof AFFICHAGE_DEFAUT;
+/** Épaisseur des règles (px) */
+export const REGLE = 22;
 
 /** Problème signalé par le vérificateur, dessiné en rouge (erreur) ou orange (avertissement) */
 export type MarquePlan = { gravite: "erreur" | "avertissement"; message: string; elements: { famille: Famille; id: string }[]; point?: Point };
@@ -103,6 +113,9 @@ type Props = {
   marques?: MarquePlan[];
   /** Demande de zoom sur un point (clic dans le rapport de vérification) ; `n` change à chaque demande */
   focus?: { point: Point; n: number } | null;
+  /** Menu « Affichage » : règles, repère, grille, cotes, guides */
+  affichage?: Affichage;
+  onAffichage?: (a: Partial<Affichage>) => void;
 };
 
 /** Vue : centre (en mètres) et zoom (pixels par mètre) */
@@ -116,7 +129,8 @@ type Glisser =
   | { type: "sommet"; famille: "pieces" | "dalles"; id: string; index: number; original: Projet; bouge: boolean }
   | { type: "ouverture"; famille: "portes" | "fenetres"; id: string; original: Projet; bouge: boolean }
   | { type: "rotation"; id: string; original: Projet; bouge: boolean }
-  | { type: "gomme"; effaces: number };
+  | { type: "gomme"; effaces: number }
+  | { type: "guide"; id: string | null; axe: "x" | "y"; original: Projet };
 
 const memePoint = (a: Point, b: Point) => Math.abs(a.x - b.x) < 0.02 && Math.abs(a.y - b.y) < 0.02;
 
@@ -155,6 +169,14 @@ export default function Plan2D(props: Props) {
   const [espace, setEspace] = useState(false); // barre d'espace maintenue : outil Main temporaire
   const glisser = useRef<Glisser | null>(null);
   const vueInitialisee = useRef(false);
+  const A: Affichage = props.affichage ?? AFFICHAGE_DEFAUT;
+  const repere = repereDe(projet);
+  const [saisie, setSaisie] = useState(""); // longueur tapée au clavier pendant le dessin d'un mur
+  const [placerOrigine, setPlacerOrigine] = useState(false);
+  const [menuAffichage, setMenuAffichage] = useState(false);
+  const [guideFantome, setGuideFantome] = useState<{ axe: "x" | "y"; valeur: number } | null>(null);
+  /** Position de la souris (brute, en mètres) pour les repères des règles */
+  const [sourisBrute, setSourisBrute] = useState<Point | null>(null);
 
   // --- Taille du conteneur (s'adapte à la fenêtre)
   useEffect(() => {
@@ -189,6 +211,7 @@ export default function Plan2D(props: Props) {
     setPointsPiece([]);
     setDebutCoupe(null);
     setDebutCote(null);
+    setSaisie("");
   }, [outil]);
 
   // Zoom demandé de l'extérieur (rapport de vérification)
@@ -254,9 +277,17 @@ export default function Plan2D(props: Props) {
         if (Math.abs(p.y - ref.y) < tolerance * 1.5) y = ref.y;
         if (Math.abs(p.x - ref.x) < tolerance * 1.5) x = ref.x;
       }
+      // 3. guides (lignes de repère) : priorité sur la trame
+      if (A.guides) {
+        let dx = tolerance, dy = tolerance;
+        for (const g of repere.guides) {
+          if (g.axe === "x" && Math.abs(p.x - g.valeur) < dx) [x, dx] = [g.valeur, Math.abs(p.x - g.valeur)];
+          if (g.axe === "y" && Math.abs(p.y - g.valeur) < dy) [y, dy] = [g.valeur, Math.abs(p.y - g.valeur)];
+        }
+      }
       return { x: arrondi(x), y: arrondi(y) };
     },
-    [aimantation, projet, vue.zoom, TRAME],
+    [aimantation, projet, vue.zoom, TRAME, A.guides, repere.guides], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   /** Quel élément se trouve sous la souris ? (ouvertures > murs > pièces > dalles) */
@@ -345,6 +376,68 @@ export default function Plan2D(props: Props) {
     return localVersPlan(m, 0, dimensionsMobilier(m).profondeur / 2 + 18 / vue.zoom);
   }
 
+  /** Change le repère du projet (origine, nord, guides) */
+  const changerRepere = (modif: Partial<typeof repere>, base: Projet = projet, historique = true) => props.onAppliquer({ ...base, repere: { ...repereDe(base), ...modif } }, historique);
+
+  /** Guide sous la souris (à 5 px près) */
+  const guideSous = (q: Point): Guide | null => {
+    if (!A.guides) return null;
+    const tol = 5 / vue.zoom;
+    return repere.guides.find((g) => Math.abs((g.axe === "x" ? q.x : q.y) - g.valeur) < tol) ?? null;
+  };
+
+  /** Tire un guide depuis une règle (ou déplace un guide existant) : suivi de la souris sur toute la page */
+  const tirerGuide = (axe: "x" | "y", id: string | null, e: React.PointerEvent | PointerEvent) => {
+    const original = projet;
+    glisser.current = { type: "guide", id, axe, original };
+    const valeurDe = (ev: PointerEvent | React.PointerEvent) => {
+      const q = versPlan(ev.clientX, ev.clientY);
+      const v = axe === "x" ? q.x : q.y;
+      return aimantation ? arrondi(Math.round(v / TRAME) * TRAME) : arrondi(v, 0.001);
+    };
+    setGuideFantome({ axe, valeur: valeurDe(e) });
+    const bouge = (ev: PointerEvent) => setGuideFantome({ axe, valeur: valeurDe(ev) });
+    const fin = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", bouge);
+      window.removeEventListener("pointerup", fin);
+      glisser.current = null;
+      setGuideFantome(null);
+      const r = conteneur.current!.getBoundingClientRect();
+      const x = ev.clientX - r.left, y = ev.clientY - r.top;
+      // relâché sur une règle ou hors du plan : le guide est supprimé (ou pas créé)
+      const dehors = x < 0 || y < 0 || x > r.width || y > r.height || (A.regles && (x < REGLE || y < REGLE));
+      const autres = repereDe(original).guides.filter((g) => g.id !== id);
+      if (dehors) {
+        if (id) changerRepere({ guides: autres }, original);
+        return;
+      }
+      const valeur = valeurDe(ev);
+      const nouvelId = id ?? `guide-${Date.now().toString(36)}`;
+      changerRepere({ guides: [...autres, { id: nouvelId, axe, valeur }] }, original);
+      if (!A.guides) props.onAffichage?.({ guides: true });
+      props.onMessage?.(`Guide ${axe === "x" ? "vertical" : "horizontal"} à ${formatM(valeur - (axe === "x" ? repere.origine.x : repere.origine.y))} m. Glissez-le sur une règle pour le supprimer.`);
+    };
+    window.addEventListener("pointermove", bouge);
+    window.addEventListener("pointerup", fin);
+  };
+
+  /** Pose un mur d'une longueur exacte (saisie au clavier), dans la direction de la souris */
+  const murSaisi = (texte: string) => {
+    const L = Number(texte.replace(",", "."));
+    if (!debutMur || !Number.isFinite(L) || L < 0.05 || L > 200) {
+      props.onMessage?.("Longueur invalide : tapez par exemple 4.50 puis Entrée.", true);
+      return;
+    }
+    const vers = souris && distance(souris, debutMur) > 1e-3 ? souris : { x: debutMur.x + 1, y: debutMur.y };
+    const d = distance(debutMur, vers);
+    const fin = { x: arrondi(debutMur.x + ((vers.x - debutMur.x) / d) * L, 0.001), y: arrondi(debutMur.y + ((vers.y - debutMur.y) / d) * L, 0.001) };
+    const nouveau = ajouterMur(projet, debutMur, fin, props.typeMurOutil);
+    props.onAppliquer(nouveau);
+    props.onSelection({ famille: "murs", id: nouveau.murs.at(-1)!.id });
+    props.onMessage?.(`Mur de ${formatM(L)} m posé.`);
+    setDebutMur(fin);
+  };
+
   /** Pose un élément du catalogue à un endroit du plan (glisser-déposer ou clic) */
   const poserCatalogue = (catalogueId: string, p: Point) => {
     const r = deposer(projet, catalogueId, p, 0.15 + 10 / vue.zoom);
@@ -386,6 +479,14 @@ export default function Plan2D(props: Props) {
       return;
     }
 
+    if (placerOrigine) {
+      const o = aimanter(brut);
+      changerRepere({ origine: o });
+      setPlacerOrigine(false);
+      props.onMessage?.(`Origine placée en (${formatM(o.x)} ; ${formatM(o.y)}) m du centre de l'espace de travail.`);
+      return;
+    }
+
     if (aPoser) {
       const pt = aimantation ? { x: Math.round(brut.x / TRAME) * TRAME, y: Math.round(brut.y / TRAME) * TRAME } : brut;
       if (poserCatalogue(aPoser, pt) && !e.shiftKey) props.onPose?.();
@@ -401,6 +502,11 @@ export default function Plan2D(props: Props) {
         return;
       }
       const touche = toucher(brut);
+      const guide = lectureSeule ? null : guideSous(brut);
+      if (guide && (!touche || touche.famille === "pieces" || touche.famille === "dalles")) {
+        tirerGuide(guide.axe, guide.id, e);
+        return;
+      }
       if (touche) {
         props.onSelection(touche);
         if (!lectureSeule) {
@@ -531,14 +637,18 @@ export default function Plan2D(props: Props) {
     const g = glisser.current;
     const ref = outil === "mur" ? debutMur : outil === "piece" ? pointsPiece.at(-1) : outil === "cotation" ? debutCote : debutCoupe;
     const p = aimanter(brut, ref);
-    setSouris(["selection", "deplacer", "gomme", "main", "zoom", "rasoir", "mobilier"].includes(outil) || aPoser ? brut : p);
-    props.onCurseur(p);
+    setSourisBrute(brut);
+    // outils de dessin : position aimantée ; sinon : position exacte de la souris
+    const affiche = ["selection", "deplacer", "gomme", "main", "zoom", "rasoir", "mobilier"].includes(outil) || aPoser ? brut : p;
+    setSouris(affiche);
+    props.onCurseur(affiche);
     if (!g) return;
 
     if (g.type === "gomme") {
       effacerSous(brut);
       return;
     }
+    if (g.type === "guide") return; // suivi par tirerGuide
 
     if (g.type === "vue") {
       setVue({
@@ -615,6 +725,7 @@ export default function Plan2D(props: Props) {
   };
 
   const auRelachement = () => {
+    if (glisser.current?.type === "guide") return; // terminé par tirerGuide
     glisser.current = null;
   };
 
@@ -639,12 +750,37 @@ export default function Plan2D(props: Props) {
     return () => el.removeEventListener("wheel", bloque);
   }, []);
 
+  // Clavier pendant le dessin d'un mur : on tape une longueur (« 4.50 ») puis Entrée.
+  // Écouté en phase de capture pour passer avant les raccourcis de l'éditeur (Retour arrière, lettres).
+  useEffect(() => {
+    const touche = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest?.("input, textarea, select")) return;
+      if (outil !== "mur" || !debutMur || lectureSeule || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^[0-9]$/.test(e.key) || ((e.key === "." || e.key === ",") && !/[.,]/.test(saisie))) {
+        setSaisie((t) => (t + e.key).slice(0, 8));
+      } else if (e.key === "Backspace" && saisie) {
+        setSaisie((t) => t.slice(0, -1));
+      } else if (e.key === "Enter" && saisie) {
+        murSaisi(saisie);
+        setSaisie("");
+      } else if (e.key === "Escape" && saisie) {
+        setSaisie("");
+      } else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown", touche, { capture: true });
+    return () => window.removeEventListener("keydown", touche, { capture: true });
+  });
+
   // Clavier : Échap annule, Entrée ferme une pièce
   useEffect(() => {
     const touche = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest?.("input, textarea, select")) return;
       if (e.key === "Escape") {
         if (aPoser) props.onPose?.();
+        setPlacerOrigine(false);
+        setMenuAffichage(false);
         setDebutMur(null);
         setPointsPiece([]);
         setDebutCoupe(null);
@@ -663,6 +799,19 @@ export default function Plan2D(props: Props) {
   const echelleTexte = Math.min(0.6, Math.max(0.18, 13 / vue.zoom));
   const tailleTexteArrondie = Math.round(echelleTexte * 50) / 50;
   const dessin = useMemo(() => dessinerPlan(projet, tailleTexteArrondie, C), [projet, tailleTexteArrondie, C]);
+  const mesures = useMemo(
+    () =>
+      A.cotesEnsemble || A.cotesDetail || A.cotesPieces
+        ? dessinerMesures(projet, { ensemble: A.cotesEnsemble, detail: A.cotesDetail, pieces: A.cotesPieces }, tailleTexteArrondie, {
+            cote: C.texteDoux,
+            coteEnsemble: C.texte,
+            fond: C.fond,
+            texte: C.texte,
+            police: C.policeCotes,
+          })
+        : "",
+    [projet, tailleTexteArrondie, C, A.cotesEnsemble, A.cotesDetail, A.cotesPieces],
+  );
 
   const px = (v: number) => v / vue.zoom; // convertit des pixels écran en mètres
   const viewBox = `${vue.cx - taille.w / 2 / vue.zoom} ${-vue.cy - taille.h / 2 / vue.zoom} ${taille.w / vue.zoom} ${taille.h / vue.zoom}`;
@@ -758,7 +907,7 @@ export default function Plan2D(props: Props) {
       ? projet[selection.famille].find((x) => x.id === selection.id)
       : undefined;
 
-  const curseur = aPoser || outil === "mobilier"
+  const curseur = placerOrigine ? "crosshair" : aPoser || outil === "mobilier"
     ? "copy"
     : espace || outil === "main"
       ? glisser.current?.type === "vue" ? "grabbing" : "grab"
@@ -774,11 +923,15 @@ export default function Plan2D(props: Props) {
                 ? "text"
                 : "crosshair";
 
-  // Grille : traits fins au pas de la trame (regroupés si trop serrés), traits forts tous les mètres
-  let pasFin = TRAME;
-  while (pasFin * vue.zoom < 9 && pasFin < 1) pasFin *= 2;
-  const grilleFine = pasFin < 1 && pasFin * vue.zoom >= 9;
-  const pasFort = vue.zoom < 12 ? 5 : 1;
+  // Grille à deux niveaux : traits fins tous les 10 cm, traits marqués tous les mètres (5 m de loin) ;
+  // les traits fins s'estompent quand on dézoome
+  const pasFin = 0.1;
+  const opaciteFine = Math.max(0, Math.min(1, (pasFin * vue.zoom - 5) / 9));
+  const pasFort = vue.zoom < 14 ? 5 : 1;
+  const opaciteForte = Math.max(0.35, Math.min(1, (pasFort * vue.zoom - 6) / 20));
+  // étendue visible (mètres) : pour les axes, guides et règles
+  const vueX0 = vue.cx - taille.w / 2 / vue.zoom, vueX1 = vue.cx + taille.w / 2 / vue.zoom;
+  const vueY0 = vue.cy - taille.h / 2 / vue.zoom, vueY1 = vue.cy + taille.h / 2 / vue.zoom;
 
   return (
     <div
@@ -823,21 +976,44 @@ export default function Plan2D(props: Props) {
       <svg width={taille.w} height={taille.h} viewBox={viewBox} style={{ display: "block" }}>
         <defs>
           <pattern id="grille-fine" width={pasFin} height={pasFin} patternUnits="userSpaceOnUse">
-            <path d={`M ${pasFin} 0 L 0 0 0 ${pasFin}`} fill="none" stroke={C.grille} strokeWidth={px(1)} />
+            <path d={`M ${pasFin} 0 L 0 0 0 ${pasFin}`} fill="none" stroke={C.grille} strokeOpacity={opaciteFine} strokeWidth={px(1)} />
           </pattern>
           <pattern id="grille" width={pasFort} height={pasFort} patternUnits="userSpaceOnUse">
-            {grilleFine && <rect width={pasFort} height={pasFort} fill="url(#grille-fine)" />}
-            <path d={`M ${pasFort} 0 L 0 0 0 ${pasFort}`} fill="none" stroke={C.grilleForte} strokeWidth={px(1)} />
+            {opaciteFine > 0.02 && <rect width={pasFort} height={pasFort} fill="url(#grille-fine)" />}
+            <path d={`M ${pasFort} 0 L 0 0 0 ${pasFort}`} fill="none" stroke={C.grilleForte} strokeOpacity={opaciteForte} strokeWidth={px(1.2)} />
           </pattern>
         </defs>
         <rect x={vue.cx - taille.w / vue.zoom} y={-vue.cy - taille.h / vue.zoom} width={(2 * taille.w) / vue.zoom} height={(2 * taille.h) / vue.zoom} fill={C.fond} />
-        <rect x={vue.cx - taille.w / vue.zoom} y={-vue.cy - taille.h / vue.zoom} width={(2 * taille.w) / vue.zoom} height={(2 * taille.h) / vue.zoom} fill="url(#grille)" />
-        {/* axes (origine du projet) */}
-        <line x1={0} y1={px(-1e4)} x2={0} y2={px(1e4)} stroke={C.grilleForte} strokeWidth={px(1.5)} />
-        <line x1={px(-1e4)} y1={0} x2={px(1e4)} y2={0} stroke={C.grilleForte} strokeWidth={px(1.5)} />
+        {A.grille && <rect data-testid="grille" x={vue.cx - taille.w / vue.zoom} y={-vue.cy - taille.h / vue.zoom} width={(2 * taille.w) / vue.zoom} height={(2 * taille.h) / vue.zoom} fill="url(#grille)" />}
+        {/* repère : axe X en rouge, axe Y en vert, cercle à l'origine */}
+        {A.repere && (
+          <g data-testid="repere-origine" pointerEvents="none">
+            <line x1={vueX0} y1={-repere.origine.y} x2={vueX1} y2={-repere.origine.y} stroke="#d93a3a" strokeOpacity={0.45} strokeWidth={px(1)} />
+            <line x1={repere.origine.x} y1={-vueY0} x2={repere.origine.x} y2={-vueY1} stroke="#2e9e4f" strokeOpacity={0.45} strokeWidth={px(1)} />
+            <line x1={repere.origine.x} y1={-repere.origine.y} x2={repere.origine.x + px(48)} y2={-repere.origine.y} stroke="#d93a3a" strokeWidth={px(2.5)} />
+            <path d={`M ${repere.origine.x + px(56)} ${-repere.origine.y} l ${px(-10)} ${px(-5)} l 0 ${px(10)} z`} fill="#d93a3a" />
+            <line x1={repere.origine.x} y1={-repere.origine.y} x2={repere.origine.x} y2={-repere.origine.y - px(48)} stroke="#2e9e4f" strokeWidth={px(2.5)} />
+            <path d={`M ${repere.origine.x} ${-repere.origine.y - px(56)} l ${px(-5)} ${px(10)} l ${px(10)} 0 z`} fill="#2e9e4f" />
+            <circle cx={repere.origine.x} cy={-repere.origine.y} r={px(5)} fill={C.fond} stroke={C.texte} strokeWidth={px(1.5)} />
+            <text x={repere.origine.x + px(58)} y={-repere.origine.y + px(14)} fontSize={px(11)} fill="#d93a3a" fontWeight={700}>X</text>
+            <text x={repere.origine.x + px(7)} y={-repere.origine.y - px(52)} fontSize={px(11)} fill="#2e9e4f" fontWeight={700}>Y</text>
+          </g>
+        )}
 
         {/* le plan lui-même */}
         <g dangerouslySetInnerHTML={{ __html: dessin }} />
+        {/* cotes automatiques (menu Affichage) */}
+        {mesures && <g data-testid="cotes-auto" pointerEvents="none" dangerouslySetInnerHTML={{ __html: mesures }} />}
+
+        {/* guides (lignes de repère tirées depuis les règles) */}
+        {A.guides &&
+          [...repere.guides.filter((g) => !(glisser.current?.type === "guide" && glisser.current.id === g.id)), ...(guideFantome ? [{ id: "fantome", ...guideFantome }] : [])].map((g) =>
+            g.axe === "x" ? (
+              <line key={g.id} data-guide={g.axe} x1={g.valeur} y1={-vueY0} x2={g.valeur} y2={-vueY1} stroke={COULEUR_GUIDE} strokeWidth={px(1)} strokeDasharray={`${px(6)} ${px(3)}`} />
+            ) : (
+              <line key={g.id} data-guide={g.axe} x1={vueX0} y1={-g.valeur} x2={vueX1} y2={-g.valeur} stroke={COULEUR_GUIDE} strokeWidth={px(1)} strokeDasharray={`${px(6)} ${px(3)}`} />
+            ),
+          )}
 
         {/* survol et sélection */}
         {/* problèmes signalés par le vérificateur (survoler pour lire l'explication) */}
@@ -888,10 +1064,24 @@ export default function Plan2D(props: Props) {
 
         {/* aperçu : mur en cours */}
         {outil === "mur" && debutMur && souris && (
-          <g>
+          <g data-testid="mur-en-cours">
             <line x1={debutMur.x} y1={-debutMur.y} x2={souris.x} y2={-souris.y} stroke={accent} strokeOpacity={0.45} strokeWidth={0.2} strokeLinecap="square" />
             <line x1={debutMur.x} y1={-debutMur.y} x2={souris.x} y2={-souris.y} stroke={accent} strokeWidth={px(1.5)} strokeDasharray={`${px(5)} ${px(4)}`} />
-            {cote(debutMur, souris)}
+            {(() => {
+              // longueur et angle (0° = vers l'est, sens inverse des aiguilles d'une montre) près du curseur
+              const L = distance(debutMur, souris);
+              const a = ((Math.atan2(souris.y - debutMur.y, souris.x - debutMur.x) * 180) / Math.PI + 360) % 360;
+              const texte = saisie ? `Longueur : ${saisie.replace(".", ",")} m ⏎` : `${formatM(L)} m · ${formatM(a, 1)}°`;
+              const l = px(texte.length * 7.2 + 16);
+              return (
+                <g data-testid="mesure-mur">
+                  <rect x={souris.x + px(14)} y={-souris.y + px(12)} width={l} height={px(22)} rx={px(5)} fill={saisie ? accent : C.fond} stroke={accent} strokeWidth={px(1)} />
+                  <text x={souris.x + px(22)} y={-souris.y + px(27)} fontSize={px(12.5)} fill={saisie ? "#ffffff" : accent} fontWeight={600} fontFamily={C.policeCotes}>
+                    {texte}
+                  </text>
+                </g>
+              );
+            })()}
           </g>
         )}
 
@@ -978,6 +1168,90 @@ export default function Plan2D(props: Props) {
         )}
       </svg>
 
+      {A.regles && (
+        <Regles
+          taille={taille}
+          vue={vue}
+          origine={repere.origine}
+          souris={sourisBrute}
+          couleurs={C}
+          onTirer={(axe, e) => {
+            if (lectureSeule) return;
+            e.stopPropagation();
+            e.preventDefault();
+            tirerGuide(axe, null, e);
+          }}
+        />
+      )}
+
+      <div className="plan2d-affichage" onPointerDown={(e) => e.stopPropagation()} style={A.regles ? { top: REGLE + 8, left: REGLE + 8 } : undefined}>
+        <button type="button" className="bouton petit" aria-expanded={menuAffichage} data-testid="menu-affichage" onClick={() => setMenuAffichage((m) => !m)}>
+          Affichage ▾
+        </button>
+        {menuAffichage && (
+          <div className="menu-liste affichage-liste" role="menu" data-testid="liste-affichage">
+            {(
+              [
+                ["regles", "Règles graduées"],
+                ["repere", "Repère (origine et axes)"],
+                ["grille", "Grille"],
+                ["guides", "Guides"],
+                ["cotesEnsemble", "Cotes d'ensemble"],
+                ["cotesDetail", "Cotes détaillées (murs, ouvertures)"],
+                ["cotesPieces", "Cotes des pièces"],
+              ] as [keyof Affichage, string][]
+            ).map(([cle, nom]) => (
+              <label key={cle} className="case" data-affichage={cle}>
+                <input type="checkbox" checked={A[cle]} onChange={(e) => props.onAffichage?.({ [cle]: e.target.checked })} /> {nom}
+              </label>
+            ))}
+            <hr />
+            <div className="affichage-repere">
+              Origine : ({formatM(repere.origine.x)} ; {formatM(repere.origine.y)}) m
+              <div className="ligne-boutons">
+                <button
+                  type="button"
+                  className="bouton petit"
+                  disabled={lectureSeule}
+                  data-testid="placer-origine"
+                  onClick={() => {
+                    setPlacerOrigine(true);
+                    setMenuAffichage(false);
+                    props.onMessage?.("Cliquez sur le plan pour placer l'origine (0 ; 0), par exemple sur un angle du terrain. Échap pour annuler.");
+                  }}
+                >
+                  Déplacer l&apos;origine…
+                </button>
+                <button type="button" className="bouton petit" disabled={lectureSeule || (!repere.origine.x && !repere.origine.y)} data-testid="origine-centre" onClick={() => changerRepere({ origine: { x: 0, y: 0 } })}>
+                  Revenir au centre
+                </button>
+              </div>
+            </div>
+            <label className="affichage-nord">
+              Nord (° vers l&apos;est)
+              <input
+                type="number"
+                step={5}
+                min={-180}
+                max={180}
+                value={repere.nord}
+                disabled={lectureSeule}
+                data-testid="angle-nord"
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isFinite(v)) changerRepere({ nord: Math.max(-180, Math.min(180, v)) });
+                }}
+              />
+            </label>
+            {repere.guides.length > 0 && (
+              <button type="button" className="bouton petit" disabled={lectureSeule} onClick={() => changerRepere({ guides: [] })}>
+                Effacer les {repere.guides.length} guide(s)
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
       <div className="plan2d-commandes">
         <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => setVue((v) => ({ ...v, zoom: Math.min(400, v.zoom * 1.25) }))} title="Zoom avant">
           +
@@ -989,15 +1263,37 @@ export default function Plan2D(props: Props) {
           ⤢
         </button>
       </div>
-      <div className="plan2d-nord" title="Nord">
-        <svg width="28" height="38" viewBox="-14 -20 28 38">
-          <path d="M 0 -16 L 7 6 L 0 2 L -7 6 Z" fill={C.traits} />
-          <text x="0" y="17" fontSize="10" fontWeight="700" textAnchor="middle" fill={C.traits}>
-            N
-          </text>
-        </svg>
+      {/* échelle graphique et nord, en bas à gauche */}
+      <div className="plan2d-echelle" style={A.regles ? { left: REGLE + 10 } : undefined} data-testid="echelle">
+        <div className="plan2d-nord" title={`Nord${repere.nord ? ` (tourné de ${repere.nord}°)` : ""}`} style={{ transform: `rotate(${repere.nord}deg)` }}>
+          <svg width="28" height="38" viewBox="-14 -20 28 38">
+            <path d="M 0 -16 L 7 6 L 0 2 L -7 6 Z" fill={C.traits} />
+            <text x="0" y="17" fontSize="10" fontWeight="700" textAnchor="middle" fill={C.traits}>
+              N
+            </text>
+          </svg>
+        </div>
+        {(() => {
+          const L = longueurEchelle(vue.zoom);
+          const w = L * vue.zoom;
+          return (
+            <svg width={w + 30} height={30} aria-label={`Échelle : ${formatM(L, L < 1 ? 1 : 0)} m`}>
+              <rect x={1} y={6} width={w / 2} height={6} fill={C.traits} />
+              <rect x={1 + w / 2} y={6} width={w / 2} height={6} fill={C.fond} stroke={C.traits} strokeWidth={1} />
+              <rect x={1} y={6} width={w} height={6} fill="none" stroke={C.traits} strokeWidth={1} />
+              <text x={1} y={25} fontSize={10} fill={C.texte}>0</text>
+              <text x={1 + w} y={25} fontSize={10} fill={C.texte} textAnchor="middle" data-testid="echelle-longueur">
+                {L >= 1 ? `${L} m` : `${Math.round(L * 100)} cm`}
+              </text>
+            </svg>
+          );
+        })()}
       </div>
-      {aide(outil, lectureSeule, Boolean(debutMur), pointsPiece.length, Boolean(debutCoupe || debutCote), Boolean(aPoser), meubleSel !== undefined)}
+      {placerOrigine ? (
+        <div className="plan2d-aide">Cliquez sur le plan pour placer l&apos;origine (0 ; 0). Échap pour annuler.</div>
+      ) : (
+        aide(outil, lectureSeule, Boolean(debutMur), pointsPiece.length, Boolean(debutCoupe || debutCote), Boolean(aPoser), meubleSel !== undefined)
+      )}
     </div>
   );
 }
@@ -1011,7 +1307,10 @@ function aide(outil: Outil, lectureSeule: boolean, murEnCours: boolean, nbPoints
   else if (lectureSeule) t = "Projet validé : lecture seule. Cliquez sur un élément pour voir ses propriétés.";
   else if (outil === "selection") t = "Cliquez sur un élément pour le sélectionner. Glissez-le pour le déplacer, ou tirez ses poignées.";
   else if (outil === "deplacer") t = "Glissez un mur, une pièce, un meuble, une porte ou une fenêtre pour le déplacer.";
-  else if (outil === "mur") t = murEnCours ? "Cliquez pour finir ce mur et enchaîner le suivant. Double-clic, clic droit ou Échap pour arrêter." : "Cliquez pour placer le début du mur.";
+  else if (outil === "mur")
+    t = murEnCours
+      ? "Cliquez pour finir ce mur et enchaîner le suivant, ou tapez sa longueur (ex. 4.50) puis Entrée. Double-clic, clic droit ou Échap pour arrêter."
+      : "Cliquez pour placer le début du mur.";
   else if (outil === "porte" || outil === "fenetre") t = `Cliquez sur un mur pour y poser une ${outil === "porte" ? "porte" : "fenêtre"}.`;
   else if (outil === "piece") t = nbPoints ? "Cliquez les coins suivants. Cliquez sur le premier point (ou double-clic / Entrée) pour fermer la pièce." : "Cliquez les coins de la pièce, un par un.";
   else if (outil === "coupe") t = coupeEnCours ? "Cliquez le point d'arrivée de la ligne de coupe." : "Cliquez deux points pour tracer la ligne de coupe (on regarde du côté des flèches).";
@@ -1042,4 +1341,89 @@ function distanceSegment(p: Point, a: Point, b: Point): number {
   const l2 = dx * dx + dy * dy || 1e-12;
   const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+
+/** Couleur des guides (cyan, lisible sur fond clair comme sur fond sombre) */
+const COULEUR_GUIDE = "#0891b2";
+
+/**
+ * Règles graduées en haut et à gauche (en pixels écran), graduées par rapport à l'origine.
+ * La position de la souris y est marquée par un trait de couleur d'accent.
+ * Glisser depuis une règle crée un guide (haut : guide horizontal ; gauche : guide vertical).
+ */
+function Regles(props: {
+  taille: { w: number; h: number };
+  vue: Vue;
+  origine: Point;
+  souris: Point | null;
+  couleurs: CouleursPlan;
+  onTirer: (axe: "x" | "y", e: React.PointerEvent) => void;
+}) {
+  const { taille, vue, origine, souris, couleurs: C } = props;
+  const R = REGLE;
+  const ecranX = (x: number) => (x - vue.cx) * vue.zoom + taille.w / 2;
+  const ecranY = (y: number) => -(y - vue.cy) * vue.zoom + taille.h / 2;
+  // valeurs affichées = coordonnées par rapport à l'origine
+  const gx = graduations(vue.cx - taille.w / 2 / vue.zoom - origine.x, vue.cx + taille.w / 2 / vue.zoom - origine.x, vue.zoom);
+  const gy = graduations(vue.cy - taille.h / 2 / vue.zoom - origine.y, vue.cy + taille.h / 2 / vue.zoom - origine.y, vue.zoom);
+  const long = { majeur: R - 4, moyen: 8, mineur: 4 } as const;
+  const fondRegle = C.fond === "#ffffff" ? "#f3f4f6" : melangerHex(C.fond, C.texte, 0.06);
+  const trait = melangerHex(C.texte, C.fond, 0.35);
+  const sx = souris ? ecranX(souris.x) : null;
+  const sy = souris ? ecranY(souris.y) : null;
+  const c = souris ? coordonneesAffichees(souris, { origine }) : null;
+  return (
+    <>
+      <svg className="plan2d-regle haut" width={taille.w} height={R} data-testid="regle-haut" onPointerDown={(e) => props.onTirer("y", e)}>
+        <title>Règle (m) — glissez vers le plan pour créer un guide horizontal</title>
+        <rect width={taille.w} height={R} fill={fondRegle} />
+        <line x1={0} y1={R - 0.5} x2={taille.w} y2={R - 0.5} stroke={trait} />
+        {gx.map((g) => {
+          const x = Math.round(ecranX(g.valeur + origine.x)) + 0.5;
+          if (x < R) return null;
+          return (
+            <g key={g.valeur}>
+              <line x1={x} y1={R} x2={x} y2={R - long[g.niveau]} stroke={trait} />
+              {g.etiquette && (
+                <text x={x + 3} y={10} fontSize={10} fill={C.texte} fontFamily={C.policeCotes} data-graduation={g.valeur}>
+                  {g.etiquette}
+                </text>
+              )}
+            </g>
+          );
+        })}
+        {sx !== null && sx > R && <line x1={sx} y1={0} x2={sx} y2={R} stroke={C.accent} strokeWidth={2} data-testid="repere-souris-x" />}
+      </svg>
+      <svg className="plan2d-regle gauche" width={R} height={taille.h} data-testid="regle-gauche" onPointerDown={(e) => props.onTirer("x", e)}>
+        <title>Règle (m) — glissez vers le plan pour créer un guide vertical</title>
+        <rect width={R} height={taille.h} fill={fondRegle} />
+        <line x1={R - 0.5} y1={0} x2={R - 0.5} y2={taille.h} stroke={trait} />
+        {gy.map((g) => {
+          const y = Math.round(ecranY(g.valeur + origine.y)) + 0.5;
+          if (y < R) return null;
+          return (
+            <g key={g.valeur}>
+              <line x1={R} y1={y} x2={R - long[g.niveau]} y2={y} stroke={trait} />
+              {g.etiquette && (
+                <text x={10} y={y - 3} fontSize={10} fill={C.texte} fontFamily={C.policeCotes} transform={`rotate(-90 10 ${y - 3})`} data-graduation={g.valeur}>
+                  {g.etiquette}
+                </text>
+              )}
+            </g>
+          );
+        })}
+        {sy !== null && sy > R && <line x1={0} y1={sy} x2={R} y2={sy} stroke={C.accent} strokeWidth={2} data-testid="repere-souris-y" />}
+      </svg>
+      <div className="plan2d-regle-coin" style={{ width: R, height: R, background: fondRegle }} title={c ? `x ${formatM(c.x)} m · y ${formatM(c.y)} m` : "Unités : mètres"}>
+        m
+      </div>
+    </>
+  );
+}
+
+/** Mélange deux couleurs #RRGGBB */
+function melangerHex(a: string, b: string, t: number): string {
+  const v = (h: string, i: number) => parseInt(h.slice(i, i + 2), 16);
+  const r = [1, 3, 5].map((i) => Math.round(v(a, i) * (1 - t) + v(b, i) * t).toString(16).padStart(2, "0"));
+  return `#${r.join("")}`;
 }

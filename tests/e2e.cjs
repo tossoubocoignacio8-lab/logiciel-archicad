@@ -242,6 +242,125 @@ const cliquerPlan = async (page, x, y) => {
   const trie = (v) => (Array.isArray(v) ? v.map(trie) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, trie(v[k])])) : v);
   verifier(JSON.stringify(trie(avant)) === JSON.stringify(trie(apres)) && apres.murs.length === 5, "le projet est retrouvé après rechargement");
 
+  // 13 ter. V1.5 : règles, repère, coordonnées, guides, saisie de longueur, cotes, export PDF
+  {
+    await page.waitForSelector('[data-testid="regle-haut"]');
+    const pas = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="regle-haut"] [data-graduation]')].map((t) => Number(t.getAttribute("data-graduation"))));
+    const g1 = await pas();
+    verifier(g1.length >= 3, `règles graduées affichées (${g1.length} chiffres en haut)`);
+    for (let i = 0; i < 3; i++) {
+      const b = await page.locator('[data-testid="plan2d"] svg').first().boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.wheel(0, -400);
+      await page.waitForTimeout(150);
+    }
+    const g2 = await pas();
+    const ecart = (g) => (g.length > 1 ? Math.min(...g.slice(1).map((v, i) => Math.abs(v - g[i]))) : 0);
+    verifier(ecart(g2) < ecart(g1), `graduations plus fines après zoom (${ecart(g1)} m → ${ecart(g2)} m)`);
+    await page.click('[data-testid="plan2d"] button[title="Voir tout le projet"]');
+    await page.waitForTimeout(200);
+    verifier((await page.locator('[data-testid="repere-origine"]').count()) === 1, "repère d'origine (axes X rouge et Y vert) affiché");
+    // coordonnées du curseur
+    const p = await ecran(page, 2.5, 1.5);
+    await page.mouse.move(p.x, p.y);
+    await page.waitForTimeout(200);
+    const coord = (await page.textContent('[data-testid="coordonnees"]')) ?? "";
+    const nb = [...coord.matchAll(/(-?\d+,\d+)/g)].map((m) => Number(m[1].replace(",", ".")));
+    verifier(nb.length === 2 && Math.abs(nb[0] - 2.5) <= 0.03 && Math.abs(nb[1] - 1.5) <= 0.03, `coordonnées du curseur exactes (« ${coord.trim()} »)`);
+    // guide tiré depuis la règle du haut
+    const rh = await page.locator('[data-testid="regle-haut"]').boundingBox();
+    const cible = await ecran(page, 3, 2);
+    await page.mouse.move(cible.x, rh.y + rh.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(cible.x, cible.y, { steps: 6 });
+    await page.mouse.up();
+    let pr = await lireProjet(page);
+    const guide = pr.repere?.guides?.[0];
+    verifier(guide && guide.axe === "y" && Math.abs(guide.valeur - 2) <= 0.06, `guide horizontal créé depuis la règle (y = ${guide?.valeur})`);
+    // mur de longueur exacte saisie au clavier
+    const nMurs = pr.murs.length;
+    await page.keyboard.press("w");
+    await cliquerPlan(page, 0, -3);
+    const vers = await ecran(page, 2, -3);
+    await page.mouse.move(vers.x, vers.y, { steps: 3 });
+    await page.keyboard.type("4.50");
+    verifier(((await page.textContent('[data-testid="mesure-mur"]')) ?? "").includes("4,5"), "longueur tapée affichée près du curseur");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    pr = await lireProjet(page);
+    const nouveau = pr.murs.length > nMurs ? pr.murs[pr.murs.length - 1] : null;
+    const L = nouveau ? Math.hypot(nouveau.fin.x - nouveau.debut.x, nouveau.fin.y - nouveau.debut.y) : 0;
+    verifier(nouveau && Math.abs(L - 4.5) < 0.005, `mur saisi au clavier : 4,50 m (obtenu ${L.toFixed(3)} m)`);
+    await page.keyboard.press("v");
+    // cotes automatiques et menu Affichage
+    verifier((await page.locator('[data-testid="cotes-auto"] text').count()) >= 2, "cotes d'ensemble dessinées autour du bâtiment");
+    await page.click('[data-testid="menu-affichage"]');
+    await page.check('[data-affichage="cotesPieces"]');
+    await page.check('[data-affichage="cotesDetail"]');
+    await page.waitForTimeout(200);
+    verifier((await page.locator("[data-cote-piece]").count()) >= 1, "cotes intérieures des pièces affichées (menu Affichage)");
+    verifier((await page.locator('[data-cote-auto="murs"]').count()) >= 2, "chaînes de cotes des murs affichées");
+    await page.click('[data-testid="menu-affichage"]');
+    verifier((await page.locator('[data-testid="echelle"]').count()) === 1, "échelle graphique et nord affichés");
+    const pdf = await exporter("Plan 2D à imprimer");
+    verifier(fs.readFileSync(pdf).subarray(0, 4).toString() === "%PDF", `export PDF du plan (${path.basename(pdf)})`);
+    await page.screenshot({ path: path.join(captures, "05b-mesures-plan.png") });
+
+    // 3D V1.5 : outils, visite, mesure, performances en qualité Basse
+    await page.click('button[role="tab"]:has-text("3D")');
+    await page.waitForSelector('[data-testid="vue3d"] canvas', { timeout: 20000 });
+    await page.waitForTimeout(800);
+    const etat = () => page.evaluate(() => ({ ...window.__ossature3d.stats, cam: window.__ossature3d.camera.position.toArray() }));
+    const e0 = await etat();
+    verifier(e0.appels > 0 && e0.appels < 80, `3D fusionnée : ${e0.appels} appels de dessin pour ${e0.elements} éléments`);
+    await page.click('[data-vue="dessus"]');
+    await page.waitForTimeout(900);
+    const e1 = await etat();
+    verifier(e1.cam[1] > e0.cam[1] && Math.abs(e1.cam[0] - e0.cam[0]) > 0.5, "vue rapide « Dessus » avec transition");
+    await page.click('[data-vue="iso"]');
+    await page.waitForTimeout(900);
+    const fps = await page.evaluate(() => window.__ossature3d.mesurerFps(3000));
+    verifier(fps >= 10, `3D en qualité ${e0.qualite} : ${fps.toFixed(1)} images/s (rendu logiciel, sans carte graphique)`);
+    const repos = (await etat()).rendus;
+    await page.waitForTimeout(800);
+    verifier((await etat()).rendus === repos, "aucun rendu quand rien ne bouge");
+    await page.click('[data-testid="outil-coupe"]');
+    await page.waitForTimeout(1100);
+    verifier(await page.locator('[data-testid="curseur-coupe"]').isVisible(), "vue en coupe avec plan de coupe réglable");
+    await page.click('[data-testid="outil-coupe"]');
+    await page.click('[data-testid="outil-rayons-x"]');
+    await page.click('[data-testid="outil-rayons-x"]');
+    const cv = await page.locator('[data-testid="vue3d"] canvas').boundingBox();
+    await page.click('[data-testid="outil-mesure"]');
+    await page.mouse.click(cv.x + cv.width * 0.45, cv.y + cv.height * 0.6);
+    await page.mouse.click(cv.x + cv.width * 0.55, cv.y + cv.height * 0.62);
+    await page.waitForTimeout(300);
+    verifier(/Distance : \d+,\d\d m/.test((await page.textContent('[data-testid="info-3d"]')) ?? ""), "mesure 3D entre deux points");
+    await page.click('[data-testid="outil-mesure"]');
+    await page.click('[data-testid="visite"]');
+    const v0 = (await etat()).cam;
+    verifier(Math.abs(v0[1] - 1.6) < 0.01, "mode Visite : yeux à 1,60 m");
+    await page.keyboard.down("z");
+    await page.waitForTimeout(700);
+    await page.keyboard.up("z");
+    const v1 = (await etat()).cam;
+    verifier(Math.hypot(v1[0] - v0[0], v1[2] - v0[2]) > 0.3, "mode Visite : on avance avec Z");
+    // on marche longtemps tout droit : on doit s'arrêter devant un mur, sans le traverser
+    await page.keyboard.down("z");
+    await page.waitForTimeout(4000);
+    await page.keyboard.up("z");
+    const libre = await page.evaluate(() => {
+      const m = window.__ossature3d;
+      return m.libre(m.camera.position.x, m.camera.position.z);
+    });
+    verifier(libre, "mode Visite : position valide (pas dans un mur)");
+    await page.keyboard.press("Escape");
+    verifier(!(await page.locator('[data-testid="visite"].actif').count()), "Échap quitte la visite");
+    await page.screenshot({ path: path.join(captures, "05c-3d-v15.png") });
+    await page.click('button[role="tab"]:has-text("Plan 2D")');
+    await page.waitForSelector('[data-testid="plan2d"] svg');
+  }
+
   // 13 bis. Personnaliser mon espace : thème « Atelier de nuit », outils en haut
   await page.click('[data-testid="lien-personnaliser"]');
   await page.waitForSelector('[data-testid="lisibilite"]');
