@@ -82,7 +82,7 @@ async function essayerModele(m: Modele) {
     } catch (e) {
       const code = e instanceof ErreurIA ? e.code : "erreur";
       tentatives.push({ id, code, erreur: e instanceof Error ? e.message.slice(0, 220) : "erreur", ms: Date.now() - debut });
-      if (code !== "modele_introuvable") break;
+      if (code !== "modele_introuvable" && !(code === "surcharge" && m.fournisseur === "openrouter")) break;
     }
   }
   const der = tentatives[tentatives.length - 1];

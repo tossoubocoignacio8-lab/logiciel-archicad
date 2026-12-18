@@ -190,6 +190,11 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
           await Promise.all([noterIntrouvable(m, id), noterErreur(m, id, ex.code, ex.message, false)]);
           continue; // identifiant suivant du même modèle
         }
+        // OpenRouter : chaque identifiant gratuit est servi par un hébergeur différent → on essaie le suivant
+        if (ex.code === "surcharge" && m.fournisseur === "openrouter" && id !== ids[ids.length - 1]) {
+          await noterErreur(m, id, ex.code, ex.message, true);
+          continue;
+        }
         let jusqua: number | null = null;
         if (ex.code === "quota_jour") jusqua = prochainRenouvellement(f);
         else if (ex.code === "cle_invalide") jusqua = Date.now() + REGLAGES.exclusionLongueMs;
