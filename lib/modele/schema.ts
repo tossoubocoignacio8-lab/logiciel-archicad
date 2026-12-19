@@ -21,6 +21,9 @@
  */
 
 import { z } from "zod";
+
+// Messages de validation en français (côté serveur comme dans le navigateur)
+z.config(z.locales.fr());
 import { verifierIdsCatalogue } from "../catalogue";
 
 // -----------------------------------------------------------------------------

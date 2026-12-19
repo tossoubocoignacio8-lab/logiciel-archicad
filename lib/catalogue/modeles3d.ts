@@ -86,6 +86,9 @@ export async function analyserModele(nom: string, octets: ArrayBuffer): Promise<
   }
   const taille = boite.getSize(new T.Vector3());
   const centre = boite.getCenter(new T.Vector3());
+  // fichier corrompu (« v 1e400 NaN … ») : coordonnées infinies ou illisibles → refusé (sinon meuble de « NaN » m)
+  if (![taille.x, taille.y, taille.z, centre.x, centre.y, centre.z].every(Number.isFinite) || Math.max(taille.x, taille.y, taille.z) <= 0)
+    throw new Error("Le fichier ne contient pas de coordonnées 3D valides.");
   const sx = taille.x || 1, sy = taille.y || 1, sz = taille.z || 1;
   for (const g of geometries) {
     g.translate(-centre.x, -boite.min.y, -centre.z);

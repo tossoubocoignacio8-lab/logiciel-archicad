@@ -19,7 +19,7 @@ import { regles } from "./regles";
 
 const sansAccent = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 export const estCirculation = (nom: string) => /degagement|couloir|circulation|palier/.test(sansAccent(nom));
-const nonHabitable = (nom: string) => /garage|parking|terrasse|veranda|balcon|loggia|auvent|edicule/.test(sansAccent(nom));
+export const nonHabitable = (nom: string) => /garage|parking|terrasse|veranda|balcon|loggia|auvent|edicule/.test(sansAccent(nom));
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
 export type BilanNiveau = { id: string; nom: string; habitable: number; circulations: number };
@@ -86,7 +86,7 @@ export function surfaceUtile(piece: Piece, murs: Mur[]): number {
 }
 
 /** Emprise au sol des escaliers d'un niveau et de ceux qui y arrivent (trémie), par pièce */
-function escaliersParPiece(projet: Projet, niveauId: string, pieces: Piece[]): Map<string, number> {
+export function escaliersParPiece(projet: Projet, niveauId: string, pieces: Piece[]): Map<string, number> {
   const res = new Map<string, number>();
   const ordre = projet.niveaux.map((n) => n.id);
   const dessous = ordre[ordre.indexOf(niveauId) - 1];

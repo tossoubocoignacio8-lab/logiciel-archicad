@@ -24,7 +24,7 @@ import { corrigerPlan, verifierPlan, type OptionsVerification, type Rapport } fr
 import { ProjetSchema, verifierProjet, type Projet, type Selection } from "../modele/schema";
 import { migrerProjet, recadrerOuvertures } from "../modele/operations";
 import { genererPlan, NB_VARIANTES, ProgrammeImpossible } from "../generateur/generer";
-import { fusionnerCuisineOuverte, normaliserProgramme, programmeDepuisTexte, ProgrammeSchema, TYPES_PIECE, type ProgrammeNormalise } from "../generateur/programme";
+import { ajusterChambres, chambresDemandees, fusionnerCuisineOuverte, normaliserProgramme, programmeDepuisTexte, ProgrammeSchema, TYPES_PIECE, type ProgrammeNormalise } from "../generateur/programme";
 import {
   DEFAUTS,
   enregistrerMeublesPerso,
@@ -96,7 +96,8 @@ RÈGLES :
 - Pas de coordonnées : le code dessine les niveaux, l'escalier, les garde-corps et la toiture.`;
 
 /** Lit et vérifie le programme renvoyé par l'IA (erreur = fournisseur suivant) */
-function validerProgramme(texte: string, demande = ""): { programme: ProgrammeNormalise; message: string } {
+export function validerProgramme(texte: string, demande = ""): { programme: ProgrammeNormalise; message: string } {
+  const ajustes: string[] = [];
   const brut = lireJSON(texte) as Record<string, unknown>;
   const source = (brut.programme && typeof brut.programme === "object" ? { ...brut, ...(brut.programme as object) } : brut) as Record<string, unknown>;
   const lu = ProgrammeSchema.safeParse(source);
@@ -107,15 +108,30 @@ function validerProgramme(texte: string, demande = ""): { programme: ProgrammeNo
     const d = lu.data;
     if (d.niveaux === undefined && (t.niveaux ?? 0) > 0 && !d.pieces.some((x) => x.niveau)) d.niveaux = t.niveaux;
     d.toiture ??= t.toiture;
-    d.terrasse ??= t.terrasse;
-    d.balcons ??= t.balcons;
-    d.forme ??= t.forme;
-    d.penteTerrain ??= t.penteTerrain;
     d.escalier ??= t.escalier;
-    // surface demandée : lue dans le texte (total sauf « par niveau »), elle prime sur celle de l'IA
+    // ce que la demande dit EXPLICITEMENT prime sur les valeurs par défaut de l'IA (« balcons: 0 », « forme: rectangle »…)
+    if (t.terrasse) d.terrasse = true;
+    if (t.balcons && (d.balcons ?? 0) < t.balcons) d.balcons = t.balcons;
+    if (t.forme === "L") d.forme = "L";
+    else d.forme ??= t.forme;
+    if (t.penteTerrain !== undefined && !(d.penteTerrain && d.penteTerrain > 0)) d.penteTerrain = t.penteTerrain;
+    // surface demandée : lue dans le texte (total sauf « par niveau »), elle prime sur celle de l'IA ; sans surface
+    // dans la demande, il n'y a pas de cible (une surface estimée par l'IA n'est pas une « surface demandée »)
     if (t.surfaceHabitable) {
       d.surfaceHabitable = t.surfaceHabitable;
       d.surfaceParNiveau = t.surfaceParNiveau;
+    } else {
+      delete d.surfaceHabitable;
+      delete d.surfaceParNiveau;
+    }
+    // nombre de chambres écrit dans la demande (« T3 » = 2 chambres, « 4 chambres ») : imposé au programme
+    const voulu = chambresDemandees(demande);
+    if (voulu !== null) {
+      const r = ajusterChambres(d, voulu);
+      if (r.avant !== voulu) {
+        d.pieces = r.programme.pieces;
+        ajustes.push(`${voulu} chambre${voulu > 1 ? "s" : ""} comme demandé (l'IA en proposait ${r.avant})`);
+      }
     }
   }
   // « salon ouvert sur la cuisine » : une seule pièce, sans cloison, même si l'IA les a séparés
@@ -124,6 +140,7 @@ function validerProgramme(texte: string, demande = ""): { programme: ProgrammeNo
   if (programme.pieces.length < 1) throw new ErreurIA("reponse_invalide", "programme sans pièce reconnue");
   let message = typeof brut.message === "string" ? brut.message.slice(0, 500) : `Plan conçu : ${programme.pieces.length} pièces, ${Math.round(programme.surfaceTotale)} m².`;
   if (fusion) message = `${message.trim().replace(/[.!?…]?$/, ".")} Séjour et cuisine réunis en une seule pièce (cuisine ouverte demandée).`;
+  if (ajustes.length) message = `${message.trim().replace(/[.!?…]?$/, ".")} ${ajustes.join(" ; ").replace(/^./, (c) => c.toUpperCase())}.`;
   return { programme, message };
 }
 

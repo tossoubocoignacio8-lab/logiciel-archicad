@@ -18,6 +18,10 @@ import { genererIFC } from "../lib/export/ifc";
 import { decrirePieces } from "../lib/ia/aide-retouche";
 import { corrigerPlan } from "../lib/verification";
 import { piecesDeChaqueCote } from "../lib/verification/outils";
+import { reperesNiveaux, calculerFacade } from "../lib/vues/elevations";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { VueFacades } from "../components/VuesElevation";
 
 let echecs = 0;
 const ok = (condition: boolean, nom: string) => {
@@ -172,6 +176,15 @@ ok(reperes.length === r1.pieces.length && reperes.filter((l) => /« Chambre/.tes
   const c = g ? piecesDeChaqueCote(res, mur, g.position) : null;
   const nom = (c?.gauche ?? c?.droite)?.nom;
   ok(!g || nom === "Chambre 2", `fenêtre en conflit recalée dans sa propre pièce (${g ? `${nom}, position ${g.position}` : "retirée"})`);
+}
+
+// --- Audit du 19/12/2026 : façades et coupes d'un R+2 cotées à chaque niveau (avant : ±0,00 et le haut seulement)
+{
+  const r2 = genererPlan(programmeDepuisTexte("maison R+2 en L avec toiture 4 versants en tôle"), 0).projet;
+  const reperes = reperesNiveaux(r2, calculerFacade(r2, "sud")).map((x) => `${x.texte}${x.nom ? " " + x.nom : ""}`);
+  ok(reperes.length === 4 && reperes[0].startsWith("±0,00") && reperes.some((x) => /R\+1$/.test(x)) && reperes.some((x) => /R\+2$/.test(x)), `R+2 : un repère par niveau, puis le haut (${reperes.join(" · ")})`);
+  const html = renderToStaticMarkup(createElement(VueFacades, { projet: r2 }));
+  ok((html.match(/data-repere-niveau=/g) ?? []).length === 16 && html.includes("R+1") && html.includes("R+2"), "les 4 façades de l'atelier affichent ces repères");
 }
 
 console.log(echecs ? `\n${echecs} test(s) V2 en échec` : "\nTous les tests V2 passent");

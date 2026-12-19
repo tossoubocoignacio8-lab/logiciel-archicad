@@ -17,6 +17,7 @@ import { tousGardeCorps } from "../garde-corps";
 import { terrassement } from "../pentes";
 import { typeEscalier, typeGardeCorps, typeLuminaire } from "../catalogue/v2";
 import { trouverSol, typeFenetre } from "../catalogue";
+import { escaliersParPiece, nonHabitable, surfaceUtile } from "../surfaces";
 import { epaisseurStructure, materiauStructure, type Analyse } from "./analyse";
 import type { Structure } from "./structure";
 import type { GeoToiture } from "./toiture";
@@ -81,11 +82,16 @@ export function calculerSurfaces(a: Analyse): Surfaces {
     const axe = pcs.reduce((s, p) => s + p.surfaceAxe, 0);
     // surface de plancher : nu intérieur des façades (on retire la demi-épaisseur des murs extérieurs)
     const sdp = Math.max(0, axe - ext.reduce((s, m) => s + (longueurMur(m) * m.epaisseur) / 2, 0));
-    const sh = pcs.filter((p) => p.habitable && p.hauteur >= 1.8).reduce((s, p) => s + p.surfaceUtile, 0);
+    // surface habitable : même calcul que le rapport de conception (lib/surfaces) — sans les balcons, terrasses,
+    // édicules ni le niveau toiture-terrasse, et sans l'emprise des escaliers (trémie comptée une seule fois)
+    const esc = escaliersParPiece(a.projet, n.id, pcs.map((p) => p.piece));
+    const shPiece = (p: (typeof pcs)[number]) =>
+      p.habitable && p.hauteur >= 1.8 && n.type !== "terrasse" && !nonHabitable(p.piece.nom) ? Math.max(0, surfaceUtile(p.piece, murs) - (esc.get(p.piece.id) ?? 0)) : 0;
+    const sh = pcs.reduce((s, p) => s + shPiece(p), 0);
     const sommeUtile = pcs.reduce((s, p) => s + p.surfaceUtile, 0);
     parNiveau.push({
       niveau: n.nom,
-      pieces: pcs.map((p) => ({ nom: p.piece.nom, type: p.type, sh: p.habitable ? r2(p.surfaceUtile) : 0, sdp: r2(p.surfaceUtile) })),
+      pieces: pcs.map((p) => ({ nom: p.piece.nom, type: p.type, sh: r2(shPiece(p)), sdp: r2(p.surfaceUtile) })),
       sh: r2(sh),
       sdp: r2(sdp),
       murs: r2(Math.max(0, sdp - sommeUtile)),

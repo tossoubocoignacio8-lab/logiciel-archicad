@@ -229,7 +229,13 @@ export default function Editeur() {
     if (!charge) return;
     setSauvegarde("attente");
     const id = setTimeout(() => setSauvegarde(sauverProjetLocal(projet) ? "ok" : "erreur"), 400);
-    return () => clearTimeout(id);
+    // page rechargée ou fermée avant les 0,4 s : on sauvegarde tout de suite (sinon le dernier geste est perdu)
+    const maintenant = () => sauverProjetLocal(projet);
+    window.addEventListener("pagehide", maintenant);
+    return () => {
+      clearTimeout(id);
+      window.removeEventListener("pagehide", maintenant);
+    };
   }, [projet, charge]);
 
   useEffect(() => {
@@ -851,7 +857,9 @@ export default function Editeur() {
           </aside>
         ) : (
           <aside className={`droite${ongletDroit === "genie" ? " large" : ""}`}>
-            <div className="entete-panneau onglets-droite" role="tablist" aria-label="Panneaux">
+            <div className="entete-panneau onglets-droite">
+              {/* les onglets seuls dans la liste d'onglets (le bouton « Replier » n'est pas un onglet) */}
+              <div role="tablist" aria-label="Panneaux" style={{ display: "contents" }}>
               {(
                 [
                   ["proprietes", "Propriétés", Icone.proprietes],
@@ -876,6 +884,7 @@ export default function Editeur() {
                   <span className="nom-onglet">{nom}</span>
                 </button>
               ))}
+              </div>
               <button
                 type="button"
                 className="bouton-replier"

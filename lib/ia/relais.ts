@@ -17,7 +17,7 @@
 
 import "server-only";
 import { ErreurIA } from "./erreurs";
-import { appelerGemini, appelerOpenAI, estimerTokens } from "./clients";
+import { ID_SUIVANT, appelerGemini, appelerOpenAI, estimerTokens } from "./clients";
 import { aUneCle, fournisseurDe, modele as modeleDe, REGLAGES, ROUTES, type Modele, type Tache } from "./config";
 import {
   cleCache,
@@ -222,7 +222,8 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
           continue; // identifiant suivant du même modèle
         }
         // OpenRouter : chaque identifiant gratuit est servi par un hébergeur différent → on essaie le suivant
-        if (ex.code === "surcharge" && m.fournisseur === "openrouter" && id !== ids[ids.length - 1]) {
+        // NVIDIA : identifiant « dégradé » chez le fournisseur → identifiant de secours du même modèle
+        if (ex.code === "surcharge" && (m.fournisseur === "openrouter" || ex.message.includes(ID_SUIVANT)) && id !== ids[ids.length - 1]) {
           await noterErreur(m, id, ex.code, ex.message, true);
           continue;
         }

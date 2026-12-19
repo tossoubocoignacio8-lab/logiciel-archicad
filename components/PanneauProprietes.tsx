@@ -68,28 +68,39 @@ export function ChampNombre(props: {
 }) {
   const [texte, setTexte] = useState(props.valeur.toFixed(2));
   useEffect(() => setTexte(props.valeur.toFixed(2)), [props.valeur]);
-  const valider = () => {
-    const v = Number(texte.replace(",", "."));
-    if (!Number.isFinite(v)) return setTexte(props.valeur.toFixed(2));
+  const appliquer = (v: number) => {
     const borne = Math.max(props.min ?? -1e6, Math.min(props.max ?? 1e6, v));
     if (Math.abs(borne - props.valeur) > 1e-6) props.onChange(Math.round(borne * 1000) / 1000);
     setTexte(borne.toFixed(2));
+  };
+  const valider = () => {
+    // champ texte (et non « number ») : la virgule décimale est gardée quelle que soit la langue du navigateur
+    // (« 0,2 » donnait « 02 » = 2 m) ; un champ vide ou illisible ne change rien
+    const brut = texte.trim().replace(/\s/g, "").replace(",", ".");
+    const v = brut === "" ? NaN : Number(brut);
+    if (!Number.isFinite(v)) return setTexte(props.valeur.toFixed(2));
+    appliquer(v);
   };
   return (
     <label className="champ">
       <span>{props.label}</span>
       <span className="champ-saisie">
         <input
-          type="number"
+          type="text"
           inputMode="decimal"
-          step={props.pas ?? 0.05}
-          min={props.min}
-          max={props.max}
+          autoComplete="off"
           value={texte}
           disabled={props.desactive}
           onChange={(e) => setTexte(e.target.value)}
           onBlur={valider}
-          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            // flèches haut / bas : comme un champ numérique
+            else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              e.preventDefault();
+              appliquer(props.valeur + (e.key === "ArrowUp" ? 1 : -1) * (props.pas ?? 0.05));
+            }
+          }}
         />
         <em>{props.unite ?? "m"}</em>
       </span>

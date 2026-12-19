@@ -5,16 +5,15 @@
 
 import { useMemo } from "react";
 import type { Point, Projet } from "@/lib/modele/schema";
-import { calculerCoupe, calculerFacade, type Elevation, type Orientation } from "@/lib/vues/elevations";
-import { formatM } from "@/lib/modele/geometrie";
+import { calculerCoupe, calculerFacade, reperesNiveaux, type Elevation, type Orientation } from "@/lib/vues/elevations";
 
 /** Dessine une élévation (liste de rectangles) dans un SVG qui s'adapte à la place */
-function DessinElevation({ elevation, titre }: { elevation: Elevation; titre: string }) {
+function DessinElevation({ elevation, titre, niveaux }: { elevation: Elevation; titre: string; niveaux: Projet["niveaux"] }) {
   const { rectangles, xmin, xmax, zmin, zmax } = elevation;
   // taille du texte proportionnelle au dessin, et marge à droite pour les cotes de niveau
   const texte = Math.min(0.45, Math.max(0.16, Math.max(xmax - xmin, zmax - zmin) / 40));
   const marge = 1;
-  const margeDroite = 1 + texte * 5;
+  const margeDroite = 1 + texte * 9; // place pour « +5,92 Terrasse »
   const largeur = xmax - xmin + marge + margeDroite;
   const hauteur = zmax - zmin + 2 * marge;
   const x0 = xmin - marge;
@@ -50,12 +49,13 @@ function DessinElevation({ elevation, titre }: { elevation: Elevation; titre: st
             ))}
           </g>
         ))}
-        {/* cotes de niveau : sol fini et haut des murs */}
-        {[0, zmax].map((z) => (
-          <g key={z}>
+        {/* cotes de niveau : sol fini de chaque niveau, puis haut du bâtiment */}
+        {reperesNiveaux({ niveaux }, elevation).map(({ z, texte: t, nom }) => (
+          <g key={z} data-repere-niveau={t}>
             <line x1={xmax + 0.15} y1={-z} x2={xmax + 0.15 + texte * 1.5} y2={-z} stroke="#c2410c" strokeWidth={trait} />
             <text x={xmax + 0.25 + texte * 1.5} y={-z + texte * 0.35} fontSize={texte} fill="#c2410c">
-              {z === 0 ? "±0,00" : `+${formatM(z)}`}
+              {t}
+              {nom ? <tspan fontSize={texte * 0.75}> {nom}</tspan> : null}
             </text>
           </g>
         ))}
@@ -77,7 +77,7 @@ export function VueFacades({ projet }: { projet: Projet }) {
   return (
     <div className="grille-facades" data-testid="facades">
       {facades.map(({ titre, e }) => (
-        <DessinElevation key={titre} elevation={e} titre={titre} />
+        <DessinElevation key={titre} elevation={e} titre={titre} niveaux={projet.niveaux} />
       ))}
     </div>
   );
@@ -106,7 +106,7 @@ export function VueCoupe({
   }
   return (
     <div className="une-elevation" data-testid="coupe">
-      <DessinElevation elevation={coupe} titre="Coupe AA'" />
+      <DessinElevation elevation={coupe} titre="Coupe AA'" niveaux={projet.niveaux} />
       <button type="button" className="bouton" onClick={onTracer}>
         Tracer une autre coupe
       </button>

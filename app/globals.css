@@ -24,7 +24,7 @@
   --accent2: #0f766e;
   --accent2-texte: #0f766e;
   --danger: #c63d3d;
-  --succes: #1f8a4c;
+  --succes: #1b7f45; /* 5:1 sur fond blanc (WCAG AA) */
   --alerte-fond: #fdefd6;
   --alerte-texte: #92400e;
   --succes-fond: #dcf2e3;
@@ -1602,7 +1602,7 @@ textarea {
   background: var(--panneau);
   z-index: 5;
 }
-.onglets-droite > button[role="tab"] {
+.onglets-droite button[role="tab"] {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -1616,14 +1616,14 @@ textarea {
   font: inherit;
   font-size: 0.85em;
 }
-.onglets-droite > button[role="tab"] .nom-onglet {
+.onglets-droite button[role="tab"] .nom-onglet {
   display: none;
 }
-.onglets-droite > button[role="tab"].actif {
+.onglets-droite button[role="tab"].actif {
   color: var(--accent-texte);
   border-bottom-color: var(--accent-texte);
 }
-.onglets-droite > button[role="tab"].actif .nom-onglet {
+.onglets-droite button[role="tab"].actif .nom-onglet {
   display: inline;
   font-weight: 600;
 }

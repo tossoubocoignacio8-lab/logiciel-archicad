@@ -375,6 +375,36 @@ export function fusionnerCuisineOuverte(p: Programme, demande: string): { progra
   return { programme: { ...p, pieces, ...(p.voisinages ? { voisinages } : {}) } as Programme, fusion: true };
 }
 
+/**
+ * Nombre de chambres écrit EXPLICITEMENT dans la demande : « 4 chambres », « T3 » / « F3 » (séjour + 2 chambres),
+ * « studio » (0). null si la demande n'en dit rien (le nombre est alors laissé à l'IA).
+ */
+export function chambresDemandees(texte: string): number | null {
+  const t = sansAccent(texte);
+  const n = nombreDe(t.match(/(\d|un|une|deux|trois|quatre|cinq|six)\s+chambres?/)?.[1]);
+  if (Number.isFinite(n)) return n;
+  const tN = Number(t.match(/\b[tf]\s?(\d)\b/)?.[1] ?? NaN);
+  if (tN === 1 || /\bstudio\b/.test(t)) return 0;
+  if (Number.isFinite(tN) && tN >= 2) return tN - 1;
+  return null;
+}
+
+/** Met le programme au nombre de chambres voulu : retire les plus petites, ou ajoute des chambres de 11 m² */
+export function ajusterChambres(p: Programme, voulu: number): { programme: Programme; avant: number } {
+  const chambres = p.pieces.filter((x) => typeDePiece(x.type) === "chambre");
+  const avant = chambres.length;
+  if (avant === voulu) return { programme: p, avant };
+  let pieces = [...p.pieces];
+  if (avant > voulu) {
+    const retirer = new Set([...chambres].sort((a, b) => (a.surface ?? 11) - (b.surface ?? 11)).slice(0, avant - voulu));
+    pieces = pieces.filter((x) => !retirer.has(x));
+  } else {
+    const niveau = chambres.length ? chambres[chambres.length - 1].niveau : p.niveaux ? p.niveaux : undefined;
+    for (let i = avant; i < voulu; i++) pieces.push({ type: "chambre", surface: 11, ...(niveau !== undefined ? { niveau } : {}) });
+  }
+  return { programme: { ...p, pieces }, avant };
+}
+
 export function programmeDepuisTexte(texte: string): Programme {
   const t = sansAccent(texte);
   const demandee = surfaceDemandee(texte);

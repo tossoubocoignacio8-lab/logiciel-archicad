@@ -1,0 +1,287 @@
+{
+ "resultats": [
+  {
+   "ok": true,
+   "nom": "projet de test des jonctions (L, T, X) ouvert depuis un fichier JSON",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "gros plans des jonctions L, T et X : image stable (aucun scintillement entre deux images)",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "JSON corrompu : message clair, projet en cours intact",
+   "detail": "Ce fichier n'est pas un projet Ossature (JSON) lisible."
+  },
+  {
+   "ok": true,
+   "nom": "JSON de mauvaise forme : refusé avec la liste des erreurs, projet intact",
+   "detail": "Fichier invalide :\n- niveaux : Invalid input: expected array, received undefined\n- murs : Invalid input: expected array,"
+  },
+  {
+   "ok": true,
+   "nom": "JSON malveillant (balises <img onerror>, <script>) : affiché comme du texte, aucun code exécuté",
+   "detail": "alerte : Fichier invalide :\n- pieces.0.nom : Too big: expected string to have <=60 charac"
+  },
+  {
+   "ok": true,
+   "nom": "modèle OBJ corrompu : aucun code exécuté",
+   "detail": "0 → 1 modèle(s) ; "
+  },
+  {
+   "ok": false,
+   "nom": "modèle OBJ corrompu accepté : dimensions quand même valides",
+   "detail": "{}"
+  },
+  {
+   "ok": true,
+   "nom": "modèle OBJ très lourd (300 000 sommets, 7.5 Mo) : la page reste utilisable",
+   "detail": "3012 ms, 0 modèle(s) ajouté(s)"
+  },
+  {
+   "ok": true,
+   "nom": "projet R+1 (conçu en ligne) ouvert : 3 niveaux, 39 murs",
+   "detail": ""
+  },
+  {
+   "ok": false,
+   "nom": "rechargement 150 ms après un dessin : rien n'est perdu",
+   "detail": "39 → 39 murs"
+  },
+  {
+   "ok": true,
+   "nom": "export puis import du projet en JSON : identique",
+   "detail": "maison-r-1-4-chambres.json"
+  },
+  {
+   "ok": true,
+   "nom": "changement de niveau (Terrasse (+5,92), R+1 (+2,96), Rez-de-chaussée (±0,00))",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "calque fantôme du niveau inférieur affiché",
+   "detail": "1 élément(s)"
+  },
+  {
+   "ok": true,
+   "nom": "calque fantôme masquable",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "dupliquer un niveau (murs recopiés au-dessus)",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "ajouter un niveau vide au-dessus",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "Ctrl+Z annule les ajouts de niveaux",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "placer l'éclairage : un point lumineux par pièce",
+   "detail": "37 → 37"
+  },
+  {
+   "ok": true,
+   "nom": "garde-corps : aucun manquant sur le plan conçu (bouton désactivé)",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "terrain en pente (8 %) : altitudes et terrassement",
+   "detail": "Pente du terrain 8,0 % Plateforme −0,15 Déblai 0,00 m³ Remblai 143,07 m³"
+  },
+  {
+   "ok": true,
+   "nom": "escalier posé depuis la bibliothèque",
+   "detail": "2 → 3"
+  },
+  {
+   "ok": true,
+   "nom": "propriétés de l'escalier : calcul (marches, Blondel, échappée)",
+   "detail": "Hauteur à monter 2,96 m Contremarches 17 × 17,4 cm Giron 28,0 cm Blondel (2H + G) 62,8 cm Échappée 2,10 m Trémie 3,02 m²"
+  },
+  {
+   "ok": true,
+   "nom": "3D : toit affiché / masqué",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "3D : mobilier masqué / affiché",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "3D : rayons X",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "3D : mode nuit (luminaires allumés)",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "3D : vue éclatée des niveaux",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "coupe 3D : le plan de coupe se déplace (animation au curseur)",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "réglage automatique de la qualité",
+   "detail": "auto — 13 images/s en mouvement · 78 appels de dessin · 16 k triangles"
+  },
+  {
+   "ok": false,
+   "nom": "façades multi-niveaux avec repères de niveaux (altitudes ±0,00, +2,…)",
+   "detail": ""
+  },
+  {
+   "ok": false,
+   "nom": "coupe multi-niveaux avec repères de niveaux",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "thème « calque » : contraste minimal 5.08 (WCAG AA : 4,5)",
+   "detail": "Lisibilité — tout est lisible — texte courant 5.5, textes discrets 5.5, boutons 5.1, bouton principal 5.2, onglets 5.2, barre d'état 5.5"
+  },
+  {
+   "ok": true,
+   "nom": "thème « nuit » : contraste minimal 4.80 (WCAG AA : 4,5)",
+   "detail": "Lisibilité — tout est lisible — texte courant 7.5, textes discrets 7.5, boutons 4.8, bouton principal 9.8, onglets 7.5, barre d'état 7.5"
+  },
+  {
+   "ok": true,
+   "nom": "thème « bleu » : contraste minimal 4.59 (WCAG AA : 4,5)",
+   "detail": "Lisibilité — tout est lisible — texte courant 5.9, textes discrets 5.9, boutons 4.6, bouton principal 12.3, onglets 5.2, barre d'état 5.9"
+  },
+  {
+   "ok": true,
+   "nom": "thème « terre » : contraste minimal 5.08 (WCAG AA : 4,5)",
+   "detail": "Lisibilité — tout est lisible — texte courant 5.5, textes discrets 5.5, boutons 5.1, bouton principal 5.2, onglets 5.2, barre d'état 5.5"
+  },
+  {
+   "ok": true,
+   "nom": "thème « contraste » : contraste minimal 4.83 (WCAG AA : 4,5)",
+   "detail": "Lisibilité — tout est lisible — texte courant 8.6, textes discrets 8.6, boutons 4.8, bouton principal 12.6, onglets 8.6, barre d'état 8.6"
+  },
+  {
+   "ok": true,
+   "nom": "export puis import d'un thème",
+   "detail": "theme-ossature.json"
+  },
+  {
+   "ok": true,
+   "nom": "thème piégé importé : aucun code exécuté",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "écran 1366 × 768 : pas de défilement horizontal, outils visibles",
+   "detail": "largeur du contenu 1366 px pour 1366 px"
+  },
+  {
+   "ok": true,
+   "nom": "écran 390 × 844 : pas de défilement horizontal, outils visibles",
+   "detail": "largeur du contenu 390 px pour 390 px"
+  },
+  {
+   "ok": false,
+   "nom": "hors connexion : message clair pour l'IA, le dessin et la sauvegarde continuent",
+   "detail": "Connexion au serveur impossible. Vérifiez votre connexion internet."
+  },
+  {
+   "ok": true,
+   "nom": "connexion lente (3G, 400 kbit/s, 400 ms) : atelier utilisable en 0.8 s",
+   "detail": ""
+  },
+  {
+   "ok": true,
+   "nom": "aucune erreur JavaScript",
+   "detail": ""
+  }
+ ],
+ "contrastes": [
+  {
+   "id": "calque",
+   "verdict": "Lisibilité — tout est lisible",
+   "mesure": {
+    "texte courant": 5.511729891043382,
+    "textes discrets": 5.511729891043382,
+    "boutons": 5.077326348222015,
+    "bouton principal": 5.168555560022562,
+    "onglets": 5.168555560022562,
+    "barre d'état": 5.511729891043382
+   },
+   "pire": 5.077326348222015
+  },
+  {
+   "id": "nuit",
+   "verdict": "Lisibilité — tout est lisible",
+   "mesure": {
+    "texte courant": 7.51573579170612,
+    "textes discrets": 7.51573579170612,
+    "boutons": 4.803942000702212,
+    "bouton principal": 9.816257032464812,
+    "onglets": 7.51573579170612,
+    "barre d'état": 7.51573579170612
+   },
+   "pire": 4.803942000702212
+  },
+  {
+   "id": "bleu",
+   "verdict": "Lisibilité — tout est lisible",
+   "mesure": {
+    "texte courant": 5.888536949676218,
+    "textes discrets": 5.888536949676218,
+    "boutons": 4.585265429038969,
+    "bouton principal": 12.302956277514099,
+    "onglets": 5.175223757188734,
+    "barre d'état": 5.888536949676218
+   },
+   "pire": 4.585265429038969
+  },
+  {
+   "id": "terre",
+   "verdict": "Lisibilité — tout est lisible",
+   "mesure": {
+    "texte courant": 5.511729891043382,
+    "textes discrets": 5.511729891043382,
+    "boutons": 5.077326348222015,
+    "bouton principal": 5.178415705888697,
+    "onglets": 5.178415705888697,
+    "barre d'état": 5.511729891043382
+   },
+   "pire": 5.077326348222015
+  },
+  {
+   "id": "contraste",
+   "verdict": "Lisibilité — tout est lisible",
+   "mesure": {
+    "texte courant": 8.626520228650602,
+    "textes discrets": 8.626520228650602,
+    "boutons": 4.830775575125143,
+    "bouton principal": 12.561938722996391,
+    "onglets": 8.626520228650602,
+    "barre d'état": 8.626520228650602
+   },
+   "pire": 4.830775575125143
+  }
+ ],
+ "erreursPage": []
+}

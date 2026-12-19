@@ -1,0 +1,163 @@
+[
+ {
+  "id": "studio",
+  "erreurs": 0,
+  "avertissements": 0,
+  "controlesKO": [],
+  "chevauchementsMurs": [],
+  "escaliers": [],
+  "gardeCorpsManquants": 0,
+  "surfaces": {
+   "sh": 30,
+   "cible": 30,
+   "ecart": 0,
+   "circ": 0
+  },
+  "problemes": []
+ },
+ {
+  "id": "t3",
+  "erreurs": 0,
+  "avertissements": 5,
+  "controlesKO": [
+   "fenetres-libres: 0E/1A",
+   "degagements: 0E/3A",
+   "surface-cible: 0E/1A"
+  ],
+  "chevauchementsMurs": [],
+  "escaliers": [],
+  "gardeCorpsManquants": 0,
+  "surfaces": {
+   "sh": 81,
+   "cible": 70,
+   "ecart": 15.7,
+   "circ": 13.3
+  },
+  "problemes": [
+   "a Canapé 3 places « meuble-6 » masque en partie la fenêtre « fenetre-10 ».",
+   "a Lit double « meuble-9 » : un seul côté accessible (70 cm conseillés des deux côtés).",
+   "a Lit double « meuble-15 » : un seul côté accessible (70 cm conseillés des deux côtés).",
+   "a Lit double « meuble-18 » : un seul côté accessible (70 cm conseillés des deux côtés).",
+   "a Surface habitable de 81,0 m² pour 70,0 m² demandés (écart +15,7 %, toléré de −5 % à +10 %)."
+  ]
+ },
+ {
+  "id": "r1-120",
+  "erreurs": 0,
+  "avertissements": 1,
+  "controlesKO": [
+   "pieces-eau: 0E/1A"
+  ],
+  "chevauchementsMurs": [],
+  "escaliers": [
+   "esc-0: 17×17.4 cm, giron 28 cm, Blondel 62.8 cm, échappée 2.10 m, larg 1 ✓"
+  ],
+  "gardeCorpsManquants": 0,
+  "surfaces": {
+   "sh": 121,
+   "cible": 120,
+   "ecart": 0.8,
+   "circ": 13.1
+  },
+  "problemes": [
+   "a « Salle d'eau » (R+1) n'est pas au-dessus d'une pièce d'eau : descentes d'eaux usées plus longues."
+  ]
+ },
+ {
+  "id": "r1-4ch",
+  "erreurs": 0,
+  "avertissements": 2,
+  "controlesKO": [
+   "degagements: 0E/1A",
+   "surface-cible: 0E/1A"
+  ],
+  "chevauchementsMurs": [],
+  "escaliers": [
+   "esc-0: 17×17.4 cm, giron 28 cm, Blondel 62.8 cm, échappée 2.10 m, larg 1 ✓",
+   "esc-1: 17×17.4 cm, giron 28 cm, Blondel 62.8 cm, échappée 2.10 m, larg 1 ✓"
+  ],
+  "gardeCorpsManquants": 0,
+  "surfaces": {
+   "sh": 151.5,
+   "cible": 130,
+   "ecart": 16.5,
+   "circ": 11.9
+  },
+  "problemes": [
+   "a Lit double « n1-meuble-3 » : un seul côté accessible (70 cm conseillés des deux côtés).",
+   "a Surface habitable de 151,5 m² pour 130,0 m² demandés (écart +16,5 %, toléré de −5 % à +10 %)."
+  ]
+ },
+ {
+  "id": "r2-l",
+  "erreurs": 0,
+  "avertissements": 2,
+  "controlesKO": [
+   "structure: 0E/2A"
+  ],
+  "chevauchementsMurs": [],
+  "escaliers": [
+   "esc-0: 17×17.4 cm, giron 28 cm, Blondel 62.8 cm, échappée 2.10 m, larg 1 ✓",
+   "esc-1: 17×17.4 cm, giron 28 cm, Blondel 62.8 cm, échappée 2.10 m, larg 1 ✓"
+  ],
+  "gardeCorpsManquants": 0,
+  "surfaces": {
+   "sh": 232.7,
+   "circ": 7.1
+  },
+  "problemes": [
+   "a Mur porteur « n1-mur-11 » (R+1) : 178 cm sans mur porteur en dessous (porte-à-faux, poutre à prévoir).",
+   "a Mur porteur « n1-mur-12 » (R+1) : 290 cm sans mur porteur en dessous (porte-à-faux, poutre à prévoir)."
+  ]
+ },
+ {
+  "id": "r2-l-retouche",
+  "erreurs": 0,
+  "avertissements": 2,
+  "controlesKO": [
+   "structure: 0E/2A"
+  ],
+  "chevauchementsMurs": [],
+  "escaliers": [
+   "esc-0: 17×17.4 cm, giron 28 cm, Blondel 62.8 cm, échappée 2.10 m, larg 1 ✓",
+   "esc-1: 17×17.4 cm, giron 28 cm, Blondel 62.8 cm, échappée 2.10 m, larg 1 ✓"
+  ],
+  "gardeCorpsManquants": 0,
+  "surfaces": {
+   "sh": 232.7,
+   "circ": 7.1
+  },
+  "problemes": [
+   "a Mur porteur « n1-mur-11 » (R+1) : 178 cm sans mur porteur en dessous (porte-à-faux, poutre à prévoir).",
+   "a Mur porteur « n1-mur-12 » (R+1) : 290 cm sans mur porteur en dessous (porte-à-faux, poutre à prévoir)."
+  ]
+ },
+ {
+  "id": "pente",
+  "erreurs": 0,
+  "avertissements": 0,
+  "controlesKO": [],
+  "chevauchementsMurs": [],
+  "escaliers": [],
+  "gardeCorpsManquants": 0,
+  "surfaces": {
+   "sh": 86.8,
+   "circ": 12.3
+  },
+  "problemes": []
+ },
+ {
+  "id": "pente-retouche",
+  "erreurs": 0,
+  "avertissements": 0,
+  "controlesKO": [],
+  "chevauchementsMurs": [],
+  "escaliers": [],
+  "gardeCorpsManquants": 0,
+  "surfaces": {
+   "sh": 86.8,
+   "circ": 12.3
+  },
+  "problemes": []
+ }
+]

@@ -73,8 +73,13 @@ function erreurAutre(f: Fournisseur, quoi: string, statut: number, t: string): E
   if (statut === 404 || statut === 410 || (statut === 400 && /model.*(not|n't).*(exist|found|support)|unknown model|invalid model|model_not_found|no endpoints/.test(t))) {
     return new ErreurIA("modele_introuvable", quoi);
   }
+  // NVIDIA : « DEGRADED function cannot be invoked » → ce modèle est en panne chez NVIDIA, son identifiant de secours peut répondre
+  if (/degraded function/.test(t)) return new ErreurIA("surcharge", `${quoi} (${ID_SUIVANT})`, undefined, true);
   return new ErreurIA("surcharge", quoi, undefined, statut >= 500 || statut === 408);
 }
+
+/** Marque d'une erreur propre à un identifiant : le relais essaie l'identifiant de secours du même modèle */
+export const ID_SUIVANT = "modèle dégradé chez le fournisseur";
 
 /**
  * Envoie la requête et lit le flux SSE. `lire(json)` reçoit chaque événement et renvoie

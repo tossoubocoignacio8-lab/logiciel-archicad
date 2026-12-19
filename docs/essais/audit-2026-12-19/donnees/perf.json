@@ -1,0 +1,330 @@
+{
+ "demarrage": {
+  "jsKo": 341,
+  "jsDecodeKo": 1104,
+  "nbJs": 13,
+  "cssKo": 9,
+  "htmlKo": 23
+ },
+ "chargementX4": {
+  "atelierMs": 568,
+  "fcp": 204,
+  "domInteractif": 306,
+  "charge": 357
+ },
+ "plan2dX4": {
+  "zoom": {
+   "ips": 58,
+   "p95": 17,
+   "pire": 33
+  },
+  "deplacement": {
+   "ips": 49,
+   "p95": 33,
+   "pire": 50
+  }
+ },
+ "vue3d": {
+  "ouvertureX4Ms": 1965,
+  "basseX4": 15.6,
+  "basse": 18.8,
+  "moyenne": 7.7,
+  "appels": 73,
+  "triangles": 8790,
+  "elements": 131
+ },
+ "dossierX4": {
+  "ms": 10861,
+  "planches": 41
+ },
+ "controle": "Vérification avant export (aucun problème)",
+ "planches": [
+  {
+   "planche": "00 Page de garde et index du dossier A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A01 Plan de situation 1/1000 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A02 Plan de masse 1/200 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": true,
+   "visas": true
+  },
+  {
+   "planche": "A03 Plan d'implantation 1/200 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": true,
+   "visas": true
+  },
+  {
+   "planche": "A04 Plan du rez-de-chaussée non meublé 1/50 · A1",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A05 Plan du rez-de-chaussée meublé 1/50 · A1",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A06 Plan du rez-de-chaussée non meublé 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A07 Plan du rez-de-chaussée meublé 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A08 Plan — r+1 non meublé 1/50 · A1",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A09 Plan — r+1 meublé 1/50 · A1",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A10 Plan — r+1 non meublé 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A11 Plan — r+1 meublé 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A12 Plan — terrasse non meublé 1/50 · A1",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A13 Plan — terrasse meublé 1/50 · A1",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A14 Plan — terrasse non meublé 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A15 Plan — terrasse meublé 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A16 Plan de toiture 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A17 Façade Nord 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A18 Façade Sud 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A19 Façade Est 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A20 Façade Ouest 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A21 Coupe A-A 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "A22 Coupe B-B 1/50 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "T01 Plan de fondations 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": true,
+   "visas": true
+  },
+  {
+   "planche": "T02 Plan de structure 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": true,
+   "visas": true
+  },
+  {
+   "planche": "T03 Plan électrique — Rez-de-chaussée 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": true,
+   "visas": true
+  },
+  {
+   "planche": "T04 Plan électrique — R+1 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": true,
+   "visas": true
+  },
+  {
+   "planche": "T05 Plan électrique — Terrasse 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": true,
+   "visas": true
+  },
+  {
+   "planche": "T06 Plan de plomberie 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": true,
+   "visas": true
+  },
+  {
+   "planche": "T07 Plan d'assainissement 1/200 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": true,
+   "visas": true
+  },
+  {
+   "planche": "F01 Plan des revêtements 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "F02 Plan des menuiseries 1/100 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "F03 Tableau des menuiseries A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "F04 Détails constructifs types 1/20 · A3",
+   "cartouche": true,
+   "echelle": true,
+   "indicatif": true,
+   "visas": true
+  },
+  {
+   "planche": "D01 Perspectives 3D A3",
+   "cartouche": true,
+   "echelle": false,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "D02 Tableau des surfaces A3",
+   "cartouche": true,
+   "echelle": false,
+   "indicatif": false,
+   "visas": true
+  },
+  {
+   "planche": "D03 Métré quantitatif A3",
+   "cartouche": true,
+   "echelle": false,
+   "indicatif": true,
+   "visas": true
+  },
+  {
+   "planche": "D04 Métré quantitatif (suite 2) A3",
+   "cartouche": true,
+   "echelle": false,
+   "indicatif": true,
+   "visas": true
+  },
+  {
+   "planche": "D05 Devis estimatif A3",
+   "cartouche": true,
+   "echelle": false,
+   "indicatif": true,
+   "visas": true
+  },
+  {
+   "planche": "D06 Devis estimatif (suite 2) A3",
+   "cartouche": true,
+   "echelle": false,
+   "indicatif": true,
+   "visas": true
+  },
+  {
+   "planche": "D07 Notice descriptive A3",
+   "cartouche": true,
+   "echelle": false,
+   "indicatif": false,
+   "visas": true
+  }
+ ]
+}

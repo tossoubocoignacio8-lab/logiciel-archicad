@@ -277,6 +277,21 @@ function encadrer(rectangles: Rectangle[]): Elevation {
 }
 
 /** Façade vue depuis une orientation */
+/**
+ * Repères de niveau d'une façade ou d'une coupe : sol fini de chaque niveau (±0,00, +2,96 R+1…), puis le haut
+ * du bâtiment. (Avant l'audit du 19/12/2026, seuls ±0,00 et le haut étaient cotés, même sur un R+2.)
+ */
+export function reperesNiveaux(projet: Pick<Projet, "niveaux">, elevation: Pick<Elevation, "zmin" | "zmax">): { z: number; texte: string; nom?: string }[] {
+  const t = (z: number) => (Math.abs(z) < 0.005 ? "±0,00" : `${z > 0 ? "+" : "−"}${Math.abs(z).toFixed(2).replace(".", ",")}`);
+  const liste: { z: number; texte: string; nom?: string }[] = [{ z: 0, texte: "±0,00", nom: projet.niveaux.length > 1 ? projet.niveaux.find((n) => Math.abs(n.altitude) < 0.005)?.nom : undefined }];
+  for (const n of [...projet.niveaux].sort((a, b) => a.altitude - b.altitude)) {
+    if (Math.abs(n.altitude) < 0.005 || n.altitude < elevation.zmin - 0.05 || n.altitude > elevation.zmax - 0.3) continue;
+    liste.push({ z: n.altitude, texte: t(n.altitude), nom: n.nom });
+  }
+  if (!liste.some((r) => Math.abs(r.z - elevation.zmax) < 0.3)) liste.push({ z: elevation.zmax, texte: t(elevation.zmax) });
+  return liste;
+}
+
 export function calculerFacade(projet: Projet, orientation: Orientation): Elevation {
   return encadrer(rectanglesVus(projet, REPERES[orientation]));
 }

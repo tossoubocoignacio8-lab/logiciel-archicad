@@ -200,7 +200,8 @@ Main ↔ Zoom). L'outil actif est surligné de la couleur d'accent du thème.
   - **Meuble sur mesure** : décrivez un meuble en français (« banc en bois de 1,80 m avec dossier »), donnez si
     vous voulez ses dimensions en cm, puis « Créer le meuble ». L'IA le dessine en volumes simples ; il est vérifié
     puis rangé dans « Mes meubles ».
-  - **Importer un modèle 3D** (.glb, .gltf en un seul fichier, ou .obj ; **5 Mo au maximum**). Cochez la case
+  - **Importer un modèle 3D** (.glb, .gltf en un seul fichier, ou .obj ; **5 Mo au maximum** ; un fichier aux
+    coordonnées illisibles est refusé avec un message). Cochez la case
     sur les droits d'utilisation : n'importez que vos créations ou des modèles dont la licence le permet (CC0,
     CC-BY en citant l'auteur…). Le fichier reste **dans ce navigateur** : le modèle s'affiche en 3D, mais le plan,
     les façades et l'IFC utilisent sa boîte englobante. Les unités sont devinées (un modèle de plus de 10 m est
@@ -281,7 +282,12 @@ Quand vous demandez une surface (« maison R+1 de 120 m² »), le générateur l
   12 m², salle d'eau 4 à 6 m², WC 1,2 à 2 m². Une « pièce polyvalente » n'est ajoutée que s'il reste vraiment
   de la place (au moins 7 m²) une fois les pièces à leur maximum.
 - Le rapport (bloc **Surfaces**) donne la surface habitable par niveau et totale, l'écart à la cible en %, et la
-  part des circulations en %.
+  part des circulations en %. Le **tableau des surfaces du dossier** utilise exactement le même calcul.
+- **Ce que vous écrivez prime sur l'IA** : seule une surface écrite dans la demande devient une cible (une surface
+  « estimée » par l'IA n'est jamais annoncée comme « surface demandée ») ; le nombre de chambres écrit (« 4 chambres »,
+  ou T3 = 2 chambres, F4 = 3 chambres, studio = 0) est appliqué même si l'IA en propose un autre, et le message le
+  signale (« 2 chambres comme demandé (l'IA en proposait 3) ») ; « avec balcon », « en L », « toiture-terrasse » et
+  « pente de 8 % » sont gardés même si l'IA répond autrement.
 - Ces valeurs se changent dans `catalogue/regles-construction.json` (section `surfaces`) ou pour un seul projet
   (règles du projet : `surfaces.chambreMax`, `surfaces.toleranceMoins`, `surfaces.circulationsMax`…).
 
@@ -338,8 +344,9 @@ Tout change **immédiatement** (aperçu en direct) et reste enregistré dans ce 
 - **3D** : la maquette en volume (détails ci-dessous).
 - **Plan + 3D** : le plan et la 3D côte à côte ; la 3D se met à jour en direct pendant que vous dessinez
   (les nouveaux éléments apparaissent avec une petite animation).
-- **Façades** : nord, sud, est et ouest, générées depuis le modèle.
-- **Coupe** : selon la ligne tracée avec l'outil Coupe.
+- **Façades** : nord, sud, est et ouest, générées depuis le modèle, avec les **repères de niveaux** à droite
+  (±0,00, altitude et nom de chaque étage, sommet).
+- **Coupe** : selon la ligne tracée avec l'outil Coupe (mêmes repères de niveaux).
 
 ### La vue 3D (nouveau en 1.5)
 
@@ -540,7 +547,8 @@ Bouton **Exporter** :
 
 ### Sauvegarde automatique
 
-Le projet est enregistré **automatiquement dans votre navigateur** (en bas : « ✓ Enregistré »).
+Le projet est enregistré **automatiquement dans votre navigateur** (en bas : « ✓ Enregistré »), 0,4 s après
+chaque geste, et tout de suite si la page est rechargée ou fermée avant.
 Il est retrouvé quand vous revenez sur le site, **sur le même ordinateur et le même navigateur**.
 Pour plus de sécurité, exportez de temps en temps la sauvegarde .json.
 
@@ -638,6 +646,13 @@ et `qwen/qwen3.8-27b` ; Gemini `gemini-flash-latest`, `gemini-flash-lite-latest`
 - **Cache serveur** (24 h) : une demande identique ne rappelle pas l'IA.
 - **Limite douce par utilisateur** (adresse IP, anonymisée) : 40 conceptions, 60 retouches, 80 questions et
   30 meubles par jour. Changez ces nombres dans `REGLAGES.limiteParJour` (`lib/ia/config.ts`).
+- **Protection des routes IA** (`lib/securite.ts`) : chaque appel doit venir des pages d'Ossature (en-têtes
+  `Sec-Fetch-Site` / `Origin`, sinon refus 403) et une même adresse IP est limitée à **12 appels par minute**
+  (`REGLAGES.limiteParMinute`, compteur Upstash ; au-delà : 429 avec un message en français). Corps de plus de
+  3 Mo refusés (413). Les messages d'erreur de validation sont en français. Le site envoie aussi des en-têtes de
+  sécurité (`next.config.ts` : pas d'affichage dans un cadre, pas de détection de type, politique de référent…).
+- **NVIDIA** : si un modèle est « dégradé » chez NVIDIA (erreur « DEGRADED function »), son identifiant de
+  secours est essayé aussitôt, avant de passer au fournisseur suivant.
 - **Budget du jour** : pour les retouches, la discussion, les meubles et les notices, un modèle qui a consommé
   **plus de 80 %** de son quota du jour (requêtes ou tokens, d'après les compteurs Upstash) passe **en fin de
   liste** ; la conception garde son ordre (Groq gpt-oss-120b reste disponible pour elle). Réglages :
@@ -918,6 +933,35 @@ navigateur (`e2e.cjs`, nécessite Playwright) : il vérifie aussi les règles, l
 guides, la saisie d'une longueur de mur, l'export PDF, les outils 3D, la visite, le nombre d'images par
 seconde en qualité Basse, et l'onglet **Dossier** (génération, perspectives, déplacement d'étiquette, exports
 PDF / DXF / XLSX / IFC, toit-terrasse, notice rédigée par l'IA simulée). Les instructions sont en tête de chaque fichier.
+
+Deux suites s'ajoutent depuis l'audit du 19 décembre 2026 : `tests/securite.ts` (origine, limite par minute,
+taille, validation en français, en-têtes) et `tests/audit.ts` (un test par bug trouvé en ligne : chambres de T3,
+surface inventée par l'IA, balcon / forme en L / pente imposés par le texte, surfaces du dossier, OBJ corrompu,
+contraste des couleurs par défaut).
+
+**Audit en ligne** (vraies IA, vrai navigateur, sur https://logiciel-archicad.vercel.app) — scripts relancables :
+
+```bash
+EN_LIGNE=1 node tests/e2e.cjs captures-en-ligne
+```
+
+```bash
+node tests/audit-conceptions.cjs audit
+```
+
+```bash
+node tests/audit-parcours.cjs audit docs/essais/audit-2026-12-19/projets/jonctions.json docs/essais/audit-2026-12-19/projets/projet-r1-4ch.json
+```
+
+```bash
+node tests/audit-perf.cjs audit docs/essais/audit-2026-12-19/projets/projet-r2-l.json docs/essais/audit-2026-12-19/projets/projet-r1-4ch.json
+```
+
+```bash
+node tests/audit-gros-plan.cjs audit docs/essais/audit-2026-12-19/projets/projet-r3.json
+```
+
+Le rapport complet de l'audit est dans `docs/essais/audit-2026-12-19/RAPPORT.md`.
 
 Pour vérifier un fichier IFC exporté (après l'avoir glissé dans Codespaces) :
 

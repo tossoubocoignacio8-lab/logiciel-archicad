@@ -16,6 +16,7 @@
 //   bavard      → premier morceau tout de suite, puis la fin après 3 s (délai global dépassé)
 //   invalide    → texte qui n'est pas du JSON
 //   refuse-json → 400 si response_format est présent (le client doit réessayer sans)
+//   degrade     → 400 « DEGRADED function » (NVIDIA) pour « nemotron-3-ultra » (l'identifiant suivant répond)
 //   introuvable → 404 pour les identifiants « nemotron-3-ultra » / « kimi-k3.1 » (les suivants répondent)
 // GET /journal : la liste des appels reçus (fournisseur, modèle) ; DELETE /journal la vide.
 
@@ -100,6 +101,7 @@ createServer((req, res) => {
     if (mode === "minute") return json(res, 429, { error: { message: "Rate limit reached: requests per minute. Please try again in 20s." } });
     if (mode === "credit") return json(res, 402, { error: { message: "Insufficient credits" } });
     if (mode === "panne") return json(res, 503, { error: { message: "Service overloaded" } });
+    if (mode === "degrade" && /nemotron-3-ultra/.test(r.model)) return json(res, 400, { status: 400, title: "Bad Request", detail: "Function id '948fe171': DEGRADED function cannot be invoked" });
     if (mode === "introuvable" && /nemotron-3-ultra|kimi-k3\.1|glm-4\.7-flash|gpt-oss/.test(r.model)) return json(res, 404, { error: { message: `The model ${r.model} does not exist` } });
     if (mode === "invalide") return repondre("Désolé, je ne peux pas répondre en JSON aujourd'hui.");
     if (mode === "refuse-json" && r.response_format) return json(res, 400, { error: { message: "response_format is not supported" } });

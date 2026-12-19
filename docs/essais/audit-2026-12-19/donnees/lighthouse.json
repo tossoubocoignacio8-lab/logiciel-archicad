@@ -1,0 +1,18 @@
+{
+ "url": "https://logiciel-archicad.vercel.app/",
+ "date": "2026-12-19T18:28:13.859Z",
+ "scores": {
+  "performance": 82,
+  "accessibility": 91,
+  "best-practices": 96,
+  "seo": 100
+ },
+ "mesures": {
+  "first-contentful-paint": "1.0 s",
+  "largest-contentful-paint": "1.1 s",
+  "total-blocking-time": "730 ms",
+  "cumulative-layout-shift": "0",
+  "speed-index": "1.2 s",
+  "interactive": "2.9 s"
+ }
+}

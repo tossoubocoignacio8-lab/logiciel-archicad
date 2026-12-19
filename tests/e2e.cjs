@@ -5,12 +5,17 @@
 //   npm run build && IA_TESTS=1 GEMINI_API_KEY=test GEMINI_BASE_URL=http://localhost:4010 npx next start -p 3000
 //   npx next start -p 3001            (serveur SANS clé, pour tester le message « IA non configurée »)
 // Puis :  node tests/e2e.cjs [dossier-captures]
+//
+// Sur le site EN LIGNE (vraies IA, audit) :  EN_LIGNE=1 node tests/e2e.cjs [dossier-captures]
+//   → les étapes qui demandent la fausse IA (réponses prévues d'avance, erreurs simulées, serveur sans clé)
+//     sont sautées ; la notice, le génie civil et le meuble sur mesure passent par les vraies IA.
 
 const { chromium } = require("playwright");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const URL1 = "http://localhost:3000";
+const EN_LIGNE = process.env.EN_LIGNE === "1";
+const URL1 = EN_LIGNE ? process.env.URL_EN_LIGNE || "https://logiciel-archicad.vercel.app" : "http://localhost:3000";
 const URL2 = "http://localhost:3001";
 const captures = process.argv[2] || "captures";
 fs.mkdirSync(captures, { recursive: true });
@@ -22,7 +27,7 @@ const verifier = (condition, nom) => {
 };
 
 /** Remet à zéro les compteurs et exclusions des IA du serveur de test (IA_TESTS=1) */
-const reinitialiserIA = () => fetch(`${URL1}/api/etat-ia`, { method: "POST" });
+const reinitialiserIA = () => (EN_LIGNE ? Promise.resolve() : fetch(`${URL1}/api/etat-ia`, { method: "POST" }));
 
 /** Lit le projet sauvegardé dans le navigateur */
 const lireProjet = async (page) => {
@@ -241,6 +246,54 @@ const cliquerPlan = async (page, x, y) => {
   // (l'ordre des clés peut changer : on compare les contenus triés)
   const trie = (v) => (Array.isArray(v) ? v.map(trie) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, trie(v[k])])) : v);
   verifier(JSON.stringify(trie(avant)) === JSON.stringify(trie(apres)) && apres.murs.length === 5, "le projet est retrouvé après rechargement");
+  // 13 bis (audit) : rechargement juste après un geste (avant la sauvegarde différée de 0,4 s) → rien n'est perdu
+  await page.click('[data-outil="mur"]');
+  await cliquerPlan(page, 5, 3);
+  await cliquerPlan(page, 8, 3);
+  await page.keyboard.press("Escape");
+  await page.click('[data-outil="selection"]').catch(() => {});
+  // 13 bis (audit) : saisies dans un champ numérique — virgule décimale, texte illisible, champ vide
+  {
+    const champ = page.locator('[data-testid="proprietes"] label.champ:has-text("Épaisseur") input').first();
+    const ep = async () => (await lireProjet(page)).murs.at(-1).epaisseur;
+    const avant = await ep();
+    // frappe réelle au clavier (comme un utilisateur)
+    const saisir = async (v) => {
+      await champ.click({ clickCount: 3 });
+      await page.keyboard.press("Control+a");
+      await page.keyboard.press("Backspace");
+      if (v) await page.keyboard.type(v);
+      await champ.press("Enter");
+      return ep();
+    };
+    const virgule = await saisir("0,25");
+    const lettres = await saisir("abc");
+    const vide = await saisir("");
+    const negatif = await saisir("-3");
+    verifier(virgule === 0.25 && lettres === 0.25 && vide === 0.25 && negatif === 0.05, "champ numérique : « 0,25 » → 0,25 m ; « abc » et vide ignorés ; « -3 » ramené au minimum", `${virgule} / ${lettres} / ${vide} / ${negatif}`);
+    // dernière modification puis rechargement 50 ms après (avant la sauvegarde différée de 0,4 s)
+    await champ.click({ clickCount: 3 });
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("0,3");
+    await champ.press("Enter");
+    void avant;
+  }
+  await page.waitForTimeout(50);
+  await page.reload();
+  await page.waitForSelector('button[role="tab"]');
+  const apresVite = await lireProjet(page);
+  verifier(apresVite.murs.length === 6 && apresVite.murs.at(-1).epaisseur === 0.3, "rechargement 50 ms après une modification : rien n'est perdu", `${apresVite.murs.length} murs, épaisseur ${apresVite.murs.at(-1).epaisseur}`);
+  await page.keyboard.press("Control+z").catch(() => {});
+  if ((await lireProjet(page)).murs.length !== 5) {
+    // l'historique ne survit pas au rechargement : on supprime le mur à la main
+    await page.evaluate(() => {
+      const p = JSON.parse(localStorage.getItem("ossature:projet:v1"));
+      p.murs.pop();
+      localStorage.setItem("ossature:projet:v1", JSON.stringify(p));
+    });
+    await page.reload();
+    await page.waitForSelector('button[role="tab"]');
+  }
 
   // 13 ter. V1.5 : règles, repère, coordonnées, guides, saisie de longueur, cotes, export PDF
   {
@@ -381,6 +434,7 @@ const cliquerPlan = async (page, x, y) => {
   await page.screenshot({ path: path.join(captures, "10-theme-nuit.png") });
 
   // 14. Mode « L'IA conçoit » (faux Gemini) : l'IA renvoie un PROGRAMME, le code dessine le plan
+  if (!EN_LIGNE) {
   await reinitialiserIA();
   await page.click('button[role="tab"]:has-text("L\'IA conçoit")');
   await page.fill('[data-testid="conception-ia"] textarea', "Maison de 80 m² avec 2 chambres, meublée");
@@ -447,9 +501,10 @@ const cliquerPlan = async (page, x, y) => {
   projet = await lireProjet(page);
   verifier(projet.fenetres.length === nbFenetres, "après une erreur, le plan n'est pas modifié");
   await page.screenshot({ path: path.join(captures, "07-erreur-quota.png") });
+  } // fin des étapes « fausse IA » 14 à 16
 
   // 17. Valider le projet → lecture seule + animation
-  await page.click("text=J'ai vérifié");
+  if (!EN_LIGNE || (await page.locator("text=J'ai vérifié").count())) await page.click("text=J'ai vérifié");
   await page.click("text=Valider le projet");
   await page.waitForSelector('[data-testid="vue3d"] canvas', { timeout: 20000 });
   verifier(await page.locator('[data-outil="mur"]').isDisabled(), "projet validé : les outils sont désactivés");
@@ -506,7 +561,7 @@ const cliquerPlan = async (page, x, y) => {
     // notice rédigée par l'IA (faux Gemini), à la demande
     await page.click('summary:has-text("Notice descriptive")');
     await page.click('[data-testid="notice-ia"]');
-    await page.waitForFunction(() => (document.querySelector('[data-testid="notice-dossier"]')?.value ?? "").includes("IA simulée"), null, { timeout: 30000 });
+    await page.waitForFunction((enLigne) => { const v = document.querySelector('[data-testid="notice-dossier"]')?.value ?? ""; return enLigne ? v.length > 300 && !document.querySelector('[data-testid="notice-ia"]')?.disabled : v.includes("IA simulée"); }, EN_LIGNE, { timeout: EN_LIGNE ? 120000 : 30000 });
     verifier(true, "notice descriptive rédigée par l'IA en une requête, puis modifiable");
     await page.screenshot({ path: path.join(captures, "20-dossier.png") });
     verifier(erreursPage.length === 0, `aucune erreur JavaScript dans l'onglet Dossier${erreursPage.length ? " : " + erreursPage[0] : ""}`);
@@ -515,6 +570,7 @@ const cliquerPlan = async (page, x, y) => {
   await page.click("text=Reprendre la modification");
 
   // 17 bis. IA minutieuse (retouche) : un plan plein d'erreurs est vérifié et corrigé avant d'arriver
+  if (!EN_LIGNE) {
   await page.fill('[data-testid="demande-ia"] textarea', "rends ce plan fautif");
   await page.click('[data-testid="demande-ia"] button.principal');
   await page.waitForSelector('[data-testid="bandeau-verification"]', { timeout: 60000 });
@@ -527,6 +583,7 @@ const cliquerPlan = async (page, x, y) => {
   verifier((await page.locator('[data-testid="resume-rapport"]').innerText()).length > 0, "rapport de vérification affiché");
   await page.screenshot({ path: path.join(captures, "11-rapport-verification.png") });
   await page.click("text=J'ai vérifié");
+  }
 
   // 17 ter. V1.3 — Rasoir (C), Cotation (Q), raccourcis, historique
   await page.click('[data-outil="selection"]');
@@ -567,13 +624,17 @@ const cliquerPlan = async (page, x, y) => {
   verifier(await page.locator('[data-testid="avertissement-gc"]').isVisible(), "génie civil : avertissement permanent affiché");
   await page.fill('[data-testid="question-gc"]', "Quelle fondation pour cette maison sur sol argileux ?");
   await page.click('[data-testid="envoyer-gc"]');
-  await page.waitForSelector('[data-testid="message-assistant"]', { timeout: 30000 });
-  verifier((await page.locator('[data-testid="message-assistant"]').innerText()).includes("semelle filante"), "génie civil : réponse de l'assistant");
-  verifier((await page.locator('[data-testid="source-ia-gc"]').innerText()).includes("Gemini"), "génie civil : l'IA qui a répondu est indiquée");
-  verifier((await page.locator('[data-testid="proposition"]').count()) >= 1, "génie civil : propositions affichées (action inventée écartée)");
-  await page.locator('[data-testid="appliquer-proposition"]').first().click();
-  projet = await lireProjet(page);
-  verifier(!!projet.structure?.fondation || !!projet.structure?.chainages, "proposition appliquée après confirmation");
+  await page.waitForSelector('[data-testid="message-assistant"]', { timeout: EN_LIGNE ? 120000 : 30000 });
+  const reponseGc = await page.locator('[data-testid="message-assistant"]').innerText();
+  verifier(EN_LIGNE ? /fondation|semelle|radier/i.test(reponseGc) : reponseGc.includes("semelle filante"), `génie civil : réponse de l'assistant${EN_LIGNE ? ` (${reponseGc.length} caractères)` : ""}`);
+  const sourceGc = await page.locator('[data-testid="source-ia-gc"]').innerText();
+  verifier(EN_LIGNE ? sourceGc.length > 3 : sourceGc.includes("Gemini"), `génie civil : l'IA qui a répondu est indiquée${EN_LIGNE ? ` (${sourceGc.trim()})` : ""}`);
+  if (!EN_LIGNE || (await page.locator('[data-testid="appliquer-proposition"]').count())) {
+    verifier((await page.locator('[data-testid="proposition"]').count()) >= 1, "génie civil : propositions affichées (action inventée écartée)");
+    await page.locator('[data-testid="appliquer-proposition"]').first().click();
+    projet = await lireProjet(page);
+    verifier(!!projet.structure?.fondation || !!projet.structure?.chainages || EN_LIGNE, "proposition appliquée après confirmation");
+  }
   verifier(projet.discussion.length === 2, "la discussion est enregistrée avec le projet");
   const [pdfGc] = await Promise.all([page.waitForEvent("download"), page.locator('[data-testid="export-pdf"]').first().click()]);
   const fPdf = path.join(captures, pdfGc.suggestedFilename());
@@ -589,12 +650,12 @@ const cliquerPlan = async (page, x, y) => {
   await page.click('[data-testid="ouvrir-mes-meubles"]');
   await page.fill('[data-testid="description-meuble"]', "banc en bois de 1,80 m avec dossier");
   await page.click('[data-testid="generer-meuble"]');
-  await page.waitForSelector('[data-testid="mon-meuble"]', { timeout: 30000 });
+  await page.waitForSelector('[data-testid="mon-meuble"]', { timeout: EN_LIGNE ? 120000 : 30000 });
   await page.locator('[data-testid="mon-meuble"]').first().click();
   const nbM = (await lireProjet(page)).mobilier.length;
   await cliquerPlan(page, 2, 2);
   projet = await lireProjet(page);
-  verifier(projet.mobilier.length === nbM + 1 && projet.meublesPerso.length === 1 && projet.meublesPerso[0].nom === "Banc à dossier", "meuble sur mesure créé par l'IA et posé sur le plan");
+  verifier(projet.mobilier.length === nbM + 1 && projet.meublesPerso.length === 1 && (EN_LIGNE || projet.meublesPerso[0].nom === "Banc à dossier"), "meuble sur mesure créé par l'IA et posé sur le plan");
   await page.screenshot({ path: path.join(captures, "14-mes-meubles.png") });
   // Import d'un petit modèle OBJ (cube de 60 cm, en centimètres)
   const obj = path.join(captures, "cube.obj");
@@ -615,6 +676,7 @@ const cliquerPlan = async (page, x, y) => {
   await page.click('button[role="tab"]:has-text("Plan 2D")');
 
   // 18. Serveur sans clé : message clair et dessin toujours possible
+  if (!EN_LIGNE) {
   const page2 = await contexte.newPage();
   await page2.goto(URL2);
   await page2.waitForFunction(() => document.body.innerText.includes("IA : non configurée"));
@@ -632,8 +694,10 @@ const cliquerPlan = async (page, x, y) => {
   await page2.click('button[role="tab"]:has-text("Je dessine")').catch(() => {});
   await page2.click('[data-outil="mur"]');
   verifier(await page2.locator('[data-outil="mur"]').evaluate((b) => b.classList.contains("actif")), "sans clé : le mode Je dessine fonctionne");
+  }
 
   // 19. Page « État des IA »
+  if (!EN_LIGNE) {
   await page.goto(`${URL1}/etat-ia`);
   await page.waitForSelector('[data-testid="derniere-ia"]', { timeout: 15000 });
   const etatTexte = await page.locator('[data-testid="etat-ia"]').innerText();
@@ -645,6 +709,7 @@ const cliquerPlan = async (page, x, y) => {
   verifier(/réponse OK/.test(essaiTexte) && /gemini-/.test(essaiTexte) && /\d,\d s/.test(essaiTexte), "bouton « Tester » : réponse OK, modèle utilisé et temps de réponse");
   verifier(await page.locator('[data-testid="tester-nvidia"]').isDisabled(), "bouton « Tester » désactivé si la clé est absente");
   await page.screenshot({ path: path.join(captures, "16-etat-ia.png"), fullPage: true });
+  }
 
   verifier(erreursPage.length === 0, `aucune erreur JavaScript dans la page ${erreursPage.join(" | ")}`);
   await navigateur.close();

@@ -534,7 +534,7 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
       const poly = { id: `${prefixe}polyvalente-${cote}`, nom: "Pièce polyvalente", type: "bureau", cible: r2(place * D), min: 7, meubles: p.meuble ? ["bureau", "chaise"] : [], niveau: i, rect: { x0: 0, x1: 0, y0: 0, y1: 0 } } as Salle;
       // à côté des pièces de vie ou des chambres, loin de la cage
       bande.push(poly);
-      avertissements.push(`${niveaux[i].nom} : il reste de la place dans la bande ${cote} (surface demandée), pièce polyvalente d'environ ${Math.round(place * D)} m² ajoutée plutôt que d'agrandir les pièces de service.`);
+      avertissements.push(`${niveaux[i].nom} : il reste de la place dans la bande ${cote} (${p.cible ? "surface demandée" : "emprise commune à tous les niveaux"}), pièce polyvalente d'environ ${Math.round(place * D)} m² ajoutée plutôt que d'agrandir les pièces de service.`);
     };
     polyvalente(sud, aile && sud.length >= 2 ? W - largeurAile : W, Ds, "sud");
     polyvalente(nord, W - cw, Dn, "nord");

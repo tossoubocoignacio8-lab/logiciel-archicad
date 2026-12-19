@@ -206,6 +206,34 @@ async function main() {
     const c = await genererProjet({ mode: "concevoir", demande: "T3 de 70 m² meublé" });
     ok(c.ia?.fournisseur === "Groq" && c.verification!.rapport.nbErreurs === 0 && c.programme!.pieces.length === 6 && c.nbVariantes === 3, `programme de l'IA → plan dessiné en code, 0 erreur (${c.ia?.fournisseur}, ${c.projet.murs.length} murs, ${c.projet.mobilier.length} meubles)`);
 
+    console.log("— Épuisement de chaque fournisseur, pour chaque tâche (audit)");
+    {
+      const NOMS: Record<string, string> = { zai: "Z.ai", nvidia: "NVIDIA", groq: "Groq", openrouter: "OpenRouter" };
+      for (const tache of ["conception", "retouche", "discussion"] as const) {
+        for (const four of ["zai", "nvidia", "groq", "openrouter"]) {
+          await regler({ ...TOUS_OK, [four]: "epuise" });
+          reinitialiserSuivi();
+          // tous les autres fournisseurs épuisés aussi, sauf le dernier de la liste : le relais doit aller jusqu'au bout
+          const rep = await appelerAvecRelais(tache, "Renvoie un PROGRAMME.", `essai ${four} ${Math.random()}`, { valider, cache: false });
+          const premier = ROUTES[tache].map((c) => c.split("-")[0]).find((x) => x !== four);
+          ok(rep.ia.fournisseur !== NOMS[four] && rep.ia.fournisseur === NOMS[premier!], `${tache} : ${NOMS[four]} épuisé → ${rep.ia.fournisseur} prend le relais`);
+        }
+        // tous épuisés sauf le dernier
+        const tous = Object.fromEntries(Object.keys(NOMS).map((k) => [k, "epuise"]));
+        const dernier = ROUTES[tache].map((c) => c.split("-")[0]).pop()!;
+        await regler({ ...tous, [dernier]: "ok" });
+        reinitialiserSuivi();
+        const rep = await appelerAvecRelais(tache, "Renvoie un PROGRAMME.", `essai tous ${Math.random()}`, { valider, cache: false });
+        ok(rep.ia.fournisseur === NOMS[dernier], `${tache} : tous épuisés sauf ${NOMS[dernier]} (dernier de la liste) → ${rep.ia.fournisseur} répond`);
+      }
+    }
+
+    console.log("— NVIDIA : identifiant « dégradé » (audit)");
+    await regler({ ...TOUS_OK, nvidia: "degrade" });
+    reinitialiserSuivi();
+    r = await conception();
+    ok(r.ia.fournisseur === "NVIDIA" && /lightning/.test(r.ia.id), `Nemotron Ultra « DEGRADED » chez NVIDIA → identifiant de secours Nemotron Lightning (${r.ia.fournisseur} ${r.ia.id})`);
+
     console.log("— Budget du jour, Z.ai une fois par heure, journal, quota Gemini");
     {
       const { stockage } = await import("../lib/ia/stockage");

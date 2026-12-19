@@ -1,0 +1,529 @@
+{
+ "resultats": [
+  {
+   "demande": "studio de 30 m²",
+   "statut": 200,
+   "fournisseur": "Groq gpt-oss-120b",
+   "id": "openai/gpt-oss-120b",
+   "tempsMs": 899,
+   "dureeServeurMs": 737,
+   "appels": 1,
+   "essais": [
+    "gpt-oss-120b (openai/gpt-oss-120b) : OK en 0.6 s"
+   ],
+   "depuisCache": false,
+   "message": "Studio de 30 m² avec séjour‑cuisine et salle d'eau",
+   "erreurs": 0,
+   "avertissements": 0,
+   "problemes": [],
+   "niveaux": 1,
+   "surfaces": {
+    "habitable": 30,
+    "parNiveau": [
+     30
+    ],
+    "cible": 30,
+    "ecart": 0,
+    "dansTolerance": true,
+    "circulations": 0,
+    "interpretation": "30 m² habitables (plain-pied)"
+   },
+   "programme": {
+    "niveaux": 0,
+    "pieces": [
+     "sejour-cuisine 25",
+     "salle-eau 5"
+    ]
+   },
+   "pieces": [
+    "Séjour-cuisine",
+    "Salle d'eau",
+    "Rangement"
+   ],
+   "elements": {
+    "murs": 6,
+    "portes": 3,
+    "fenetres": 3,
+    "meubles": 0,
+    "escaliers": 0,
+    "gardeCorps": 0,
+    "toitures": 0,
+    "luminaires": 14,
+    "rampes": 0,
+    "pente": false
+   }
+  },
+  {
+   "demande": "T3 de 70 m²",
+   "statut": 200,
+   "fournisseur": "Groq Qwen (Groq)",
+   "id": "qwen/qwen3.8-27b",
+   "tempsMs": 8201,
+   "dureeServeurMs": 8001,
+   "appels": 2,
+   "essais": [
+    "gpt-oss-120b : 8000 tokens/minute atteints",
+    "Nemotron 3 Ultra (nvidia/nemotron-3-ultra-550b-a55b) : surcharge",
+    "Qwen (Groq) (qwen/qwen3.8-27b) : OK en 1.1 s"
+   ],
+   "depuisCache": false,
+   "message": "Programme d'une maison T3 de 70 m² habitables, optimisée pour une distribution fluide et fonctionnelle. Faute de place, non posé : Table de chevet (Chambre 1), WC (WC). Surface habitable hors tolérance (écart +15,7 %) : le programme ne remplit pas bien la surface demandée.",
+   "erreurs": 0,
+   "avertissements": 5,
+   "problemes": [
+    "avertissement — Canapé 3 places « meuble-6 » masque en partie la fenêtre « fenetre-10 ».",
+    "avertissement — Lit double « meuble-9 » : un seul côté accessible (70 cm conseillés des deux côtés).",
+    "avertissement — Lit double « meuble-15 » : un seul côté accessible (70 cm conseillés des deux côtés).",
+    "avertissement — Lit double « meuble-18 » : un seul côté accessible (70 cm conseillés des deux côtés).",
+    "avertissement — Surface habitable de 81,0 m² pour 70,0 m² demandés (écart +15,7 %, toléré de −5 % à +10 %)."
+   ],
+   "niveaux": 1,
+   "surfaces": {
+    "habitable": 81,
+    "parNiveau": [
+     81
+    ],
+    "cible": 70,
+    "ecart": 15.7,
+    "dansTolerance": false,
+    "circulations": 13.3,
+    "interpretation": "70 m² habitables (plain-pied)"
+   },
+   "programme": {
+    "niveaux": 0,
+    "pieces": [
+     "sejour 28",
+     "cuisine 10",
+     "chambre 12",
+     "chambre 10",
+     "chambre 10",
+     "salle-eau 5",
+     "wc 1.5",
+     "entree 4"
+    ]
+   },
+   "pieces": [
+    "Entrée",
+    "Séjour",
+    "Cuisine",
+    "Chambre 1",
+    "Salle d'eau",
+    "Chambre 2",
+    "Chambre 3",
+    "WC",
+    "Dégagement"
+   ],
+   "elements": {
+    "murs": 12,
+    "portes": 9,
+    "fenetres": 7,
+    "meubles": 20,
+    "escaliers": 0,
+    "gardeCorps": 0,
+    "toitures": 0,
+    "luminaires": 24,
+    "rampes": 0,
+    "pente": false
+   }
+  },
+  {
+   "demande": "maison R+1 de 120 m²",
+   "statut": 200,
+   "fournisseur": "Google Gemini Gemini Flash-Lite",
+   "id": "gemini-flash-lite-latest",
+   "tempsMs": 13499,
+   "dureeServeurMs": 13238,
+   "appels": 4,
+   "essais": [
+    "gpt-oss-120b : 8000 tokens/minute atteints",
+    "Nemotron 3 Ultra (nvidia/nemotron-3-ultra-550b-a55b) : surcharge",
+    "Qwen (Groq) : 7000 tokens/minute atteints",
+    "Qwen (qwen/qwen4-35b-a3b) : delai — aucun morceau de réponse en 8 s (qwen/qwen4-35b-a3b)",
+    "Gemini Flash (gemini-flash-latest) : surcharge",
+    "Gemini Flash-Lite (gemini-flash-lite-latest) : OK en 1.7 s"
+   ],
+   "depuisCache": false,
+   "message": "Voici le programme pour une maison à étage de 120 m² comprenant un grand séjour-cuisine au rez-de-chaussée et l'espace nuit à l'étage. Rez-de-chaussée : faute de place, non posé : Canapé d'angle (Séjour-cuisine). R+1 : faute de place, non posé : Meuble double vasque 120 cm (Salle d'eau).",
+   "erreurs": 0,
+   "avertissements": 1,
+   "problemes": [
+    "avertissement — « Salle d'eau » (R+1) n'est pas au-dessus d'une pièce d'eau : descentes d'eaux usées plus longues."
+   ],
+   "niveaux": 2,
+   "surfaces": {
+    "habitable": 121,
+    "parNiveau": [
+     60.6,
+     60.4
+    ],
+    "cible": 120,
+    "ecart": 0.8,
+    "dansTolerance": true,
+    "circulations": 13.1,
+    "interpretation": "120 m² habitables au total, soit environ 60 m² par niveau"
+   },
+   "programme": {
+    "niveaux": 1,
+    "pieces": [
+     "sejour-cuisine@0 42",
+     "cellier@0 5",
+     "entree@0 5",
+     "wc@0 2",
+     "chambre@1 14",
+     "chambre@1 12",
+     "chambre@1 12",
+     "salle-eau@1 6",
+     "bureau@1 9"
+    ],
+    "toiture": {
+     "type": "2-pans",
+     "couverture": "tuile-terre-cuite",
+     "pente": 30,
+     "accessible": false,
+     "protection": "garde-corps"
+    }
+   },
+   "pieces": [
+    "Séjour-cuisine",
+    "Entrée",
+    "WC",
+    "Cellier",
+    "Rangement",
+    "Dégagement",
+    "Chambre 1",
+    "Chambre 2",
+    "Bureau",
+    "Salle d'eau",
+    "Chambre 3",
+    "Palier"
+   ],
+   "elements": {
+    "murs": 28,
+    "portes": 11,
+    "fenetres": 7,
+    "meubles": 21,
+    "escaliers": 1,
+    "gardeCorps": 0,
+    "toitures": 0,
+    "luminaires": 27,
+    "rampes": 0,
+    "pente": false
+   }
+  },
+  {
+   "demande": "maison R+1 de 4 chambres avec balcon et toiture-terrasse accessible",
+   "statut": 200,
+   "fournisseur": "Google Gemini Gemini Flash-Lite",
+   "id": "gemini-flash-lite-latest",
+   "tempsMs": 70706,
+   "dureeServeurMs": 70421,
+   "appels": 3,
+   "essais": [
+    "gpt-oss-120b : 8000 tokens/minute atteints",
+    "Nemotron 3 Ultra : exclu jusqu'à 18:05 UTC (surcharge (2 échecs d'affilée))",
+    "Qwen (Groq) : 7000 tokens/minute atteints",
+    "Qwen (qwen/qwen4-35b-a3b) : delai — aucun morceau de réponse en 8 s (qwen/qwen4-35b-a3b)",
+    "Gemini Flash (gemini-flash-latest) : delai — aucun morceau de réponse en 8 s (gemini-flash-latest)",
+    "Gemini Flash-Lite (gemini-flash-lite-latest) : OK en 1.9 s"
+   ],
+   "depuisCache": false,
+   "message": "Voici le programme pour une maison R+1 de 4 chambres avec balcon et toiture-terrasse accessible. Rez-de-chaussée : faute de place, non posé : Douche à l'italienne 90 × 120 (Salle d'eau 1). R+1 : il reste de la place dans la bande sud (surface demandée), pièce polyvalente d'environ 12 m² ajoutée plutôt que d'agrandir les pièces de service. R+1 : il reste de la place dans la bande nord (surface demandée), pièce polyvalente d'environ 10 m² ajoutée plutôt que d'agrandir les pièces de service. R+1 : faute de place, non posé : Lit 160 × 200 (Chambre 2), Armoire 3 portes (Chambre 2), Meuble double vasque 120 cm (Salle d'eau 2). Surface habitable hors tolérance malgré plusieurs dispositions (écart +16,5 %) : le programme demandé ne remplit pas bien cette surface.",
+   "erreurs": 0,
+   "avertissements": 2,
+   "problemes": [
+    "avertissement — Lit double « n1-meuble-3 » : un seul côté accessible (70 cm conseillés des deux côtés).",
+    "avertissement — Surface habitable de 151,5 m² pour 130,0 m² demandés (écart +16,5 %, toléré de −5 % à +10 %)."
+   ],
+   "niveaux": 3,
+   "surfaces": {
+    "habitable": 151.5,
+    "parNiveau": [
+     75.6,
+     75.9
+    ],
+    "cible": 130,
+    "ecart": 16.5,
+    "dansTolerance": false,
+    "circulations": 11.9,
+    "interpretation": "130 m² habitables au total, soit environ 65 m² par niveau"
+   },
+   "programme": {
+    "niveaux": 1,
+    "pieces": [
+     "sejour-cuisine@0 40",
+     "cellier@0 5",
+     "entree@0 5",
+     "wc@0 2",
+     "chambre@0 12",
+     "salle-eau@0 5",
+     "chambre@1 14",
+     "chambre@1 12",
+     "chambre@1 12",
+     "salle-eau@1 6"
+    ],
+    "toiture": {
+     "type": "terrasse",
+     "couverture": "dalle",
+     "accessible": true,
+     "protection": "garde-corps"
+    }
+   },
+   "pieces": [
+    "Séjour-cuisine",
+    "Entrée",
+    "Salle d'eau 1",
+    "WC",
+    "Cellier",
+    "Chambre 1",
+    "Rangement",
+    "Dégagement",
+    "Chambre 2",
+    "Chambre 3",
+    "Pièce polyvalente",
+    "Salle d'eau 2",
+    "Chambre 4",
+    "Pièce polyvalente",
+    "Palier",
+    "Édicule (escalier)"
+   ],
+   "elements": {
+    "murs": 39,
+    "portes": 16,
+    "fenetres": 9,
+    "meubles": 26,
+    "escaliers": 2,
+    "gardeCorps": 2,
+    "toitures": 0,
+    "luminaires": 37,
+    "rampes": 0,
+    "pente": false
+   }
+  },
+  {
+   "demande": "maison R+2 en L avec toiture 4 versants en tôle",
+   "statut": 200,
+   "fournisseur": "Groq gpt-oss-120b",
+   "id": "openai/gpt-oss-120b",
+   "tempsMs": 1463,
+   "dureeServeurMs": 1043,
+   "appels": 1,
+   "essais": [
+    "gpt-oss-120b (openai/gpt-oss-120b) : OK en 0.9 s"
+   ],
+   "depuisCache": false,
+   "message": "Maison en L sur trois niveaux avec toiture à quatre versants en tôle. Rez-de-chaussée : il reste de la place dans la bande nord (surface demandée), pièce polyvalente d'environ 19 m² ajoutée plutôt que d'agrandir les pièces de service. R+1 : il reste de la place dans la bande sud (surface demandée), pièce polyvalente d'environ 22 m² ajoutée plutôt que d'agrandir les pièces de service. R+1 : il reste de la place dans la bande nord (surface demandée), pièce polyvalente d'environ 16 m² ajoutée plutôt que d'agrandir les pièces de service. R+2 : il reste de la place dans la bande sud (surface demandée), pièce polyvalente d'environ 22 m² ajoutée plutôt que d'agrandir les pièces de service. R+2 : il reste de la place dans la bande nord (surface demandée), pièce polyvalente d'environ 16 m² ajoutée plutôt que d'agrandir les pièces de service.",
+   "erreurs": 0,
+   "avertissements": 2,
+   "problemes": [
+    "avertissement — Mur porteur « n1-mur-11 » (R+1) : 178 cm sans mur porteur en dessous (porte-à-faux, poutre à prévoir).",
+    "avertissement — Mur porteur « n1-mur-12 » (R+1) : 290 cm sans mur porteur en dessous (porte-à-faux, poutre à prévoir)."
+   ],
+   "niveaux": 3,
+   "surfaces": {
+    "habitable": 232.7,
+    "parNiveau": [
+     73.7,
+     79.5,
+     79.5
+    ],
+    "circulations": 7.1
+   },
+   "programme": {
+    "niveaux": 2,
+    "pieces": [
+     "sejour@0 26",
+     "cuisine@0 10",
+     "wc@0 1.5",
+     "chambre@1 12",
+     "salle-eau@1 5",
+     "chambre@2 12",
+     "salle-eau@2 5"
+    ],
+    "toiture": {
+     "type": "4-pans",
+     "couverture": "tole-bac",
+     "pente": 30,
+     "accessible": false,
+     "protection": "garde-corps"
+    },
+    "terrain": {
+     "largeur": 15,
+     "profondeur": 20
+    }
+   },
+   "pieces": [
+    "Séjour",
+    "Cuisine",
+    "WC",
+    "Pièce polyvalente",
+    "Rangement",
+    "Dégagement",
+    "Chambre 1",
+    "Pièce polyvalente",
+    "Salle d'eau 1",
+    "Pièce polyvalente",
+    "Palier",
+    "Chambre 2",
+    "Pièce polyvalente",
+    "Salle d'eau 2",
+    "Pièce polyvalente",
+    "Palier"
+   ],
+   "elements": {
+    "murs": 45,
+    "portes": 14,
+    "fenetres": 12,
+    "meubles": 0,
+    "escaliers": 2,
+    "gardeCorps": 0,
+    "toitures": 0,
+    "luminaires": 39,
+    "rampes": 0,
+    "pente": false
+   },
+   "retouche": {
+    "demande": "ajoute une fenêtre dans la chambre 1",
+    "statut": 200,
+    "fournisseur": "Google Gemini Gemini Flash-Lite",
+    "tempsMs": 3499,
+    "appels": 1,
+    "essais": [
+     "Qwen (Groq) : 7000 tokens/minute atteints",
+     "Gemini Flash-Lite (gemini-flash-lite-latest) : OK en 1.0 s"
+    ],
+    "message": "Ajout d'une fenêtre dans la chambre 1.",
+    "erreurs": 0,
+    "fenetres": "12 → 13",
+    "solSejour": [
+     "sol-carrelage-60x60"
+    ],
+    "niveauxConserves": true,
+    "murs": "45 → 45"
+   }
+  },
+  {
+   "demande": "maison sur terrain en pente de 8 %",
+   "statut": 200,
+   "fournisseur": "Google Gemini Gemini Flash-Lite",
+   "id": "gemini-flash-lite-latest",
+   "tempsMs": 1322,
+   "dureeServeurMs": 1061,
+   "appels": 2,
+   "essais": [
+    "gpt-oss-120b : 8000 tokens/minute atteints",
+    "Nemotron 3 Ultra : exclu jusqu'à 18:05 UTC (surcharge (2 échecs d'affilée))",
+    "Qwen (Groq) (qwen/qwen3.8-27b) : limite_minute",
+    "Qwen : exclu jusqu'à 18:06 UTC (delai (2 échecs d'affilée))",
+    "Gemini Flash : exclu jusqu'à 18:06 UTC (delai (2 échecs d'affilée))",
+    "Gemini Flash-Lite (gemini-flash-lite-latest) : OK en 0.9 s"
+   ],
+   "depuisCache": false,
+   "message": "Voici le programme pour une maison adaptée à un terrain en pente de 8 %.",
+   "erreurs": 0,
+   "avertissements": 0,
+   "problemes": [],
+   "niveaux": 1,
+   "surfaces": {
+    "habitable": 86.8,
+    "parNiveau": [
+     86.8
+    ],
+    "circulations": 12.3
+   },
+   "programme": {
+    "niveaux": 0,
+    "pieces": [
+     "sejour 28",
+     "cuisine 10",
+     "chambre 12",
+     "chambre 11",
+     "chambre 10",
+     "salle-eau 6",
+     "wc 2",
+     "entree 5"
+    ]
+   },
+   "pieces": [
+    "Séjour",
+    "Cuisine",
+    "Entrée",
+    "Chambre 1",
+    "Salle d'eau",
+    "Chambre 2",
+    "Chambre 3",
+    "WC",
+    "Dégagement"
+   ],
+   "elements": {
+    "murs": 12,
+    "portes": 9,
+    "fenetres": 7,
+    "meubles": 0,
+    "escaliers": 0,
+    "gardeCorps": 0,
+    "toitures": 0,
+    "luminaires": 23,
+    "rampes": 0,
+    "pente": true
+   },
+   "retouche": {
+    "demande": "mets du carrelage 60x60 dans le séjour",
+    "statut": 200,
+    "fournisseur": "Google Gemini Gemini Flash-Lite",
+    "tempsMs": 4328,
+    "appels": 1,
+    "essais": [
+     "Qwen (Groq) : exclu jusqu'à 17:58 UTC (limite_minute)",
+     "Gemini Flash-Lite (gemini-flash-lite-latest) : OK en 2.0 s"
+    ],
+    "message": "Le sol du séjour est désormais en carrelage 60x60.",
+    "erreurs": 0,
+    "fenetres": "7 → 7",
+    "solSejour": [
+     "sol-carrelage-60x60"
+    ],
+    "niveauxConserves": true,
+    "murs": "12 → 12"
+   }
+  }
+ ],
+ "cache": {
+  "depuisCache": true,
+  "appels": 0,
+  "tempsMs": 229,
+  "fournisseur": "Groq gpt-oss-120b"
+ },
+ "genieCivil": [
+  {
+   "question": "Quelle épaisseur de dalle pour le plancher de l'étage de cette maison ?",
+   "statut": 200,
+   "fournisseur": "Google Gemini Gemini Flash-Lite",
+   "tempsMs": 2255,
+   "longueur": 1446,
+   "propositions": 1,
+   "extrait": "En tant qu'ingénieur génie civil, voici mon analyse concernant la question de l'épaisseur de la dalle pour votre plancher haut (étage), sachant que le projet actuel est décrit comme un Rez-de-chaussée (hauteur 2,70 m) avec une toiture potentielle ou un futur étage.\n\n### HYPOTHÈSES DU PROJET\n- **Port"
+  },
+  {
+   "question": "Avec cette étude de sol, quelles fondations recommandes-tu ?",
+   "statut": 200,
+   "fournisseur": "Google Gemini Gemini Flash-Lite",
+   "tempsMs": 2380,
+   "longueur": 1458,
+   "propositions": 1,
+   "extrait": "En tant qu'ingénieur génie civil, voici mon analyse pour les fondations de votre studio au vu de l'étude de sol.\n\n### HYPOTHÈSES DU PROJET\n- **Sol en présence** : Argile gonflante (présence d'un risque de retrait-gonflement important selon les variations d'humidité) et nappe phréatique relativement ",
+   "etudeSol": [
+    "typeSol",
+    "contrainteAdmissible",
+    "nappe",
+    "spt",
+    "penetrometre",
+    "pressiometre",
+    "granulometrie",
+    "atterberg",
+    "remarques"
+   ],
+   "tientCompteDuSol": true
+  }
+ ],
+ "erreursPage": []
+}

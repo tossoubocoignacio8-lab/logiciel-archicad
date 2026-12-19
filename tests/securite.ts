@@ -72,7 +72,8 @@ async function main() {
   const longue = await routeIA.POST(req("/api/ia", memeSite, { mode: "concevoir", demande: "a".repeat(2001) }, "192.0.2.61"));
   ok(longue.status === 400, "demande de plus de 2000 caractères : 400");
   const modeFaux = await routeIA.POST(req("/api/ia", memeSite, { mode: "detruire", demande: "maison" }, "192.0.2.62"));
-  ok(modeFaux.status === 400, "mode inconnu : 400");
+  const msgFaux = ((await modeFaux.json()) as { erreur: string }).erreur;
+  ok(modeFaux.status === 400 && /invalide/i.test(msgFaux) && !/Invalid|expected/.test(msgFaux), `mode inconnu : 400, message en français (« ${msgFaux} »)`);
 
   console.log("— Essais des fournisseurs (/api/etat-ia?essai=…)");
   reinitialiserSuivi();

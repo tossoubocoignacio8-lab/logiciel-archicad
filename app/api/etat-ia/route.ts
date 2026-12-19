@@ -16,7 +16,7 @@
  * Aucune clé n'est jamais renvoyée : seulement « clé présente : oui / non ».
  */
 
-import { listerModeles, appelerGemini, appelerOpenAI } from "@/lib/ia/clients";
+import { ID_SUIVANT, listerModeles, appelerGemini, appelerOpenAI } from "@/lib/ia/clients";
 import { FOURNISSEURS, MODELES, REGLAGES, ROUTES, aUneCle, fournisseurDe, type Modele } from "@/lib/ia/config";
 import { ErreurIA } from "@/lib/ia/erreurs";
 import { garderRouteIA } from "@/lib/securite";
@@ -98,7 +98,7 @@ async function essayerModele(m: Modele, premierMorceauMs = REGLAGES.premierMorce
     } catch (e) {
       const code = e instanceof ErreurIA ? e.code : "erreur";
       tentatives.push({ id, code, erreur: e instanceof Error ? e.message.slice(0, 220) : "erreur", ms: Date.now() - debut });
-      if (code !== "modele_introuvable" && !(code === "surcharge" && m.fournisseur === "openrouter")) break;
+      if (code !== "modele_introuvable" && !(code === "surcharge" && (m.fournisseur === "openrouter" || (e instanceof Error && e.message.includes(ID_SUIVANT))))) break;
     }
   }
   const der = tentatives[tentatives.length - 1];
