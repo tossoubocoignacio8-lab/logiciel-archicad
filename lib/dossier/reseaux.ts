@@ -15,6 +15,7 @@
 import type { Mur, Piece, Point, Projet } from "../modele/schema";
 import { centrePolygone, directionMur, longueurMur, ouverturesDuMur, pointDansPolygone, pointSurMur, surfacePolygone } from "../modele/geometrie";
 import { appareils, typeLocal, type Analyse, type Appareil } from "./analyse";
+import { typeLuminaire } from "../catalogue/v2";
 
 // ============================================================================
 // Outils : bords intérieurs d'une pièce, places libres le long des murs
@@ -111,8 +112,8 @@ export function placesLeLongDesMurs(bords: Bord[], n: number, ecart = 0.12, marg
 // ============================================================================
 
 export type GenreElec = "pl" | "applique" | "reglette" | "inter" | "va-et-vient" | "prise" | "prise-spe" | "clim" | "tableau" | "tv" | "sonnette";
-export type PointElec = { genre: GenreElec; p: Point; n: Point; libelle?: string; pieceId?: string };
-export type Electricite = { points: PointElec[]; liaisons: { a: Point; b: Point }[]; resume: Record<GenreElec, number>; circuits: string[] };
+export type PointElec = { genre: GenreElec; p: Point; n: Point; libelle?: string; pieceId?: string; niveauId?: string };
+export type Electricite = { points: PointElec[]; liaisons: { a: Point; b: Point; niveauId?: string }[]; resume: Record<GenreElec, number>; circuits: string[] };
 
 export const NOMS_ELEC: Record<GenreElec, string> = {
   pl: "Point lumineux en plafond",
@@ -147,7 +148,7 @@ function aCoteDeLaPorte(projet: Projet, piece: Piece, mur: Mur, o: { position: n
 export function calculerElectricite(a: Analyse): Electricite {
   const projet = a.meuble;
   const points: PointElec[] = [];
-  const liaisons: { a: Point; b: Point }[] = [];
+  const liaisons: Electricite["liaisons"] = [];
   const app = appareils(projet);
   const portesDe = (piece: Piece) => {
     const res: { mur: Mur; o: (typeof projet.portes)[number] }[] = [];
@@ -161,6 +162,14 @@ export function calculerElectricite(a: Analyse): Electricite {
     }
     return res;
   };
+
+  // V2 : luminaires posés dans le projet (placement automatique ou manuel) : ils remplacent les points calculés
+  const lums = projet.luminaires ?? [];
+  const genreLum = (id: string): GenreElec => {
+    const t = typeLuminaire(id);
+    return t.pose === "mur" ? "applique" : t.pose === "meuble" || t.pose === "marche" || /reglette|ruban/.test(t.id) ? "reglette" : "pl";
+  };
+  const lumsUtilises = new Set<string>();
 
   for (const piece of projet.pieces) {
     const type = typeLocal(piece.nom);
@@ -180,17 +189,25 @@ export function calculerElectricite(a: Analyse): Electricite {
     } else if (S > 20) {
       lum.push(lx > ly ? { x: c.x - lx / 4, y: c.y } : { x: c.x, y: c.y - ly / 4 }, lx > ly ? { x: c.x + lx / 4, y: c.y } : { x: c.x, y: c.y + ly / 4 });
     } else lum.push(c);
-    for (const p of lum) points.push({ genre: "pl", p, n: { x: 0, y: 1 }, pieceId: piece.id });
+    const ici = lums.filter((l) => l.niveauId === piece.niveauId && pointDansPolygone({ x: l.x, y: l.y }, piece.contour));
+    if (ici.length) {
+      lum.length = 0;
+      for (const l of ici) {
+        lumsUtilises.add(l.id);
+        lum.push({ x: l.x, y: l.y });
+        points.push({ genre: genreLum(l.catalogueId), p: { x: l.x, y: l.y }, n: { x: 0, y: 1 }, pieceId: piece.id, niveauId: piece.niveauId, libelle: typeLuminaire(l.catalogueId).nom });
+      }
+    } else for (const p of lum) points.push({ genre: "pl", p, n: { x: 0, y: 1 }, pieceId: piece.id, niveauId: piece.niveauId });
     // interrupteurs (va-et-vient s'il y a plusieurs portes)
     const portes = portesDe(piece);
     const genreInter: GenreElec = portes.length >= 2 && type !== "wc" ? "va-et-vient" : "inter";
     for (const { mur, o } of portes.slice(0, 2)) {
       const q = aCoteDeLaPorte(projet, piece, mur, o, 0.2);
       if (!q) continue;
-      points.push({ genre: genreInter, p: q.p, n: q.n, pieceId: piece.id });
-      liaisons.push({ a: q.p, b: lum[0] });
+      points.push({ genre: genreInter, p: q.p, n: q.n, pieceId: piece.id, niveauId: piece.niveauId });
+      liaisons.push({ a: q.p, b: lum[0], niveauId: piece.niveauId });
     }
-    for (let i = 1; i < lum.length; i++) liaisons.push({ a: lum[i - 1], b: lum[i] });
+    for (let i = 1; i < lum.length; i++) liaisons.push({ a: lum[i - 1], b: lum[i], niveauId: piece.niveauId });
     // prises et prises spécialisées selon le type de pièce
     let nPrises = 0;
     const spe: { libelle: string; pres?: Appareil["genre"] }[] = [];
@@ -217,7 +234,7 @@ export function calculerElectricite(a: Analyse): Electricite {
       case "salle-eau":
         nPrises = 1;
         spe.push({ libelle: "Chauffe-eau 20 A", pres: "douche" });
-        points.push({ genre: "applique", p: placesLeLongDesMurs(bords, 1, 0.08)[0]?.p ?? c, n: { x: 0, y: 1 }, pieceId: piece.id });
+        if (!ici.length) points.push({ genre: "applique", p: placesLeLongDesMurs(bords, 1, 0.08)[0]?.p ?? c, n: { x: 0, y: 1 }, pieceId: piece.id, niveauId: piece.niveauId });
         break;
       case "buanderie":
         nPrises = 2;
@@ -263,19 +280,19 @@ export function calculerElectricite(a: Analyse): Electricite {
     };
     for (const s of spe) {
       const pl = prendre(s.pres);
-      if (pl) points.push({ genre: "prise-spe", p: pl.p, n: pl.n, libelle: s.libelle, pieceId: piece.id });
+      if (pl) points.push({ genre: "prise-spe", p: pl.p, n: pl.n, libelle: s.libelle, pieceId: piece.id, niveauId: piece.niveauId });
     }
     if (clim) {
       const pl = prendre();
-      if (pl) points.push({ genre: "clim", p: pl.p, n: pl.n, libelle: "Clim", pieceId: piece.id });
+      if (pl) points.push({ genre: "clim", p: pl.p, n: pl.n, libelle: "Clim", pieceId: piece.id, niveauId: piece.niveauId });
     }
     if (tv) {
       const pl = prendre();
-      if (pl) points.push({ genre: "tv", p: pl.p, n: pl.n, pieceId: piece.id });
+      if (pl) points.push({ genre: "tv", p: pl.p, n: pl.n, pieceId: piece.id, niveauId: piece.niveauId });
     }
     for (let i = 0; i < nPrises; i++) {
       const pl = prendre();
-      if (pl) points.push({ genre: "prise", p: pl.p, n: pl.n, pieceId: piece.id });
+      if (pl) points.push({ genre: "prise", p: pl.p, n: pl.n, pieceId: piece.id, niveauId: piece.niveauId });
     }
   }
 
@@ -297,6 +314,12 @@ export function calculerElectricite(a: Analyse): Electricite {
       const tb = pointSurMur(mur, Math.min(longueurMur(mur) - 0.3, o.position + o.largeur / 2 + 0.75));
       points.push({ genre: "tableau", p: { x: tb.x - g.x * off * s, y: tb.y - g.y * off * s }, n: { x: -g.x * s, y: -g.y * s }, libelle: "TE" });
     }
+  }
+  // luminaires extérieurs (façades, jardin, terrasses) et luminaires hors pièce
+  for (const l of lums) {
+    if (lumsUtilises.has(l.id)) continue;
+    const t = typeLuminaire(l.catalogueId);
+    points.push({ genre: t.pose === "sol" || t.pose === "poteau" ? "pl" : "applique", p: { x: l.x, y: l.y }, n: { x: 0, y: 1 }, libelle: t.exterieur ? "ext." : t.nom, niveauId: l.niveauId });
   }
   if (!points.some((p) => p.genre === "tableau") && projet.pieces.length) {
     const p0 = projet.pieces[0];

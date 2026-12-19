@@ -22,6 +22,15 @@ import {
   pointSurMur,
 } from "../modele/geometrie";
 import { couleurMateriau } from "./couleurs";
+import { geometrieEscalier } from "../escaliers";
+import { tousGardeCorps } from "../garde-corps";
+import { typeGardeCorps } from "../catalogue/v2";
+
+/** Altitude du sol de chaque niveau (V2 : bâtiments à étages) */
+function altitudes(projet: Projet): (niveauId: string) => number {
+  const m = new Map(projet.niveaux.map((n) => [n.id, n.altitude]));
+  return (id) => m.get(id) ?? 0;
+}
 import { coinsSolide, couleurFace, dimensionsMobilier, formeMobilier, melanger, typeFenetre, typePorte } from "../catalogue";
 
 /** Un rectangle à dessiner : de x1 à x2 (horizontal), de z1 à z2 (hauteur) */
@@ -33,7 +42,9 @@ export type Rectangle = {
   profondeur: number; // distance à l'observateur (plus grand = plus loin)
   remplissage: string;
   contour: string;
-  type: "mur" | "porte" | "fenetre" | "dalle" | "coupe" | "mobilier" | "volet";
+  type: "mur" | "porte" | "fenetre" | "dalle" | "coupe" | "mobilier" | "volet" | "gardecorps";
+  /** élément coupé qui est une dalle ou une marche (béton, et non maçonnerie) */
+  dalle?: boolean;
   hachures?: boolean;
   opacite?: number;
   /** traits de détail (vantaux, lames, rainures...) : [x1, z1, x2, z2] */
@@ -121,15 +132,17 @@ function detailsOuverture(
 /** Rectangles « vus » de tous les murs, portes, fenêtres, dalles et meubles selon un repère */
 function rectanglesVus(projet: Projet, r: Repere, filtre?: (coins: Point[]) => boolean): Rectangle[] {
   const res: Rectangle[] = [];
+  const alt = altitudes(projet);
 
   for (const d of projet.dalles) {
     if (filtre && !filtre(d.contour)) continue;
     const hs = d.contour.map(r.h);
+    const z = alt(d.niveauId);
     res.push({
       x1: Math.min(...hs),
       x2: Math.max(...hs),
-      z1: -d.epaisseur,
-      z2: 0,
+      z1: z - d.epaisseur,
+      z2: z,
       profondeur: Math.min(...d.contour.map(r.p)),
       remplissage: "#d5d7d9",
       contour: "#5c6670",
@@ -140,6 +153,7 @@ function rectanglesVus(projet: Projet, r: Repere, filtre?: (coins: Point[]) => b
   for (const mur of projet.murs) {
     const face = faceVue(mur, r);
     const exterieur = coteExterieur(projet, mur) === face;
+    const zN = alt(mur.niveauId);
     for (const m of morceauxDeMur(projet, mur)) {
       const coins = coinsMorceau(projet, mur.id, m.debut, m.fin);
       if (filtre && !filtre(coins)) continue;
@@ -149,8 +163,8 @@ function rectanglesVus(projet: Projet, r: Repere, filtre?: (coins: Point[]) => b
       res.push({
         x1: Math.min(...hs),
         x2: Math.max(...hs),
-        z1: m.bas,
-        z2: m.haut,
+        z1: zN + m.bas,
+        z2: zN + m.haut,
         profondeur: Math.min(...ps),
         remplissage: couleurFace(mur, face),
         contour: "#3c444c",
@@ -172,8 +186,8 @@ function rectanglesVus(projet: Projet, r: Repere, filtre?: (coins: Point[]) => b
       res.push({
         x1,
         x2,
-        z1: o.allege,
-        z2: o.allege + o.hauteur,
+        z1: zN + o.allege,
+        z2: zN + o.allege + o.hauteur,
         profondeur: prof + 0.001,
         remplissage: o.type === "fenetre" ? "#bcdcf2" : cadre,
         contour: o.type === "fenetre" ? melanger(cadre, "#000000", 0.35) : "#3c444c",
@@ -183,8 +197,8 @@ function rectanglesVus(projet: Projet, r: Repere, filtre?: (coins: Point[]) => b
       // Protections (vues seulement de l'extérieur)
       const protection = o.type === "fenetre" ? (o.protection ?? typeFenetre(o.typeId)?.protection ?? "aucune") : "aucune";
       if (!exterieur || protection === "aucune") continue;
-      const z1 = o.allege;
-      const z2 = o.allege + o.hauteur;
+      const z1 = zN + o.allege;
+      const z2 = zN + o.allege + o.hauteur;
       const volet = (xa: number, xb: number, za: number, zb: number, details: [number, number, number, number][] = []) =>
         res.push({ x1: xa, x2: xb, z1: za, z2: zb, profondeur: prof - mur.epaisseur / 2 - 0.02, remplissage: "#7d8f6b", contour: "#3c444c", type: "volet", details });
       if (protection === "volets") {
@@ -192,7 +206,7 @@ function rectanglesVus(projet: Projet, r: Repere, filtre?: (coins: Point[]) => b
         volet(x1 - o.largeur / 2, x1, z1, z2, lames(x1 - o.largeur / 2, x1));
         volet(x2, x2 + o.largeur / 2, z1, z2, lames(x2, x2 + o.largeur / 2));
       } else if (protection === "volet-roulant") {
-        volet(x1, x2, z2, Math.min(mur.hauteur, z2 + 0.2));
+        volet(x1, x2, z2, Math.min(zN + mur.hauteur, z2 + 0.2));
       } else if (protection === "grille") {
         const barres: [number, number, number, number][] = [];
         for (let x = x1 + 0.1; x < x2 - 0.05; x += 0.12) barres.push([x, z1, x, z2]);
@@ -204,7 +218,7 @@ function rectanglesVus(projet: Projet, r: Repere, filtre?: (coins: Point[]) => b
   // Meubles et décoration : chaque solide devient un rectangle
   for (const m of projet.mobilier) {
     const { solides } = formeMobilier(m);
-    const alt = dimensionsMobilier(m).altitude;
+    const altM = dimensionsMobilier(m).altitude + alt(m.niveauId);
     for (const s of solides) {
       const coins = coinsSolide(m, s);
       if (filtre && !filtre(coins)) continue;
@@ -213,14 +227,37 @@ function rectanglesVus(projet: Projet, r: Repere, filtre?: (coins: Point[]) => b
       res.push({
         x1: Math.min(...hs),
         x2: Math.max(...hs),
-        z1: alt + s.z,
-        z2: alt + s.z + haut,
+        z1: altM + s.z,
+        z2: altM + s.z + haut,
         profondeur: Math.min(...coins.map(r.p)),
         remplissage: s.couleur,
         contour: melanger(s.couleur, "#000000", 0.45),
         type: "mobilier",
         opacite: s.opacite,
       });
+    }
+  }
+  // Garde-corps (balcons, terrasses, trémies, escaliers) : un panneau par segment, à jour
+  let gcs: ReturnType<typeof tousGardeCorps> = [];
+  try {
+    gcs = tousGardeCorps(projet);
+  } catch {
+    gcs = [];
+  }
+  for (const g of gcs) {
+    const t = typeGardeCorps(g.catalogueId);
+    for (let i = 0; i + 1 < g.points.length; i++) {
+      const a = g.points[i], b = g.points[i + 1];
+      if (filtre && !filtre([a, b])) continue;
+      const h1 = r.h(a), h2 = r.h(b);
+      if (Math.abs(h2 - h1) < 0.02) continue;
+      const x1 = Math.min(h1, h2), x2 = Math.max(h1, h2);
+      const z1 = Math.min(a.z, b.z), z2 = Math.max(a.z, b.z) + g.hauteur;
+      const details: [number, number, number, number][] = [];
+      if (t.remplissage === "barreaux") for (let x = x1 + 0.11; x < x2 - 0.02; x += 0.12) details.push([x, z1 + 0.05, x, z2 - 0.04]);
+      else if (t.remplissage === "cables" || t.remplissage === "lisses") for (let z = z1 + 0.15; z < z2 - 0.05; z += t.remplissage === "cables" ? 0.1 : 0.22) details.push([x1, z, x2, z]);
+      const plein = t.remplissage === "plein" || t.remplissage === "claustra";
+      res.push({ x1, x2, z1, z2, profondeur: Math.min(r.p(a), r.p(b)) - 0.05, remplissage: plein ? "#e8e4dc" : t.remplissage === "verre" ? "#d7ecf8" : "none", contour: "#2f3439", type: "gardecorps", details, opacite: t.remplissage === "verre" ? 0.6 : undefined });
     }
   }
   return res;
@@ -282,7 +319,9 @@ export function calculerCoupe(projet: Projet, A: Point, B: Point): Elevation {
 
   // 2. Les éléments coupés (au premier plan)
   const coupes: Rectangle[] = [];
+  const alt = altitudes(projet);
   for (const mur of projet.murs) {
+    const zN = alt(mur.niveauId);
     const e2 = mur.epaisseur / 2;
     const uMur = directionMur(mur);
     // axe du mur prolongé d'une demi-épaisseur à chaque bout
@@ -309,8 +348,8 @@ export function calculerCoupe(projet: Projet, A: Point, B: Point): Elevation {
       coupes.push({
         x1: h - largeur / 2,
         x2: h + largeur / 2,
-        z1: t.z1,
-        z2: t.z2,
+        z1: zN + t.z1,
+        z2: zN + t.z2,
         profondeur: -1,
         remplissage: "#2f3439",
         contour: "#111518",
@@ -323,8 +362,8 @@ export function calculerCoupe(projet: Projet, A: Point, B: Point): Elevation {
       coupes.push({
         x1: h - 0.03,
         x2: h + 0.03,
-        z1: o.allege,
-        z2: o.allege + o.hauteur,
+        z1: zN + o.allege,
+        z2: zN + o.allege + o.hauteur,
         profondeur: -0.9,
         remplissage: o.type === "fenetre" ? "#7fb6de" : "#a0703f",
         contour: "#3c444c",
@@ -344,18 +383,41 @@ export function calculerCoupe(projet: Projet, A: Point, B: Point): Elevation {
     if (pointDansPolygone(A, d.contour)) ts.push(0);
     if (pointDansPolygone(B, d.contour)) ts.push(L);
     ts.sort((a, b) => a - b);
+    const zD = alt(d.niveauId);
     for (let i = 0; i + 1 < ts.length; i += 2) {
       coupes.push({
         x1: ts[i],
         x2: ts[i + 1],
-        z1: -d.epaisseur,
-        z2: 0,
+        z1: zD - d.epaisseur,
+        z2: zD,
         profondeur: -1,
         remplissage: "#2f3439",
         contour: "#111518",
         type: "coupe",
         hachures: true,
+        dalle: true,
       });
+    }
+  }
+
+  // Escaliers coupés : chaque marche traversée par la ligne de coupe
+  for (const e of projet.escaliers) {
+    let geo;
+    try {
+      geo = geometrieEscalier(projet, e);
+    } catch {
+      continue;
+    }
+    const zE = alt(e.niveauId);
+    for (const m of geo.marches) {
+      const ts: number[] = [];
+      for (let i = 0; i < m.pts.length; i++) {
+        const inter = intersectionSegments(A, B, m.pts[i], m.pts[(i + 1) % m.pts.length]);
+        if (inter) ts.push(inter.ta * L);
+      }
+      if (ts.length < 2) continue;
+      ts.sort((a, b) => a - b);
+      coupes.push({ x1: ts[0], x2: ts[ts.length - 1], z1: zE + Math.max(0, m.z - 0.2), z2: zE + m.z, profondeur: -1, remplissage: "#2f3439", contour: "#111518", type: "coupe", hachures: true, dalle: true });
     }
   }
 

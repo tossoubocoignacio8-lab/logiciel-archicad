@@ -15,20 +15,11 @@
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { Mur, Projet, Selection } from "@/lib/modele/schema";
+import type { Mur, Point, Projet, Selection } from "@/lib/modele/schema";
+import { niveauxTries, vueNiveau } from "@/lib/niveaux";
+import { morceauxNiveauV2, terrain3D, toitures3D, tremies3D, type LumiereScene, type MorceauV2 } from "./scene3d-v2";
 import { boiteEnglobante, coteExterieur, directionMur, morceauxDeMur, ouverturesDuMur, pointSurMur } from "@/lib/modele/geometrie";
 import { chargerModele, modeleCharge } from "@/lib/catalogue/modeles3d";
-import { analyser } from "@/lib/dossier/analyse";
-import { calculerToiture, type GeoToiture } from "@/lib/dossier/toiture";
-
-/** Toit calculé à partir des réglages du modèle (null si le calcul échoue) */
-function toitDuModele(projet: Projet): GeoToiture | null {
-  try {
-    return calculerToiture(analyser(projet));
-  } catch {
-    return null;
-  }
-}
 import {
   couleurFace,
   couleurMateriau,
@@ -47,7 +38,7 @@ import {
 // Catégories et couleurs
 // ============================================================================
 
-export type Categorie = "porteur" | "cloison" | "dalle" | "sol" | "menuiserie" | "vitrage" | "mobilier" | "toit";
+export type Categorie = "porteur" | "cloison" | "dalle" | "sol" | "menuiserie" | "vitrage" | "mobilier" | "toit" | "escalier" | "gardecorps" | "luminaire";
 export type Coloration = "materiaux" | "categories";
 
 /** Couleurs « par catégorie » : distinctes, lisibles en clair comme en sombre */
@@ -60,6 +51,9 @@ export const COULEURS_CATEGORIES: Record<Categorie, { couleur: string; nom: stri
   vitrage: { couleur: "#8fd0f2", nom: "Vitrages" },
   mobilier: { couleur: "#e9b949", nom: "Mobilier" },
   toit: { couleur: "#7d8794", nom: "Toit et plafonds" },
+  escalier: { couleur: "#b07cc6", nom: "Escaliers" },
+  gardecorps: { couleur: "#4f9d8f", nom: "Garde-corps" },
+  luminaire: { couleur: "#ffd34d", nom: "Luminaires" },
 };
 
 /** Rugosité / aspect métallique d'un matériau (matériaux réalistes mais légers, sans texture) */
@@ -114,6 +108,10 @@ export type Scene3D = {
   boite: THREE.Box3;
   hauteurMax: number;
   legende: { couleur: string; nom: string }[];
+  /** V2 : un groupe par niveau (isoler, vue éclatée) et son toit */
+  niveaux: { id: string; nom: string; altitude: number; groupe: THREE.Group; toit: THREE.Group }[];
+  /** V2 : points lumineux (mode Nuit) */
+  lumieres: LumiereScene[];
   stats: { triangles: number; appels: number; elements: number };
 };
 
@@ -201,7 +199,148 @@ export type OptionsScene = {
   modeleCharge?: () => void;
 };
 
+/** Réglages internes de construction d'un niveau */
+type Base = {
+  dz: number; // altitude du niveau
+  extras: MorceauV2[]; // escaliers, garde-corps, luminaires, rampes (déjà au bon endroit)
+  trous: Point[][]; // trémies à percer dans les dalles et sols
+  plafonds: boolean; // plafonds sous le toit (niveau le plus haut à cet endroit)
+  toitSimple: boolean; // ancien toit plat (aucune toiture réglée)
+};
+
+const centreDe = (pts: Point[]) => ({ x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length });
+function dansPoly(p: Point, poly: Point[]): boolean {
+  let dedans = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) dedans = !dedans;
+  }
+  return dedans;
+}
+/** Forme 2D d'un contour, percée des trémies qui tombent dedans */
+function formeAvecTrous(contour: Point[], trous: Point[][]): THREE.Shape {
+  const f = new THREE.Shape(contour.map((p) => new THREE.Vector2(p.x, p.y)));
+  for (const t of trous) if (t.length >= 3 && dansPoly(centreDe(t), contour) && t.every((q) => dansPoly(q, contour))) f.holes.push(new THREE.Path(t.map((p) => new THREE.Vector2(p.x, p.y))));
+  return f;
+}
+
+/**
+ * Construit la scène 3D : un groupe par niveau (posé à son altitude), puis les toitures
+ * par parties et le terrain. Un projet de plain-pied donne un seul groupe, comme en V1.
+ */
 export function construireScene(projet: Projet, o: OptionsScene): Scene3D {
+  const tries = niveauxTries(projet);
+  const aDuContenu = (id: string) => projet.murs.some((m) => m.niveauId === id) || projet.dalles.some((d) => d.niveauId === id) || projet.escaliers.some((e) => e.niveauId === id) || projet.mobilier.some((m) => m.niveauId === id) || projet.luminaires.some((l) => l.niveauId === id) || projet.rampes.some((r) => r.niveauId === id) || projet.gardeCorps.some((g) => g.niveauId === id);
+  let niveaux = tries.filter((n) => aDuContenu(n.id));
+  const multi = niveaux.length > 1;
+  if (!niveaux.length) niveaux = tries.slice(0, 1);
+  const toitReel = !!projet.toiture || projet.toitures.length > 0 || multi;
+  const groupe = new THREE.Group();
+  const toit = new THREE.Group();
+  toit.name = "toit";
+  const lots: Lot[] = [];
+  const simples: THREE.Mesh[] = [];
+  const elements = new Map<string, ElementScene>();
+  let obstacles: Obstacle[] = [];
+  const boite = new THREE.Box3();
+  const lumieres: LumiereScene[] = [];
+  const legende = new Map<string, { couleur: string; nom: string }>();
+  const stats = { triangles: 0, appels: 0, elements: 0 };
+  const parNiveau: Scene3D["niveaux"] = [];
+  const rdc = niveaux.find((n) => n.altitude >= -0.01) ?? niveaux[0];
+  for (const n of niveaux) {
+    const vue = multi ? vueNiveau(projet, n.id) : projet;
+    let v2: ReturnType<typeof morceauxNiveauV2> = { morceaux: [], lumieres: [] };
+    try {
+      v2 = morceauxNiveauV2(projet, n.id);
+    } catch {
+      /* élément V2 incomplet : ignoré en 3D */
+    }
+    // plafonds : seulement là où aucun niveau ne se trouve au-dessus
+    const dessus = tries.find((x) => x.altitude > n.altitude + 0.5 && projet.dalles.some((d) => d.niveauId === x.id));
+    const s = construireNiveau(vue, { ...o, nouveaux: n.id === rdc?.id ? o.nouveaux : undefined }, { dz: multi ? n.altitude : 0, extras: v2.morceaux, trous: tremies3D(projet, n.id), plafonds: !dessus, toitSimple: !toitReel });
+    s.groupe.userData.niveauId = n.id;
+    s.groupe.remove(s.toit);
+    s.toit.userData.niveauId = n.id;
+    toit.add(s.toit);
+    groupe.add(s.groupe);
+    parNiveau.push({ id: n.id, nom: n.nom, altitude: n.altitude, groupe: s.groupe, toit: s.toit });
+    lots.push(...s.lots);
+    simples.push(...s.simples);
+    for (const [k, e] of s.elements) {
+      const ex = elements.get(k);
+      if (ex) ex.geos.push(...e.geos);
+      else elements.set(k, e);
+    }
+    if (n.id === rdc?.id) obstacles = s.obstacles;
+    if (vue.murs.length || vue.dalles.length || v2.morceaux.length) boite.union(s.boite);
+    for (const l of s.legende) legende.set(l.nom, l);
+    lumieres.push(...v2.lumieres);
+    stats.triangles += s.stats.triangles;
+  }
+  if (boite.isEmpty()) boite.set(new THREE.Vector3(0, 0, -8), new THREE.Vector3(10, 2.7, 0));
+
+  // Toitures par parties (une par niveau couvert), masquables avec le toit
+  if (toitReel && projet.murs.length) {
+    const parCategorie = o.coloration === "categories";
+    const couleur = (c: string) => (parCategorie ? COULEURS_CATEGORIES.toit.couleur : c);
+    for (const t of toitures3D(projet, couleur)) {
+      if (!t.geos.length) continue;
+      const geos = t.geos.map((g) => normaliser(g));
+      const geo = mergeGeometries(geos)!;
+      geos.forEach((g) => g.dispose());
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }));
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.userData.cat = "toit";
+      mesh.raycast = () => {};
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), new THREE.LineBasicMaterial({ color: o.couleurAretes, transparent: true, opacity: o.opaciteAretes, depthWrite: false }));
+      e.userData.aretes = true;
+      e.userData.cat = "toit";
+      e.raycast = () => {};
+      mesh.add(e);
+      let cible = parNiveau.find((x) => x.id === t.niveauId)?.toit;
+      if (!cible) {
+        cible = new THREE.Group();
+        cible.userData.niveauId = t.niveauId;
+        toit.add(cible);
+      }
+      cible.add(mesh);
+      stats.triangles += geo.attributes.position.count / 3;
+      boite.max.y = Math.max(boite.max.y, t.zHaut + 0.2);
+    }
+  }
+  groupe.add(toit);
+
+  // Terrain naturel en pente (talus, soutènement)
+  try {
+    const t = terrain3D(projet);
+    if (t) {
+      const mesh = new THREE.Mesh(t.geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
+      mesh.receiveShadow = true;
+      mesh.raycast = () => {};
+      mesh.userData.terrain = true;
+      groupe.add(mesh);
+      for (const g of t.murs) {
+        const m = new THREE.Mesh(normaliser(g), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
+        m.castShadow = m.receiveShadow = true;
+        m.raycast = () => {};
+        groupe.add(m);
+      }
+    }
+  } catch {
+    /* terrain incomplet : sol plat */
+  }
+
+  groupe.traverse((x) => {
+    if ((x as THREE.Mesh).isMesh || (x as THREE.LineSegments).isLineSegments) stats.appels++;
+  });
+  stats.elements = elements.size;
+  stats.triangles = Math.round(stats.triangles);
+  return { groupe, toit, lots, simples, elements, obstacles, boite, hauteurMax: boite.max.y, legende: [...legende.values()].slice(0, 12), stats, niveaux: parNiveau, lumieres };
+}
+
+/** Construit un niveau (murs, ouvertures, dalles, sols, mobilier, éléments V2) à l'altitude b.dz */
+function construireNiveau(projet: Projet, o: OptionsScene, b: Base): Scene3D {
   const lots = new Map<string, Accumulateur>();
   const elements = new Map<string, ElementScene>();
   const obstacles: Obstacle[] = [];
@@ -211,8 +350,10 @@ export function construireScene(projet: Projet, o: OptionsScene): Scene3D {
   const couleurDe = (cat: Categorie, couleurReelle: string) => (parCategorie ? COULEURS_CATEGORIES[cat].couleur : couleurReelle);
 
   /** Ajoute un morceau de géométrie (déjà placé dans le monde) à l'élément et au lot qui conviennent */
+  let dzCourant = b.dz; // les éléments V2 sont déjà à leur altitude
   const ajouter = (geo: THREE.BufferGeometry, cle: string, sel: Selection, cat: Categorie, nom: string, aspect: { rugosite: number; metal: number; opacite?: number; texture?: string }) => {
     const g = normaliser(geo);
+    if (dzCourant) g.translate(0, dzCourant, 0);
     let el = elements.get(cle);
     if (!el) elements.set(cle, (el = { cle, sel, cat, geos: [], nom }));
     el.geos.push(g);
@@ -346,7 +487,7 @@ export function construireScene(projet: Projet, o: OptionsScene): Scene3D {
 
   // --- Dalles : polygone extrudé vers le bas
   for (const d of projet.dalles) {
-    const forme = new THREE.Shape(d.contour.map((p) => new THREE.Vector2(p.x, p.y)));
+    const forme = formeAvecTrous(d.contour, b.trous);
     const g = new THREE.ExtrudeGeometry(forme, { depth: d.epaisseur, bevelEnabled: false });
     g.rotateX(-Math.PI / 2); // le plan (x, y) devient horizontal ; y du plan → -z
     g.translate(0, -d.epaisseur, 0);
@@ -357,7 +498,7 @@ export function construireScene(projet: Projet, o: OptionsScene): Scene3D {
 
   // --- Sols des pièces : une fine surface (motif dessiné en texture, couleur dans les sommets)
   for (const p of projet.pieces) {
-    const forme = new THREE.Shape(p.contour.map((q) => new THREE.Vector2(q.x, q.y)));
+    const forme = formeAvecTrous(p.contour, b.trous);
     const g = new THREE.ShapeGeometry(forme);
     g.rotateX(-Math.PI / 2);
     g.translate(0, 0.02, 0); // légèrement au-dessus de la dalle
@@ -373,7 +514,7 @@ export function construireScene(projet: Projet, o: OptionsScene): Scene3D {
   type Proto = { geo: THREE.BufferGeometry; aspect: { rugosite: number; metal: number }; occurrences: { cle: string; sel: Selection; matrice: THREE.Matrix4; nom: string }[] };
   const prototypes = new Map<string, Proto>();
   const matMeuble = (m: { x: number; y: number; rotation: number }) =>
-    new THREE.Matrix4().makeTranslation(m.x, 0, -m.y).multiply(new THREE.Matrix4().makeRotationY((m.rotation * Math.PI) / 180));
+    new THREE.Matrix4().makeTranslation(m.x, b.dz, -m.y).multiply(new THREE.Matrix4().makeRotationY((m.rotation * Math.PI) / 180));
   for (const m of projet.mobilier) {
     const sel: Selection = { famille: "mobilier", id: m.id };
     const cle = cleDe(sel);
@@ -391,7 +532,7 @@ export function construireScene(projet: Projet, o: OptionsScene): Scene3D {
           const g = normaliser(g0.clone());
           g.scale(d.largeur, d.hauteur, d.profondeur);
           g.applyMatrix4(matMeuble(m));
-          g.translate(0, d.altitude, 0);
+          g.translate(0, d.altitude - b.dz, 0); // ajouter() remet l'altitude du niveau
           peindre(g, couleur);
           ajouter(g, cle, sel, "mobilier", nom, { rugosite: 0.7, metal: 0 });
         }
@@ -413,6 +554,7 @@ export function construireScene(projet: Projet, o: OptionsScene): Scene3D {
       if (s.opacite < 1) {
         // partie translucide (abat-jour, vitre) : à part, non instanciée
         gn.applyMatrix4(matMeuble(m));
+        gn.translate(0, -b.dz, 0);
         ajouter(gn, cle, sel, "mobilier", nom, { rugosite: 0.3, metal: 0, opacite: Math.max(0.25, s.opacite) });
       } else geosLocales.push(gn);
     }
@@ -425,6 +567,11 @@ export function construireScene(projet: Projet, o: OptionsScene): Scene3D {
     geosLocales.forEach((g) => g.dispose());
     proto.occurrences.push({ cle, sel, matrice: matMeuble(m), nom });
   }
+
+  // --- Éléments V2 (escaliers, garde-corps, luminaires, rampes) : déjà à leur altitude
+  dzCourant = 0;
+  for (const m of b.extras) ajouter(m.geo, m.cle, m.sel, m.cat, m.nom, m.aspect);
+  dzCourant = b.dz;
 
   // --- Toit plat et plafonds (masquables), au sommet des murs
   const boitePlan = boiteEnglobante(projet);
@@ -453,6 +600,11 @@ export function construireScene(projet: Projet, o: OptionsScene): Scene3D {
       envMapIntensity: verre ? 1.6 : 1,
     });
     if (a.texture) mat.map = textureSol(a.texture);
+    if (a.cat === "luminaire") {
+      mat.emissive.set("#fff1c9"); // allumé en mode Nuit (intensité réglée par le moteur)
+      mat.emissiveIntensity = 0;
+      mat.userData.lumineux = true;
+    }
     mat.userData.cat = a.cat;
     mat.userData.opaciteBase = a.transparent;
     return mat;
@@ -591,89 +743,46 @@ export function construireScene(projet: Projet, o: OptionsScene): Scene3D {
     }
   }
 
-  // Toit plat (débord de 30 cm) et plafonds : un seul objet, masquable
-  if (boitePlan && projet.murs.length) {
+  // Plafonds (et ancien toit plat si aucune toiture n'est réglée) : un seul objet, masquable
+  if (boitePlan && projet.murs.length && (b.plafonds || b.toitSimple)) {
     const geos: THREE.BufferGeometry[] = [];
     const couleurToit = couleurDe("toit", "#c9ccd1");
     const couleurPlafond = couleurDe("toit", "#f2f1ee");
-    // Toit du modèle (réglé dans l'onglet Dossier) : terrasse, 1, 2 ou 4 pans ; sinon toit plat simple
-    const reel = projet.toiture ? toitDuModele(projet) : null;
-    if (reel) {
-      const couleurCouverture = reel.materiau === "tole" ? "#8d99a6" : couleurToit;
-      if (reel.type === "terrasse") {
-        const b = reel.murs;
-        const e = 0.2; // épaisseur de l'acrotère
-        const dalle = new THREE.BoxGeometry(b.x1 - b.x0, reel.epaisseur, b.y1 - b.y0);
-        dalle.translate((b.x0 + b.x1) / 2, reel.zArase + reel.epaisseur / 2, -(b.y0 + b.y1) / 2);
-        geos.push(peindre(normaliser(dalle), couleurToit));
-        const hA = reel.zHaut - reel.zArase;
-        for (const [cx, cy, lx, ly] of [[(b.x0 + b.x1) / 2, b.y0 + e / 2, b.x1 - b.x0, e], [(b.x0 + b.x1) / 2, b.y1 - e / 2, b.x1 - b.x0, e], [b.x0 + e / 2, (b.y0 + b.y1) / 2, e, b.y1 - b.y0], [b.x1 - e / 2, (b.y0 + b.y1) / 2, e, b.y1 - b.y0]]) {
-          const g = new THREE.BoxGeometry(lx, hA, ly);
-          g.translate(cx, reel.zArase + hA / 2, -cy);
-          geos.push(peindre(normaliser(g), couleurDe("porteur", "#e8e4dc")));
-        }
-      } else {
-        for (const pan of reel.pans) {
-          if (pan.pts.length < 3) continue;
-          const pos: number[] = [];
-          for (let i = 1; i + 1 < pan.pts.length; i++) for (const q of [pan.pts[0], pan.pts[i], pan.pts[i + 1]]) pos.push(q.x, q.z + 0.02, -q.y);
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-          g.computeVertexNormals();
-          geos.push(peindre(normaliser(g), couleurCouverture));
-        }
-        // pignons (triangles de maçonnerie sous les rives d'un toit à 1 ou 2 pans)
-        const b = reel.murs;
-        const tri = (pts: [number, number, number][]) => {
-          const g = new THREE.BufferGeometry();
-          g.setAttribute("position", new THREE.Float32BufferAttribute(pts.flatMap(([x, y, z]) => [x, z, -y]), 3));
-          g.computeVertexNormals();
-          geos.push(peindre(normaliser(g), couleurDe("porteur", "#e8e4dc")));
-        };
-        const zs = (x: number, y: number) => Math.max(reel.zArase, reel.hauteur(x, y) - reel.epaisseur);
-        if (reel.type !== "4-pans") {
-          for (const y of [b.y0, b.y1]) {
-            const xs = [b.x0, (b.x0 + b.x1) / 2, b.x1];
-            for (let i = 0; i + 1 < xs.length; i++) tri([[xs[i], y, reel.zArase], [xs[i + 1], y, reel.zArase], [xs[i + 1], y, zs(xs[i + 1], y)], [xs[i], y, reel.zArase], [xs[i + 1], y, zs(xs[i + 1], y)], [xs[i], y, zs(xs[i], y)]]);
-          }
-          for (const x of [b.x0, b.x1]) {
-            const ys = [b.y0, (b.y0 + b.y1) / 2, b.y1];
-            for (let i = 0; i + 1 < ys.length; i++) tri([[x, ys[i], reel.zArase], [x, ys[i + 1], reel.zArase], [x, ys[i + 1], zs(x, ys[i + 1])], [x, ys[i], reel.zArase], [x, ys[i + 1], zs(x, ys[i + 1])], [x, ys[i], zs(x, ys[i])]]);
-          }
-        }
-      }
-    } else {
+    if (b.toitSimple) {
       const lx = boitePlan.max.x - boitePlan.min.x + 0.6;
       const lz = boitePlan.max.y - boitePlan.min.y + 0.6;
       const t = new THREE.BoxGeometry(lx, 0.18, lz);
-      t.translate((boitePlan.min.x + boitePlan.max.x) / 2, hauteurMax + 0.09, -(boitePlan.min.y + boitePlan.max.y) / 2);
+      t.translate((boitePlan.min.x + boitePlan.max.x) / 2, b.dz + hauteurMax + 0.09, -(boitePlan.min.y + boitePlan.max.y) / 2);
       geos.push(peindre(normaliser(t), couleurToit));
     }
-    for (const p of projet.pieces) {
-      const g = new THREE.ShapeGeometry(new THREE.Shape(p.contour.map((q) => new THREE.Vector2(q.x, q.y))));
-      g.rotateX(Math.PI / 2); // face tournée vers le bas
-      g.scale(1, 1, -1);
-      g.translate(0, hauteurMax - 0.005, 0);
-      geos.push(peindre(normaliser(g), couleurPlafond));
+    if (b.plafonds)
+      for (const p of projet.pieces) {
+        const g = new THREE.ShapeGeometry(new THREE.Shape(p.contour.map((q) => new THREE.Vector2(q.x, q.y))));
+        g.rotateX(Math.PI / 2); // face tournée vers le bas
+        g.scale(1, 1, -1);
+        g.translate(0, b.dz + hauteurMax - 0.005, 0);
+        geos.push(peindre(normaliser(g), couleurPlafond));
+      }
+    if (geos.length) {
+      const geo = mergeGeometries(geos)!;
+      geos.forEach((g) => g.dispose());
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.userData.cat = "toit";
+      mesh.raycast = () => {};
+      const ar = aretesDe(geo, "toit");
+      if (ar) mesh.add(ar);
+      toit.add(mesh);
+      triangles += geo.attributes.position.count / 3;
     }
-    const geo = mergeGeometries(geos)!;
-    geos.forEach((g) => g.dispose());
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.userData.cat = "toit";
-    mesh.raycast = () => {};
-    const ar = aretesDe(geo, "toit");
-    if (ar) mesh.add(ar);
-    toit.add(mesh);
-    triangles += geo.attributes.position.count / 3;
   }
   groupe.add(toit);
 
   // Boîte englobante (cadrage, ombres)
   const boite = new THREE.Box3();
   if (boitePlan) {
-    boite.min.set(boitePlan.min.x, -0.3, -boitePlan.max.y);
-    boite.max.set(boitePlan.max.x, hauteurMax + 0.3, -boitePlan.min.y);
+    boite.min.set(boitePlan.min.x, b.dz - 0.3, -boitePlan.max.y);
+    boite.max.set(boitePlan.max.x, b.dz + hauteurMax + 0.3, -boitePlan.min.y);
   } else boite.set(new THREE.Vector3(0, 0, -8), new THREE.Vector3(10, 2.7, 0));
 
   // Légende
@@ -686,7 +795,7 @@ export function construireScene(projet: Projet, o: OptionsScene): Scene3D {
     if ((x as THREE.Mesh).isMesh || (x as THREE.LineSegments).isLineSegments) appels++;
   });
 
-  return { groupe, toit, lots: resultat, simples, elements, obstacles, boite, hauteurMax, legende, stats: { triangles: Math.round(triangles), appels, elements: elements.size } };
+  return { groupe, toit, lots: resultat, simples, elements, obstacles, boite, hauteurMax, legende, stats: { triangles: Math.round(triangles), appels, elements: elements.size }, niveaux: [], lumieres: [] };
 }
 
 /** Libère la mémoire d'une scène construite (les textures de sol, partagées, sont gardées) */

@@ -23,6 +23,10 @@ import type { GeoToiture } from "../dossier/toiture";
 import type { Structure } from "../dossier/structure";
 import type { Assainissement, Plomberie } from "../dossier/reseaux";
 import { coteExterieur, directionMur, longueurMur, pieceDuCote, surfacePolygone } from "../modele/geometrie";
+import { geometrieEscalier } from "../escaliers";
+import { tousGardeCorps } from "../garde-corps";
+import { proprietesLuminaire } from "../eclairage";
+import { couleurMateriauEscalier, typeEscalier, typeGardeCorps } from "../catalogue/v2";
 import {
   couchesDuMur,
   couleurFace,
@@ -555,6 +559,59 @@ export function genererIFC(projet: Projet, enrichi?: EnrichissementIFC): string 
         ["Profondeur", longueurIFC(dim.profondeur)],
         ["Hauteur", longueurIFC(dim.hauteur)],
         ["Rotation", angleIFC(m.rotation)],
+      ]);
+    }
+
+    // --- V2 : escaliers (une marche = un volume), garde-corps et luminaires
+    const plN = placement(plNiveau, repere(0, 0, 0));
+    for (const e of projet.escaliers.filter((x) => x.niveauId === niveau.id)) {
+      let g;
+      try {
+        g = geometrieEscalier(projet, e);
+      } catch {
+        continue;
+      }
+      const t = typeEscalier(e.catalogueId);
+      const coul = couleurMateriauEscalier(e.materiau ?? t.materiau);
+      const forme = representation(g.marches.filter((m) => m.pts.length >= 3).map((m) => ({ profil: polygone(m.pts), hauteur: t.rendu === "massif" ? m.z : Math.min(0.2, m.z), z: t.rendu === "massif" ? 0 : Math.max(0, m.z - 0.2), couleur: coul })));
+      const predef = g.forme === "droit" ? "STRAIGHT_RUN_STAIR" : g.forme === "demi-tournant" ? "HALF_TURN_STAIR" : g.forme === "helicoidal" ? "SPIRAL_STAIR" : g.forme === "quart-tournant" || g.forme === "l-palier" ? "QUARTER_TURN_STAIR" : g.forme === "deux-quarts" ? "TWO_QUARTER_TURN_STAIR" : "USERDEFINED";
+      const esc = ajouter(`IFCSTAIR(${guid()},$,${texte(t.nom)},$,$,${plN},${forme},${texte(e.id)},.${predef}.)`);
+      contenus.push(esc);
+      proprietes(esc, "Pset_StairCommon", [
+        ["NumberOfRiser", `IFCCOUNTMEASURE(${g.nbContremarches})`],
+        ["NumberOfTreads", `IFCCOUNTMEASURE(${g.nbMarches})`],
+        ["RiserHeight", longueurIFC(g.hauteurMarche)],
+        ["TreadLength", longueurIFC(g.giron)],
+      ]);
+    }
+    let gcs: ReturnType<typeof tousGardeCorps> = [];
+    try {
+      gcs = tousGardeCorps(projet).filter((x) => x.niveauId === niveau.id);
+    } catch {
+      gcs = [];
+    }
+    for (const gc of gcs) {
+      const t = typeGardeCorps(gc.catalogueId);
+      const vols: Volume[] = [];
+      for (let i = 0; i + 1 < gc.points.length; i++) {
+        const a = gc.points[i], b = gc.points[i + 1];
+        if (Math.hypot(b.x - a.x, b.y - a.y) < 0.02) continue;
+        vols.push({ profil: bandeProfil(a, b, Math.max(0.02, t.epaisseur)), hauteur: gc.hauteur, z: Math.min(a.z, b.z) - niveau.altitude, couleur: t.couleur, transparence: t.remplissage === "verre" ? 0.6 : undefined });
+      }
+      if (!vols.length) continue;
+      const rail = ajouter(`IFCRAILING(${guid()},$,${texte(t.nom)},$,${texte(gc.usage)},${plN},${representation(vols)},${texte(gc.id)},.${t.remplissage === "aucun" ? "HANDRAIL" : "GUARDRAIL"}.)`);
+      contenus.push(rail);
+      proprietes(rail, "Pset_RailingCommon", [["Height", longueurIFC(gc.hauteur)]]);
+    }
+    for (const l of projet.luminaires.filter((x) => x.niveauId === niveau.id)) {
+      const pr = proprietesLuminaire(projet, l);
+      const forme = extrusion(cercle(l.x, l.y, Math.max(0.04, pr.type.diametre / 2)), 0.06, Math.max(0, pr.hauteur - 0.06), pr.type.couleur);
+      const lum = ajouter(`IFCLIGHTFIXTURE(${guid()},$,${texte(pr.type.nom)},$,$,${plN},${forme},${texte(l.id)},.POINTSOURCE.)`);
+      contenus.push(lum);
+      proprietes(lum, "Ossature_Luminaire", [
+        ["Puissance", `IFCPOWERMEASURE(${reel(pr.puissance)})`],
+        ["Flux", `IFCLUMINOUSFLUXMEASURE(${reel(pr.flux)})`],
+        ["Temperature", `IFCTHERMODYNAMICTEMPERATUREMEASURE(${reel(pr.temperature)})`],
       ]);
     }
 

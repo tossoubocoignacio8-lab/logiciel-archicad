@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Projet, Selection } from "@/lib/modele/schema";
-import { Moteur3D, NOMS_QUALITE, type Coupe, type NomVue, type Qualite } from "@/lib/vues/moteur3d";
+import { Moteur3D, NOMS_QUALITE, type Coupe, type ModeNiveaux, type NomVue, type Qualite } from "@/lib/vues/moteur3d";
 import { cleDe, type Coloration } from "@/lib/vues/scene3d";
 import { directionSoleil, instantLocal, PORTO_NOVO, positionSoleil } from "@/lib/vues/soleil";
 import { repereDe } from "@/lib/vues/mesures";
@@ -63,6 +63,10 @@ export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", 
   const [rayonsX, setRayonsX] = useState(false);
   const [coupe, setCoupe] = useState<Coupe>({ actif: false, axe: "horizontale", valeur: 1.2 });
   const [mesure, setMesure] = useState(false);
+  // V2 : niveaux et mode Nuit
+  const [modeNiveaux, setModeNiveaux] = useState<ModeNiveaux>("tous");
+  const [niveauIsole, setNiveauIsole] = useState<string | null>(null);
+  const [nuit, setNuit] = useState(false);
   const [distance, setDistance] = useState<{ d: number | null; n: number }>({ d: null, n: 0 });
   const [visite, setVisite] = useState(false);
   const [panneau, setPanneau] = useState<null | "soleil" | "reglages">(null);
@@ -131,6 +135,8 @@ export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", 
 
   useEffect(() => moteur.current?.setAffichage({ toit, mobilier, rayonsX, coupe }), [toit, mobilier, rayonsX, coupe, pret]);
   useEffect(() => moteur.current?.setMesure(mesure), [mesure]);
+  useEffect(() => moteur.current?.setNiveaux(modeNiveaux, niveauIsole), [modeNiveaux, niveauIsole, pret]);
+  useEffect(() => moteur.current?.setNuit(nuit), [nuit, pret]);
 
   // --- Soleil : heure, jour, latitude (Porto-Novo par défaut) ; le nord du plan est pris en compte
   const nord = repereDe(projet).nord;
@@ -167,6 +173,7 @@ export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", 
   const [bMin, bMax] = m?.bornesCoupe(coupe.axe) ?? [0.1, 3];
   const nomSel = selection && m ? m.nomElement(cleDe(selection)) : null;
   const entrees = m?.legende ?? [];
+  const niveaux3d = [...projet.niveaux].sort((a, b) => a.altitude - b.altitude).filter((n) => projet.murs.some((x) => x.niveauId === n.id) || projet.dalles.some((x) => x.niveauId === n.id));
 
   const bouton = (actif: boolean, nom: string, titre: string, action: () => void, testid: string) => (
     <button type="button" className={actif ? "actif" : ""} aria-pressed={actif} title={titre} onClick={action} data-testid={testid}>
@@ -195,10 +202,36 @@ export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", 
         {bouton(coupe.actif, "Coupe", "Vue en coupe : faites glisser le plan de coupe", () => setCoupe({ ...coupe, actif: !coupe.actif }), "outil-coupe")}
         {bouton(rayonsX, "Rayons X", "Murs semi-transparents pour voir le mobilier", () => setRayonsX(!rayonsX), "outil-rayons-x")}
         {bouton(mobilier, "Mobilier", "Afficher ou masquer le mobilier", () => setMobilier(!mobilier), "outil-mobilier")}
+        {bouton(nuit, nuit ? "Nuit" : "Jour", "Mode Jour / Nuit : la nuit, les luminaires éclairent la scène", () => setNuit(!nuit), "outil-nuit")}
         {bouton(mesure, "Mesurer", "Mesure : cliquez deux points", () => setMesure(!mesure), "outil-mesure")}
         {bouton(panneau === "soleil", "Soleil", "Position du soleil (heure, jour, lieu)", () => setPanneau(panneau === "soleil" ? null : "soleil"), "outil-soleil")}
         {bouton(panneau === "reglages", "Réglages", "Qualité d'affichage et couleurs", () => setPanneau(panneau === "reglages" ? null : "reglages"), "outil-reglages")}
       </div>
+
+      {/* V2 : niveaux (tous, isolé, vue éclatée) */}
+      {niveaux3d.length > 1 && (
+        <div className="barre3d barre3d-niveaux" role="toolbar" aria-label="Niveaux en 3D" data-testid="niveaux-3d">
+          {bouton(modeNiveaux === "tous", "Tous", "Afficher tous les niveaux", () => setModeNiveaux("tous"), "niveaux3d-tous")}
+          {bouton(modeNiveaux === "eclate", "Éclater", "Vue éclatée : les niveaux s'écartent", () => setModeNiveaux(modeNiveaux === "eclate" ? "tous" : "eclate"), "niveaux3d-eclate")}
+          <select
+            value={modeNiveaux === "isole" ? (niveauIsole ?? "") : ""}
+            onChange={(e) => {
+              if (!e.target.value) return setModeNiveaux("tous");
+              setNiveauIsole(e.target.value);
+              setModeNiveaux("isole");
+            }}
+            title="Isoler un niveau"
+            data-testid="niveaux3d-isoler"
+          >
+            <option value="">Isoler un niveau…</option>
+            {niveaux3d.map((n) => (
+              <option key={n.id} value={n.id}>
+                {n.nom}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {coupe.actif && (
         <div className="panneau3d coupe3d" data-testid="panneau-coupe">

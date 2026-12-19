@@ -11,7 +11,11 @@
  */
 
 import prixJSON from "../../catalogue/prix.json";
-import { longueurMur, ouverturesDuMur } from "../modele/geometrie";
+import { longueurMur, ouverturesDuMur, surfacePolygone } from "../modele/geometrie";
+import { geometrieEscalier, tremiesDuNiveau } from "../escaliers";
+import { tousGardeCorps } from "../garde-corps";
+import { terrassement } from "../pentes";
+import { typeEscalier, typeGardeCorps, typeLuminaire } from "../catalogue/v2";
 import { trouverSol, typeFenetre } from "../catalogue";
 import { epaisseurStructure, materiauStructure, type Analyse } from "./analyse";
 import type { Structure } from "./structure";
@@ -135,7 +139,7 @@ export function calculerMetre(a: Analyse, st: Structure, toit: GeoToiture, elec:
   // ---------------- Maçonnerie
   let brut = 0, ouv = 0, betonMur = 0, cloisons = 0;
   const parBloc = new Map<string, { m2: number; n: number; nom: string; code: string }>();
-  for (const m of murs0) {
+  for (const m of projet.murs) {
     const l = longueurMur(m);
     const surf = l * m.hauteur;
     const o = ouverturesDuMur(projet, m.id).reduce((s, x) => s + x.largeur * x.hauteur, 0);
@@ -179,11 +183,12 @@ export function calculerMetre(a: Analyse, st: Structure, toit: GeoToiture, elec:
 
   // ---------------- Béton armé
   let longrines = 0, chainages = 0, linteaux = 0, poteaux = 0;
-  for (const m of murs0) {
+  for (const m of projet.murs) {
     const e = epaisseurStructure(m);
-    longrines += longueurMur(m) * e * 0.2;
-    if (a.porteurs.has(m.id)) chainages += longueurMur(m) * e * 0.2;
+    if (m.niveauId === a.niveau0.id) longrines += longueurMur(m) * e * 0.2;
+    if (a.porteurs.has(m.id) || (m.niveauId !== a.niveau0.id && e >= 0.15)) chainages += longueurMur(m) * e * 0.2;
   }
+  void murs0;
   for (const p of st.poteaux) poteaux += p.a * p.b * (H - 0.2);
   for (const l of st.linteaux) linteaux += l.longueur * 0.2 * (projet.murs.find((m) => m.id === l.murId) ? epaisseurStructure(projet.murs.find((m) => m.id === l.murId)!) : 0.2);
   const sDallage = surfaces.parNiveau[0]?.sdp ?? 0;
@@ -194,7 +199,17 @@ export function calculerMetre(a: Analyse, st: Structure, toit: GeoToiture, elec:
   L("Béton armé", "GO-HERIS", sDallage, "sous le dallage");
   L("Béton armé", "GO-DALLAGE", dallage, `${f(sDallage, 1)} m² × ${f(st.dallage)} m`);
   if (dalle > 0) L("Béton armé", "GO-DALLE", dalle, `dalle ${f(toit.surfaceProjetee, 1)} m² × ${f(st.dalleToiture ?? 0)} m + acrotère`);
-  const acier = (semelles + isolees) * 40 + (longrines + chainages + poteaux) * 100 + linteaux * 90 + dalle * 80 + dallage * 30;
+  // V2 : planchers d'étage et balcons (trémies d'escalier déduites)
+  let plancher = 0, sPlancher = 0;
+  for (const d of projet.dalles) {
+    if (d.niveauId === a.niveau0.id || d.usage === "dallage" || (d.usage as string) === "terrasse" || (d.usage as string) === "cour") continue;
+    const sd = surfacePolygone(d.contour);
+    sPlancher += sd;
+    plancher += sd * d.epaisseur;
+  }
+  for (const n of projet.niveaux) for (const t of tremiesDuNiveau(projet, n.id)) for (const p of t.geo.tremie) plancher -= surfacePolygone(p.contour) * 0.16;
+  if (plancher > 0) L("Béton armé", "GO-PLANCHER", plancher, `${f(sPlancher, 1)} m² de planchers et balcons, trémies déduites`);
+  const acier = (semelles + isolees) * 40 + (longrines + chainages + poteaux) * 100 + linteaux * 90 + (dalle + Math.max(0, plancher)) * 80 + dallage * 30;
   L("Acier", "GO-ACIER", acier, "ratios : semelles 40 · poteaux et chaînages 100 · linteaux 90 · dalle 80 · dallage 30 kg/m³");
 
   // ---------------- Toiture
@@ -210,6 +225,37 @@ export function calculerMetre(a: Analyse, st: Structure, toit: GeoToiture, elec:
     L("Toiture", "TO-PLAFOND", surfaces.parNiveau[0]?.pieces.reduce((s, p) => s + p.sdp, 0) ?? 0, "sous la toiture, dans toutes les pièces");
   }
   L("Toiture", "TO-DESC", toit.descentes.length * (toit.zEgout + 0.2), `${toit.descentes.length} descente(s)`);
+
+  // ---------------- V2 : terrassements en masse (terrain en pente), rampes, escaliers, garde-corps
+  if (projet.terrain?.altitudes) {
+    const t = terrassement(projet);
+    L("Terrassements", "GO-DEBLAI", t.deblai, `plateforme à ${f(t.zPlateforme)} m, terrain à ${f(t.penteTerrain, 1)} %`);
+    L("Terrassements", "GO-REMBLAI-MASSE", t.remblai, "remblais compactés sous la plateforme");
+    L("Terrassements", "GO-SOUTEN", t.soutenements.reduce((s, x) => s + Math.hypot(x.b.x - x.a.x, x.b.y - x.a.y) * (x.hauteur + 0.3), 0), `${t.soutenements.length} mur(s) de soutènement`);
+  }
+  for (const r of projet.rampes) L("Maçonnerie", "GO-RAMPE", Math.hypot(r.fin.x - r.debut.x, r.fin.y - r.debut.y) * r.largeur, `rampe ${r.type === "pmr" ? "PMR" : r.type} ${f(r.largeur)} m de large`);
+  let mainsCourantes = 0;
+  for (const e of projet.escaliers) {
+    const g = geometrieEscalier(projet, e);
+    const mat = e.materiau ?? typeEscalier(e.catalogueId).materiau;
+    const nom = `${typeEscalier(e.catalogueId).nom} — ${g.nbContremarches} contremarches de ${f(g.hauteurMarche * 100, 1)} cm, giron ${f(g.giron * 100, 0)} cm`;
+    L(mat === "bois" ? "Menuiseries" : mat === "metal" ? "Acier" : "Béton armé", mat === "bois" ? "ME-ESC-BOIS" : mat === "metal" ? "ME-ESC-METAL" : "GO-ESC-BETON", g.nbContremarches, nom, undefined, "u");
+    for (const b of g.bords) if (e.mainCourante === "deux" || b.cote === e.mainCourante) for (let i = 0; i + 1 < b.pts.length; i++) mainsCourantes += Math.hypot(b.pts[i + 1].x - b.pts[i].x, b.pts[i + 1].y - b.pts[i].y, b.pts[i + 1].z - b.pts[i].z);
+  }
+  const gcParCode = new Map<string, number>();
+  for (const g of tousGardeCorps(projet)) {
+    const t = typeGardeCorps(g.catalogueId);
+    let l = 0;
+    for (let i = 0; i + 1 < g.points.length; i++) l += Math.hypot(g.points[i + 1].x - g.points[i].x, g.points[i + 1].y - g.points[i].y);
+    if (t.remplissage === "aucun") {
+      mainsCourantes += l;
+      continue;
+    }
+    const code = t.remplissage === "plein" || t.remplissage === "claustra" || t.remplissage === "mixte" ? "GO-GC-MACON" : t.remplissage === "verre" ? "ME-GC-VERRE" : /bois/.test(t.materiau) ? "ME-GC-BOIS" : "ME-GC-METAL";
+    gcParCode.set(code, (gcParCode.get(code) ?? 0) + l);
+  }
+  for (const [code, l] of gcParCode) L(code === "GO-GC-MACON" ? "Maçonnerie" : "Menuiseries", code, l, "balcons, terrasses, trémies et escaliers (hauteur 1,00 m)");
+  L("Menuiseries", "ME-MAIN-COURANTE", mainsCourantes, "escaliers (≈ 0,90 m) et mains courantes murales");
 
   // ---------------- Menuiseries
   for (const g of a.groupes) {
@@ -230,6 +276,7 @@ export function calculerMetre(a: Analyse, st: Structure, toit: GeoToiture, elec:
   L("Électricité", "EL-TV", re.tv, "séjour, bureau");
   L("Électricité", "EL-TABLEAU", Math.max(1, re.tableau), "près de l'entrée");
   L("Électricité", "EL-TERRE", 1, "forfait");
+  if (projet.luminaires.length) L("Électricité", "EL-LUMINAIRE", projet.luminaires.length, `${projet.luminaires.filter((l) => typeLuminaire(l.catalogueId).exterieur).length} extérieur(s) compris`);
 
   // ---------------- Plomberie et assainissement
   const nb = (g: string) => plomb.appareils.filter((x) => x.genre === g).length;

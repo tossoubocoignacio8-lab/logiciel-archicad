@@ -56,8 +56,9 @@ const famille = (c: string): GeoToiture["materiau"] => (c === "dalle" || c === "
 
 /** Rassemble les parties de toiture calculées par lib/toitures (une seule description pour le dossier) */
 export function assemblerToiture(parties: PartieToit[]): GeoToiture {
-  // la partie la plus haute (et la plus grande) donne les réglages principaux
-  const principale = [...parties].sort((a, b) => b.zArase - a.zArase || b.surfaceProjetee - a.surfaceProjetee)[0];
+  // la partie la plus haute parmi les grandes (un petit édicule d'escalier ne compte pas) donne les réglages principaux
+  const smax = Math.max(...parties.map((p) => p.surfaceProjetee));
+  const principale = [...parties].filter((p) => p.surfaceProjetee >= 0.3 * smax).sort((a, b) => b.zArase - a.zArase || b.surfaceProjetee - a.surfaceProjetee)[0];
   const pts = parties.flatMap((p) => p.murs.contour);
   const bpts = parties.flatMap((p) => p.bord);
   const bb = (l: Point[]) => ({ x0: Math.min(...l.map((q) => q.x)), y0: Math.min(...l.map((q) => q.y)), x1: Math.max(...l.map((q) => q.x)), y1: Math.max(...l.map((q) => q.y)) });

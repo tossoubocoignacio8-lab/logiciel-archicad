@@ -21,11 +21,32 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import type { Projet } from "@/lib/modele/schema";
 import { centrePolygone, surfacePolygone } from "@/lib/modele/geometrie";
 import { melanger } from "@/lib/catalogue";
+import { lumieresReelles } from "./scene3d-v2";
 import { construireScene, contourElement, elementTouche, libererScene, teinterElement, type Coloration, type Scene3D } from "./scene3d";
 
 export type Qualite = "basse" | "moyenne" | "haute";
 export type NomVue = "iso" | "dessus" | "nord" | "sud" | "est" | "ouest" | "recentrer";
 export type Coupe = { actif: boolean; axe: "horizontale" | "verticale"; valeur: number };
+export type ModeNiveaux = "tous" | "isole" | "eclate";
+/** Écart ajouté entre deux niveaux dans la vue éclatée (m) */
+const ECART_ECLATE = 3;
+
+/** Halo radial (texture partagée) pour simuler la lumière sans calcul d'éclairage */
+let textureHalo: THREE.CanvasTexture | null = null;
+function halo(): THREE.CanvasTexture {
+  if (textureHalo) return textureHalo;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const ctx = c.getContext("2d")!;
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.25, "rgba(255,255,255,0.55)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  textureHalo = new THREE.CanvasTexture(c);
+  return textureHalo;
+}
 
 export const NIVEAUX: Qualite[] = ["basse", "moyenne", "haute"];
 export const NOMS_QUALITE: Record<Qualite, string> = { basse: "Basse", moyenne: "Moyenne", haute: "Haute" };
@@ -117,6 +138,14 @@ export class Moteur3D {
   fps = 0;
   rendus = 0;
   private libere = false;
+  // V2 : niveaux (tous, isolé, vue éclatée animée) et mode Nuit
+  private modeNiveaux: { mode: ModeNiveaux; niveauId: string | null } = { mode: "tous", niveauId: null };
+  private eclat = { k: 0, de: 0, a: 0, debut: 0, anime: false };
+  private nuit = false;
+  private nuitObjets: THREE.Object3D[] = [];
+  private fondJour: THREE.Texture | THREE.Color | null = null;
+  /** lumières réelles utilisées la nuit (les autres sont simulées par des halos) */
+  nbLumieresReelles = 0;
 
   constructor(el: HTMLElement, rappels: Rappels, o: { fond: string; accent: string; qualite: Qualite | "auto" }) {
     this.el = el;
@@ -214,7 +243,12 @@ export class Moteur3D {
     if (this.survol && !s.elements.has(this.survol)) this.survol = null;
     this.majTeintes(null);
     this.ajusterOmbres();
-    if (o.cadrer) this.cadrer();
+    this.appliquerNiveaux();
+    if (this.nuit) this.appliquerNuit();
+    // nouveau bâtiment (fichier ouvert, conception de l'IA) : on recadre
+    const tailleA = ancien?.boite.getSize(new THREE.Vector3()), tailleB = s.boite.getSize(new THREE.Vector3());
+    const change = !!ancien && !!tailleA && (Math.abs(tailleA.x - tailleB.x) > 3 || Math.abs(tailleA.z - tailleB.z) > 3 || Math.abs(tailleA.y - tailleB.y) > 2 || ancien.boite.getCenter(new THREE.Vector3()).distanceTo(s.boite.getCenter(new THREE.Vector3())) > 4);
+    if (o.cadrer || change) this.cadrer();
     const objets = s.simples.filter((m) => m.userData.apparition);
     if (objets.length) {
       objets.forEach((m) => (m.scale.y = 0.02));
@@ -449,7 +483,7 @@ export class Moteur3D {
     s.groupe.traverse((x) => {
       const cat = x.userData.cat as string | undefined;
       if (!cat) return;
-      if (cat === "mobilier" && x.parent === s.groupe) x.visible = this.mobilierVisible;
+      if (cat === "mobilier" && !x.parent?.userData.cat) x.visible = this.mobilierVisible;
       const m = (x as THREE.Mesh).material as THREE.Material | undefined;
       if (!m) return;
       m.clippingPlanes = plans;
@@ -472,25 +506,189 @@ export class Moteur3D {
   // Caméra : cadrage, vues rapides avec transition
   // ==========================================================================
 
+  // ==========================================================================
+  // V2 : niveaux (tous / isolé / éclaté) et mode Jour / Nuit
+  // ==========================================================================
+
+  /** Liste des niveaux construits (pour l'interface) */
+  get niveaux() {
+    return (this.construite?.niveaux ?? []).map((n) => ({ id: n.id, nom: n.nom, altitude: n.altitude }));
+  }
+
+  setNiveaux(mode: ModeNiveaux, niveauId: string | null = null) {
+    const avant = this.modeNiveaux.mode;
+    this.modeNiveaux = { mode, niveauId };
+    const cible = mode === "eclate" ? 1 : 0;
+    if ((avant === "eclate") !== (mode === "eclate") || this.eclat.a !== cible) {
+      this.eclat = { k: this.eclat.k, de: this.eclat.k, a: cible, debut: performance.now(), anime: true };
+      if (this.construite && this.construite.niveaux.length > 1 && !this.visite) this.vue("recentrer");
+    }
+    this.appliquerNiveaux();
+    this.demander();
+  }
+
+  private appliquerNiveaux() {
+    const s = this.construite;
+    if (!s) return;
+    const { mode, niveauId } = this.modeNiveaux;
+    const visible = (id: string) => mode !== "isole" || !niveauId || id === niveauId || !s.niveaux.some((n) => n.id === niveauId);
+    for (const n of s.niveaux) {
+      n.groupe.visible = visible(n.id);
+      n.toit.visible = visible(n.id);
+    }
+    for (const c of s.toit.children) if (c.userData.niveauId) c.visible = visible(c.userData.niveauId as string);
+    this.placerNiveaux();
+  }
+
+  /** Décale chaque niveau vers le haut selon l'avancement de la vue éclatée */
+  private placerNiveaux() {
+    const s = this.construite;
+    if (!s) return;
+    const rang = new Map(s.niveaux.map((n, i) => [n.id, i]));
+    const dy = (id: string | undefined) => (id && rang.has(id) ? rang.get(id)! * ECART_ECLATE * this.eclat.k : 0);
+    for (const n of s.niveaux) n.groupe.position.y = dy(n.id);
+    for (const c of s.toit.children) c.position.y = dy(c.userData.niveauId as string | undefined);
+  }
+
+  get estNuit() {
+    return this.nuit;
+  }
+
+  setNuit(actif: boolean) {
+    if (actif === this.nuit) return;
+    this.nuit = actif;
+    if (actif) {
+      this.fondJour = this.scene.background as THREE.Texture | THREE.Color | null;
+      this.appliquerNuit();
+    } else {
+      this.viderNuit();
+      this.hemi.color.set("#eef4ff");
+      this.scene.background = this.fondJour;
+      this.setFond(this.fond, this.accent);
+      this.appliquerQualite(this.qualite);
+      this.setSoleil({ x: this.soleilDir.x, y: -this.soleilDir.z, z: this.soleilDir.y });
+    }
+    this.demander();
+  }
+
+  private viderNuit() {
+    for (const o of this.nuitObjets) {
+      o.parent?.remove(o);
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      ((Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) as THREE.Material[]).forEach((x) => x.dispose());
+    }
+    this.nuitObjets = [];
+    this.nbLumieresReelles = 0;
+    this.construite?.groupe.traverse((x) => {
+      const mt = (x as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (mt?.userData?.lumineux) mt.emissiveIntensity = 0;
+    });
+  }
+
+  /** Nuit : ciel sombre, soleil éteint, luminaires allumés (quelques lumières réelles, le reste en halos) */
+  private appliquerNuit() {
+    const s = this.construite;
+    this.viderNuit();
+    this.scene.background = new THREE.Color("#0b1222");
+    this.scene.environment = null;
+    this.soleil.intensity = 0;
+    this.soleil.castShadow = false;
+    this.hemi.intensity = this.qualite === "basse" ? 0.55 : 0.4; // clair de lune
+    this.hemi.color.set("#7f93c9");
+    (this.sol.material as THREE.MeshStandardMaterial).color.set("#2b3326");
+    if (!s) return;
+    s.groupe.traverse((x) => {
+      const mt = (x as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (mt?.userData?.lumineux) mt.emissiveIntensity = 2.2;
+    });
+    const projet = this.dernierProjet;
+    const max = projet ? lumieresReelles(projet, this.qualite) : 2;
+    // les lumières réelles vont aux points les plus puissants (niveau isolé en priorité)
+    const iso = this.modeNiveaux.mode === "isole" ? this.modeNiveaux.niveauId : null;
+    const tries = [...s.lumieres].sort((a, b) => Number(b.niveauId === iso) - Number(a.niveauId === iso) || b.flux - a.flux);
+    const reelles = new Set(tries.slice(0, max).map((l) => l.cle));
+    this.nbLumieresReelles = Math.min(max, tries.length);
+    for (const n of s.niveaux) {
+      const ici = s.lumieres.filter((l) => l.niveauId === n.id);
+      if (!ici.length) continue;
+      // halos : un seul objet Points par niveau (un appel de dessin)
+      const pos = new Float32Array(ici.length * 3), col = new Float32Array(ici.length * 3);
+      const c = new THREE.Color();
+      ici.forEach((l, i) => {
+        pos.set([l.pos.x, l.pos.y + 0.08, l.pos.z], i * 3);
+        c.set(l.couleur);
+        col.set([c.r, c.g, c.b], i * 3);
+      });
+      const gp = new THREE.BufferGeometry();
+      gp.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      gp.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      const pts = new THREE.Points(gp, new THREE.PointsMaterial({ size: 0.9, map: halo(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }));
+      pts.raycast = () => {};
+      n.groupe.add(pts);
+      this.nuitObjets.push(pts);
+      // flaques de lumière au sol pour les points simulés (un seul maillage par niveau)
+      const simules = ici.filter((l) => !reelles.has(l.cle));
+      if (simules.length) {
+        const pv: number[] = [], cv: number[] = [], uv: number[] = [];
+        for (const l of simules) {
+          const r = Math.min(3.2, l.portee * 0.55);
+          const y = n.altitude + 0.04;
+          c.set(l.couleur).multiplyScalar(Math.min(0.75, 0.25 + l.flux / 4000));
+          const q = [[-r, -r, 0, 0], [r, -r, 1, 0], [r, r, 1, 1], [-r, r, 0, 1]];
+          for (const k of [0, 1, 2, 0, 2, 3]) {
+            pv.push(l.pos.x + q[k][0], y, l.pos.z + q[k][1]);
+            uv.push(q[k][2], q[k][3]);
+            cv.push(c.r, c.g, c.b);
+          }
+        }
+        const gf = new THREE.BufferGeometry();
+        gf.setAttribute("position", new THREE.Float32BufferAttribute(pv, 3));
+        gf.setAttribute("color", new THREE.Float32BufferAttribute(cv, 3));
+        gf.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+        const flaques = new THREE.Mesh(gf, new THREE.MeshBasicMaterial({ map: halo(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+        flaques.raycast = () => {};
+        flaques.renderOrder = 3;
+        n.groupe.add(flaques);
+        this.nuitObjets.push(flaques);
+      }
+      // lumières réelles (sans ombre portée : reste fluide)
+      for (const l of ici.filter((x) => reelles.has(x.cle))) {
+        const pl = new THREE.PointLight(l.couleur, (l.flux / (4 * Math.PI)) * 0.9, l.portee * 1.5, 1.6);
+        pl.position.copy(l.pos);
+        n.groupe.add(pl);
+        this.nuitObjets.push(pl);
+      }
+    }
+  }
+
   private centreEtTaille() {
-    const b = this.construite?.boite ?? new THREE.Box3(new THREE.Vector3(0, 0, -8), new THREE.Vector3(10, 2.7, 0));
+    const b = (this.construite?.boite ?? new THREE.Box3(new THREE.Vector3(0, 0, -8), new THREE.Vector3(10, 2.7, 0))).clone();
+    // vue éclatée : les niveaux montent, la boîte aussi
+    const n = this.construite?.niveaux.length ?? 1;
+    if (this.eclat.a > 0 && n > 1) b.max.y += (n - 1) * ECART_ECLATE;
     const c = b.getCenter(new THREE.Vector3());
     const t = b.getSize(new THREE.Vector3());
-    return { c: new THREE.Vector3(c.x, Math.min(1.2, c.y), c.z), taille: Math.max(t.x, t.z, 4) };
+    // bâtiment à étages : on vise plus haut et on recule assez pour tout voir (sphère englobante)
+    const haut = t.y > 4;
+    const rayon = t.length() / 2;
+    const distance = rayon / Math.sin(((this.camera.fov / 2) * Math.PI) / 180);
+    return { c: new THREE.Vector3(c.x, haut ? c.y * 0.8 : Math.min(1.2, c.y), c.z), taille: Math.max(t.x, t.z, 4), distance: haut ? distance : 0 };
   }
 
   cadrer(recul = 1) {
-    const { c, taille } = this.centreEtTaille();
+    const { c, taille, distance } = this.centreEtTaille();
     this.controles.target.copy(c);
-    this.camera.position.set(c.x + taille * 0.85 * recul, taille * 0.72 * recul + 2, c.z + taille * 1.05 * recul);
+    if (distance) this.camera.position.copy(c).addScaledVector(new THREE.Vector3(0.62, 0.5, 0.76).normalize(), distance * recul);
+    else this.camera.position.set(c.x + taille * 0.85 * recul, taille * 0.72 * recul + 2, c.z + taille * 1.05 * recul);
     this.controles.update();
     this.demander();
   }
 
   vue(nom: NomVue) {
     if (this.visite) this.quitterVisite();
-    const { c, taille } = this.centreEtTaille();
-    const D = taille * 1.45 + 4;
+    const { c, taille, distance } = this.centreEtTaille();
+    const D = Math.max(taille * 1.45 + 4, distance);
     let dir: THREE.Vector3;
     if (nom === "recentrer") {
       dir = this.camera.position.clone().sub(this.controles.target).normalize();
@@ -759,6 +957,13 @@ export class Moteur3D {
         // une fois apparus, on refusionne tout (moins d'appels de dessin)
         if (this.dernierProjet) this.charger(this.dernierProjet, { coloration: this.coloration, animer: false });
       }
+    }
+    if (this.eclat.anime) {
+      const x = Math.min(1, (t - this.eclat.debut) / 700);
+      this.eclat.k = this.eclat.de + (this.eclat.a - this.eclat.de) * facile(x);
+      this.placerNiveaux();
+      encore = true;
+      if (x >= 1) this.eclat.anime = false;
     }
     if (this.animCoupe) {
       const x = Math.min(1, (t - this.animCoupe.debut) / 900);

@@ -485,6 +485,19 @@ export function plancheToiture(ctx: Contexte): Brouillon {
 // Façades
 // ============================================================================
 
+/** V2 : altitudes des planchers d'étage (repères +2,96, +5,92…) sous l'arase du toit */
+function reperesEtages(a: Contexte["a"], zArase: number): { z: number; libelle: string }[] {
+  return [...a.projet.niveaux]
+    .filter((n) => Math.abs(n.altitude) > 0.05 && n.altitude < zArase - 0.3)
+    .sort((x, y) => x.altitude - y.altitude)
+    .map((n) => ({ z: n.altitude, libelle: n.nom }));
+}
+
+/** Cotes verticales en chaîne : sol fini, chaque étage, arase */
+function chaineEtages(a: Contexte["a"], zArase: number): number[] {
+  return [0, ...reperesEtages(a, zArase).filter((r) => r.z > 0).map((r) => r.z), zArase];
+}
+
 export function plancheFacade(ctx: Contexte, o: Orientation): Brouillon {
   const { a, toit } = ctx;
   const d = facesFacade(a, toit, o);
@@ -502,6 +515,7 @@ export function plancheFacade(ctx: Contexte, o: Orientation): Brouillon {
   const vals = [
     { z: a.alti.tn, libelle: "TN" },
     { z: 0, libelle: "sol fini" },
+    ...reperesEtages(a, toit.zArase),
     { z: toit.zArase, libelle: toit.type === "terrasse" ? "arase / sous dalle" : "arase des murs" },
     { z: toit.zHaut, libelle: toit.type === "terrasse" ? "acrotère" : "faîtage" },
   ];
@@ -510,7 +524,8 @@ export function plancheFacade(ctx: Contexte, o: Orientation): Brouillon {
   // cotes verticales à droite, longueur en bas
   const xc = d.hmax + 0.4;
   f.cote({ x: xc, y: a.alti.tn }, { x: xc, y: 0 }, -6, { id: `fac-${o}-v0`, h: 1.9 });
-  f.cote({ x: xc, y: 0 }, { x: xc, y: toit.zArase }, -6, { id: `fac-${o}-v1`, h: 1.9 });
+  const chF = chaineEtages(a, toit.zArase);
+  for (let k = 0; k + 1 < chF.length; k++) f.cote({ x: xc, y: chF[k] }, { x: xc, y: chF[k + 1] }, -6, { id: k ? `fac-${o}-v1-${k}` : `fac-${o}-v1`, h: 1.9 });
   if (toit.zHaut - toit.zArase > 0.05) f.cote({ x: xc, y: toit.zArase }, { x: xc, y: toit.zHaut }, -6, { id: `fac-${o}-v2`, h: 1.9 });
   f.cote({ x: xc, y: a.alti.tn }, { x: xc, y: toit.zHaut }, -13, { id: `fac-${o}-vt`, h: 1.9 });
   f.cote({ x: h1, y: a.alti.tn - 0.3 }, { x: h2, y: a.alti.tn - 0.3 }, -4, { id: `fac-${o}-h` });
@@ -564,31 +579,34 @@ export function plancheCoupe(ctx: Contexte, c: LigneCoupe): Brouillon {
     }
   }
   dessinerFaces(f, d.faces);
-  for (const [h1, h2] of d.plafonds) if (h2 - h1 > 0.1) f.ligne({ x: h1, y: a.alti.hsp }, { x: h2, y: a.alti.hsp }, "murs", EP.moyen);
+  for (const [h1, h2, zp] of d.plafonds) if (h2 - h1 > 0.1) f.ligne({ x: h1, y: zp }, { x: h2, y: zp }, "murs", EP.moyen);
   // niveaux
   const vals = [
     { z: tn - st.profondeur, libelle: "fond de fouille" },
     { z: tn, libelle: "TN" },
     { z: 0, libelle: "sol fini" },
+    ...reperesEtages(a, toit.zArase),
     { z: toit.zArase, libelle: "arase" },
     { z: toit.zHaut, libelle: toit.type === "terrasse" ? "acrotère" : "faîtage" },
   ];
-  if (toit.type !== "terrasse" && Math.abs(a.alti.hsp - toit.zArase) > 0.05) vals.push({ z: a.alti.hsp, libelle: "plafond" });
-  niveaux(f, f.X(d.hmin - 0.5) - 2, vals, "g");
+  const zPlafond = d.plafonds[0]?.[2] ?? a.alti.hsp; // plafond du dernier niveau, sous le toit
+  if (toit.type !== "terrasse" && Math.abs(zPlafond - toit.zArase) > 0.05) vals.push({ z: zPlafond, libelle: "plafond" });
+  niveaux(f, f.X(d.hmin - 0.5) - 2, vals.filter((v) => v.z <= d.zmax + 0.05), "g"); // une coupe peut ne pas traverser la partie la plus haute
   // hauteurs sous plafond dans chaque espace entre murs coupés
   for (let i = 0; i + 1 < d.coupes.length; i++) {
     const h1 = d.coupes[i].h2, h2 = d.coupes[i + 1].h1;
     if (h2 - h1 < 1.0) continue;
     const x = h1 + Math.min(0.5, (h2 - h1) / 4);
-    const haut = toit.type === "terrasse" ? toit.zArase : a.alti.hsp;
+    const haut = toit.type === "terrasse" && a.projet.niveaux.length <= 1 ? toit.zArase : a.alti.hsp;
     f.cote({ x, y: 0 }, { x, y: haut }, 0, { attache: false, texte: `HSP ${fmt(haut)}`, id: `coupe-${c.nom}-hsp-${i}`, h: 1.9 });
   }
   // cotes verticales
   const xc = d.hmax + 0.3;
   f.cote({ x: xc, y: tn - st.profondeur }, { x: xc, y: tn }, -6, { id: `coupe-${c.nom}-v0`, h: 1.9 });
   f.cote({ x: xc, y: tn }, { x: xc, y: 0 }, -6, { id: `coupe-${c.nom}-v1`, h: 1.9 });
-  f.cote({ x: xc, y: 0 }, { x: xc, y: toit.zArase }, -6, { id: `coupe-${c.nom}-v2`, h: 1.9 });
-  if (toit.zHaut - toit.zArase > 0.05) f.cote({ x: xc, y: toit.zArase }, { x: xc, y: toit.zHaut }, -6, { id: `coupe-${c.nom}-v3`, h: 1.9 });
+  const chC = chaineEtages(a, toit.zArase);
+  for (let k = 0; k + 1 < chC.length; k++) f.cote({ x: xc, y: chC[k] }, { x: xc, y: chC[k + 1] }, -6, { id: k ? `coupe-${c.nom}-v2-${k}` : `coupe-${c.nom}-v2`, h: 1.9 });
+  if (toit.zHaut - toit.zArase > 0.05 && toit.zHaut <= d.zmax + 0.05) f.cote({ x: xc, y: toit.zArase }, { x: xc, y: toit.zHaut }, -6, { id: `coupe-${c.nom}-v3`, h: 1.9 });
   // annotations
   const xt = zone.x + zone.w - 68;
   let y = zone.y + 6;

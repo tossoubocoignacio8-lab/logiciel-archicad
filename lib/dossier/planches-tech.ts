@@ -273,11 +273,20 @@ export function symboleElec(f: Feuille, g: GenreElec, x: number, y: number, n: P
   }
 }
 
-export function plancheElectricite(ctx: Contexte): Brouillon {
-  const { a, elec } = ctx;
-  const m = misePlan(ctx, "electricite", "Plan électrique", "technique", true, 112);
+export function plancheElectricite(ctx: Contexte, niveauId = ctx.a.niveau0.id): Brouillon {
+  const { a } = ctx;
+  // V2 : un plan électrique par niveau (les points sans niveau sont au rez-de-chaussée)
+  const rdc = niveauId === a.niveau0.id;
+  const duNiveau = (id?: string) => (id ? id === niveauId : rdc);
+  const nomNiv = a.niveaux.length > 1 ? ` — ${a.niveaux.find((n) => n.id === niveauId)?.nom ?? ""}` : "";
+  const tous = ctx.elec;
+  const points = tous.points.filter((p) => duNiveau(p.niveauId));
+  const resume = { ...tous.resume };
+  for (const g of Object.keys(resume) as GenreElec[]) resume[g] = points.filter((p) => p.genre === g).length;
+  const elec = { ...tous, points, liaisons: tous.liaisons.filter((l) => duNiveau(l.niveauId)), resume };
+  const m = misePlan(ctx, rdc ? "electricite" : `electricite-${niveauId}`, `Plan électrique${nomNiv}`, "technique", true, 112);
   const { f } = m;
-  const pn = projetDuNiveau(a.meuble, a.niveau0.id);
+  const pn = projetDuNiveau(a.meuble, niveauId);
   dessinerMurs(f, pn, { fond: true });
   dessinerOuvertures(f, pn, null, { fond: true });
   dessinerEtiquettesPieces(f, pn, a, { pieces: "nom", prefixe: "elec-" });

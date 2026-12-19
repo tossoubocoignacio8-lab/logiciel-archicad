@@ -141,51 +141,39 @@ export function traitsVisibles(faces: Face[]): { a: P2; b: P2; face: Face }[] {
 function facesToiture(toit: GeoToiture, r: Repere, filtre?: (p: Point3) => boolean): Face[] {
   const res: Face[] = [];
   const proj = (q: Point3): P2 => [r.h(q), q.z];
-  if (toit.type === "terrasse") {
-    const { x0, y0, x1, y1 } = toit.bord;
-    const coins = [
-      { x: x0, y: y0 },
-      { x: x1, y: y0 },
-      { x: x1, y: y1 },
-      { x: x0, y: y1 },
-    ];
-    const hs = coins.map(r.h);
-    res.push({ pts: rect(Math.min(...hs), Math.max(...hs), toit.zArase, toit.zHaut), prof: Math.min(...coins.map(r.p)) - 0.001, ep: EP.moyen, details: [[Math.min(...hs), toit.zArase + toit.epaisseur, Math.max(...hs), toit.zArase + toit.epaisseur]] });
-    return res;
-  }
-  for (const pan of toit.pans) {
-    if (filtre && !pan.pts.some(filtre)) continue;
-    const pts: P2[] = [];
-    for (const q of pan.pts) {
-      pts.push(proj(q));
-      pts.push(proj({ ...q, z: q.z - toit.epaisseur }));
+  // V2 : une toiture par partie du bâtiment (terrasse sur le séjour, 2 versants sur les chambres...)
+  for (const p of toit.parties) {
+    if (p.forme === "terrasse") {
+      const hs = p.bord.map(r.h);
+      res.push({ pts: rect(Math.min(...hs), Math.max(...hs), p.zArase, p.zHaut), prof: Math.min(...p.bord.map(r.p)) - 0.001, ep: EP.moyen, details: [[Math.min(...hs), p.zArase + p.epaisseur, Math.max(...hs), p.zArase + p.epaisseur]] });
+      continue;
     }
-    const env = enveloppe(pts);
-    if (env.length < 3) continue;
-    res.push({ pts: env, prof: Math.min(...pan.pts.map((q) => r.p(q))), ep: EP.moyen, fond: "#f1f2f4" });
-  }
-  // pignons : maçonnerie entre l'arase des murs et la sous-face du toit, sur les 4 faces du bâtiment
-  const { x0, y0, x1, y1 } = toit.murs;
-  const faces: [Point, Point][] = [
-    [{ x: x0, y: y0 }, { x: x1, y: y0 }],
-    [{ x: x1, y: y0 }, { x: x1, y: y1 }],
-    [{ x: x1, y: y1 }, { x: x0, y: y1 }],
-    [{ x: x0, y: y1 }, { x: x0, y: y0 }],
-  ];
-  for (const [A, B] of faces) {
-    const n = 24;
-    const pts: P2[] = [];
-    let haut = 0;
-    for (let i = 0; i <= n; i++) {
-      const q = { x: A.x + ((B.x - A.x) * i) / n, y: A.y + ((B.y - A.y) * i) / n };
-      const z = Math.max(toit.zArase, toit.hauteur(q.x, q.y) - toit.epaisseur * 0.5);
-      haut = Math.max(haut, z - toit.zArase);
-      pts.push([r.h(q), z], [r.h(q), toit.zArase]);
+    for (const v of p.versants) {
+      if (filtre && !v.pts.some(filtre)) continue;
+      const pts: P2[] = [];
+      for (const q of v.pts) {
+        pts.push(proj(q));
+        pts.push(proj({ ...q, z: q.z - p.epaisseur }));
+      }
+      const env = enveloppe(pts);
+      if (env.length < 3) continue;
+      res.push({ pts: env, prof: Math.min(...v.pts.map((q) => r.p(q))), ep: EP.moyen, fond: "#f1f2f4" });
     }
-    if (haut < 0.03) continue;
-    const env = enveloppe(pts);
-    if (env.length < 3 || Math.abs(aire(env)) < 0.01) continue;
-    res.push({ pts: env, prof: Math.min(r.p(A), r.p(B)) + 0.002, ep: EP.moyen });
+    // pignons : maçonnerie entre l'arase des murs et la sous-face de la couverture
+    for (const pg of p.pignons) {
+      const pts: P2[] = [];
+      let haut = 0;
+      for (const s0 of pg.profil) {
+        const q = { x: pg.a.x + (pg.b.x - pg.a.x) * s0.t, y: pg.a.y + (pg.b.y - pg.a.y) * s0.t };
+        const z = Math.max(p.zArase, s0.z);
+        haut = Math.max(haut, z - p.zArase);
+        pts.push([r.h(q), z], [r.h(q), p.zArase]);
+      }
+      if (haut < 0.03) continue;
+      const env = enveloppe(pts);
+      if (env.length < 3 || Math.abs(aire(env)) < 0.01) continue;
+      res.push({ pts: env, prof: Math.min(r.p(pg.a), r.p(pg.b)) + 0.002, ep: EP.moyen });
+    }
   }
   return res;
 }
@@ -203,7 +191,9 @@ export function facesFacade(a: Analyse, toit: GeoToiture, orientation: Orientati
   for (const x of elev.rectangles) {
     if (x.type === "mobilier") continue;
     if (x.type === "dalle") {
-      faces.push({ pts: rect(x.x1, x.x2, a.alti.tn, 0), prof: x.profondeur, ep: EP.moyen });
+      // dallage du RDC : soubassement jusqu'au terrain ; plancher d'étage ou balcon : nez de dalle
+      if (x.z2 <= 0.01) faces.push({ pts: rect(x.x1, x.x2, a.alti.tn, 0), prof: x.profondeur, ep: EP.moyen });
+      else faces.push({ pts: rect(x.x1, x.x2, x.z1, x.z2), prof: x.profondeur, ep: EP.moyen });
       continue;
     }
     const fond = x.type === "fenetre" ? "#e3eef8" : x.type === "volet" && x.remplissage !== "none" ? "#eef0ea" : undefined;
@@ -300,7 +290,7 @@ export function coupesAutomatiques(a: Analyse): LigneCoupe[] {
   ];
 }
 
-export function facesCoupe(a: Analyse, toit: GeoToiture, st: Structure, c: LigneCoupe): DessinElevation & { coupes: { h1: number; h2: number; murId?: string }[]; L: number; plafonds: [number, number][] } {
+export function facesCoupe(a: Analyse, toit: GeoToiture, st: Structure, c: LigneCoupe): DessinElevation & { coupes: { h1: number; h2: number; murId?: string }[]; L: number; plafonds: [number, number, number][] } {
   const projet: Projet = a.projet;
   const A = c.a, B = c.b;
   const L = Math.hypot(B.x - A.x, B.y - A.y) || 1;
@@ -314,9 +304,14 @@ export function facesCoupe(a: Analyse, toit: GeoToiture, st: Structure, c: Ligne
     if (x.type === "mobilier" || x.type === "dalle") continue;
     if (x.profondeur < 0) {
       if (x.type === "coupe") {
-        if (x.z1 < -0.001) continue; // dallage : redessiné plus bas
+        if (x.dalle) {
+          // dallage du RDC : redessiné plus bas ; planchers d'étage et marches : béton coupé
+          if (x.z2 > 0.01) faces.push({ pts: rect(x.x1, x.x2, x.z1, x.z2), prof: -1, ep: EP.fort, motif: "beton" });
+          continue;
+        }
+        if (x.z1 < -0.001) continue;
         faces.push({ pts: rect(x.x1, x.x2, x.z1, x.z2), prof: -1, ep: EP.tresFort, motif: "maconnerie" });
-        murs.push({ h1: x.x1, h2: x.x2 }); // y compris au droit d'une ouverture (allège, linteau)
+        if (x.z1 < 0.5) murs.push({ h1: x.x1, h2: x.x2 }); // murs du RDC (fondations), y compris au droit d'une ouverture
       } else faces.push({ pts: rect(x.x1, x.x2, x.z1, x.z2), prof: -0.9, ep: EP.moyen, fond: x.type === "fenetre" ? "#cfe3f3" : undefined });
       continue;
     }
@@ -371,47 +366,73 @@ export function facesCoupe(a: Analyse, toit: GeoToiture, st: Structure, c: Ligne
     faces.push({ pts: rect(h1, h2, -ep, 0), prof: -1, ep: EP.fort, motif: "beton" });
     faces.push({ pts: rect(h1, h2, -ep - 0.15, -ep), prof: -1, ep: EP.fin, motif: "gravier" });
   }
-  // toiture coupée
-  const plafonds: [number, number][] = [];
-  const dansToit = (q: Point) => q.x >= toit.bord.x0 - 1e-6 && q.x <= toit.bord.x1 + 1e-6 && q.y >= toit.bord.y0 - 1e-6 && q.y <= toit.bord.y1 + 1e-6;
-  if (toit.type === "terrasse") {
-    const premier = mursF[0], dernier = mursF[mursF.length - 1];
-    if (premier && dernier) {
-      faces.push({ pts: rect(premier.h1, dernier.h2, toit.zArase, toit.zArase + toit.epaisseur), prof: -1, ep: EP.fort, motif: "beton" });
-      faces.push({ pts: rect(premier.h1, premier.h1 + 0.1, toit.zArase + toit.epaisseur, toit.zHaut), prof: -1, ep: EP.fort, motif: "beton" });
-      faces.push({ pts: rect(dernier.h2 - 0.1, dernier.h2, toit.zArase + toit.epaisseur, toit.zHaut), prof: -1, ep: EP.fort, motif: "beton" });
-      // forme de pente et étanchéité (trait)
-      faces.push({ pts: rect(premier.h1 + 0.1, dernier.h2 - 0.1, toit.zArase + toit.epaisseur, toit.zArase + toit.epaisseur + 0.05), prof: -1, ep: EP.fin });
+  // toiture coupée : chaque partie traversée par la ligne de coupe
+  const plafonds: [number, number, number][] = [];
+  const pas = 0.05;
+  const enPlan = (h: number) => ({ x: A.x + u.x * h, y: A.y + u.y * h });
+  const dansPoly = (q: Point, poly: Point[]) => {
+    let ins = false;
+    for (let k = 0, j = poly.length - 1; k < poly.length; j = k++) {
+      const pi = poly[k], pj = poly[j];
+      if (pi.y > q.y !== pj.y > q.y && q.x < ((pj.x - pi.x) * (q.y - pi.y)) / (pj.y - pi.y) + pi.x) ins = !ins;
     }
-  } else {
-    // profil du toit le long de la ligne de coupe, découpé en morceaux de pente constante
-    const pas = 0.05;
-    const echant: { h: number; z: number }[] = [];
+    return ins;
+  };
+  for (const p of toit.parties) {
+    // portions de la ligne de coupe sous cette partie
+    const portions: [number, number][] = [];
+    let debut: number | null = null;
     for (let h = 0; h <= L + 1e-9; h += pas) {
-      const q = { x: A.x + u.x * h, y: A.y + u.y * h };
-      if (dansToit(q)) echant.push({ h, z: toit.hauteur(q.x, q.y) });
+      const dedans = dansPoly(enPlan(h), p.bord);
+      if (dedans && debut === null) debut = h;
+      if ((!dedans || h + pas > L + 1e-9) && debut !== null) {
+        portions.push([debut, dedans ? h : h - pas]);
+        debut = null;
+      }
     }
-    let i0 = 0;
-    for (let i = 1; i < echant.length; i++) {
-      const pente = (k: number) => (echant[k].z - echant[k - 1].z) / pas;
-      const fin = i === echant.length - 1 || Math.abs(pente(i + 1) - pente(i)) > 1e-6;
-      if (!fin) continue;
-      const p1 = echant[i0], p2 = echant[i];
-      faces.push({ pts: [[p1.h, p1.z - toit.epaisseur], [p2.h, p2.z - toit.epaisseur], [p2.h, p2.z], [p1.h, p1.z]], prof: -1, ep: EP.fort, motif: "poche" });
-      i0 = i;
-    }
-    // pignons : un mur coupé sous une partie haute du toit monte jusqu'à la sous-face de la couverture
-    // (seuls les murs extérieurs, aux extrémités de la coupe : les cloisons s'arrêtent au plafond)
-    for (const m of mursF.length > 1 ? [mursF[0], mursF[mursF.length - 1]] : mursF) {
+    for (const [h1, h2] of portions) {
+      if (h2 - h1 < 0.1) continue;
+      if (p.forme === "terrasse") {
+        faces.push({ pts: rect(h1, h2, p.zArase, p.zArase + p.epaisseur), prof: -1, ep: EP.fort, motif: "beton" });
+        // acrotères aux extrémités (sauf contre un niveau plus haut)
+        const haut = p.zArase + p.epaisseur + p.acrotere;
+        if (p.acrotere > 0.02) {
+          faces.push({ pts: rect(h1, h1 + 0.1, p.zArase + p.epaisseur, haut), prof: -1, ep: EP.fort, motif: "beton" });
+          faces.push({ pts: rect(h2 - 0.1, h2, p.zArase + p.epaisseur, haut), prof: -1, ep: EP.fort, motif: "beton" });
+        }
+        faces.push({ pts: rect(h1 + 0.1, h2 - 0.1, p.zArase + p.epaisseur, p.zArase + p.epaisseur + 0.05), prof: -1, ep: EP.fin });
+        continue;
+      }
+      // profil du toit, découpé en morceaux de pente constante
+      const echant: { h: number; z: number }[] = [];
+      for (let h = h1; h <= h2 + 1e-9; h += pas) {
+        const q = enPlan(h);
+        const z = p.hauteur(q.x, q.y);
+        if (z !== null) echant.push({ h, z });
+      }
+      let i0 = 0;
+      for (let i = 1; i < echant.length; i++) {
+        const pente = (k: number) => (echant[k].z - echant[k - 1].z) / Math.max(1e-6, echant[k].h - echant[k - 1].h);
+        const fin = i === echant.length - 1 || Math.abs(pente(i + 1) - pente(i)) > 1e-4;
+        if (!fin) continue;
+        const p1 = echant[i0], p2 = echant[i];
+        faces.push({ pts: [[p1.h, p1.z - p.epaisseur], [p2.h, p2.z - p.epaisseur], [p2.h, p2.z], [p1.h, p1.z]], prof: -1, ep: EP.fort, motif: "poche" });
+        i0 = i;
+      }
+      // pignons : les murs extérieurs coupés sous une partie haute montent jusqu'à la sous-face
       const zs = (h: number) => {
-        const q = { x: A.x + u.x * h, y: A.y + u.y * h };
-        return dansToit(q) ? Math.max(toit.zArase, toit.hauteur(q.x, q.y) - toit.epaisseur) : toit.zArase;
+        const q = enPlan(h);
+        const z = p.hauteur(q.x, q.y);
+        return z === null ? p.zArase : Math.max(p.zArase, z - p.epaisseur);
       };
-      const z1 = zs(m.h1), z2 = zs(m.h2);
-      if (Math.max(z1, z2) > toit.zArase + 0.05) faces.push({ pts: [[m.h1, toit.zArase], [m.h2, toit.zArase], [m.h2, z2], [m.h1, z1]], prof: -1, ep: EP.tresFort, motif: "maconnerie" });
+      const sous = mursF.filter((m) => m.h2 > h1 && m.h1 < h2);
+      for (const m of sous.length > 1 ? [sous[0], sous[sous.length - 1]] : sous) {
+        const z1 = zs(m.h1), z2 = zs(m.h2);
+        if (Math.max(z1, z2) > p.zArase + 0.05) faces.push({ pts: [[m.h1, p.zArase], [m.h2, p.zArase], [m.h2, z2], [m.h1, z1]], prof: -1, ep: EP.tresFort, motif: "maconnerie" });
+      }
+      const zPlafond = (projet.niveaux.find((n) => n.id === p.niveauId)?.altitude ?? 0) + a.alti.hsp;
+      for (let i = 0; i + 1 < sous.length; i++) plafonds.push([sous[i].h2, sous[i + 1].h1, zPlafond]);
     }
-    // faux plafond entre les murs coupés
-    for (let i = 0; i + 1 < mursF.length; i++) plafonds.push([mursF[i].h2, mursF[i + 1].h1]);
   }
   const hs = faces.flatMap((f) => f.pts.map((p) => p[0]));
   const zs = faces.flatMap((f) => f.pts.map((p) => p[1]));
@@ -421,13 +442,15 @@ export function facesCoupe(a: Analyse, toit: GeoToiture, st: Structure, c: Ligne
 
 /** Repère de niveau côté gauche ou droit d'une élévation */
 export function niveaux(f: Feuille, x: number, valeurs: { z: number; libelle: string }[], vers: "g" | "d") {
-  const vus: number[] = [];
+  let precedent: { y: number; decale: boolean } | null = null;
   for (const v of [...valeurs].sort((p, q) => p.z - q.z)) {
     const y = f.Y(v.z);
-    // deux repères trop proches : le second est décalé
-    const trop = vus.some((yy) => Math.abs(yy - y) < 4.5);
-    f.niveauP(x + (trop ? (vers === "d" ? 16 : -16) : 0), y, v.z, v.libelle, vers);
-    vus.push(y);
+    // deux repères trop proches : on décale un repère sur deux
+    const decale: boolean = !!precedent && Math.abs(precedent.y - y) < 6 && !precedent.decale;
+    // décalage vers l'extérieur, sauf si le repère sortirait de la feuille (près du bord gauche)
+    const sens = vers === "d" ? 1 : x - 18 < 40 ? 1 : -1;
+    f.niveauP(x + (decale ? 18 * sens : 0), y, v.z, v.libelle, vers);
+    precedent = { y, decale };
   }
 }
 

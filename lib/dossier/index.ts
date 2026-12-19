@@ -132,7 +132,8 @@ function etapes(ctx: Contexte, exclues: Set<string>): { nom: string; faire: () =
   for (const c of ctx.coupes) garde("coupes", `Coupe ${c.nom}`, () => [plancheCoupe(ctx, c)]);
   garde("fondations", "Plan de fondations", () => [plancheFondations(ctx)]);
   garde("structure", "Plan de structure", () => [plancheStructure(ctx)]);
-  garde("electricite", "Plan électrique", () => [plancheElectricite(ctx)]);
+  // un plan électrique par niveau (luminaires du projet compris)
+  garde("electricite", "Plan électrique", () => ctx.a.niveaux.filter((n) => n.id === ctx.a.niveau0.id || ctx.a.projet.pieces.some((p) => p.niveauId === n.id)).map((n) => plancheElectricite(ctx, n.id)));
   garde("plomberie", "Plan de plomberie", () => [planchePlomberie(ctx)]);
   garde("assainissement", "Plan d'assainissement", () => [plancheAssainissement(ctx)]);
   garde("revetements", "Plan des revêtements", () => [plancheRevetements(ctx)]);

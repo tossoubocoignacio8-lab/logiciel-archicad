@@ -2082,3 +2082,7 @@ details.regles summary { cursor: pointer; font-weight: 600; }
   .selecteur-niveau { top: 26px; max-width: calc(100% - 40px); }
   .selecteur-niveau .bouton.petit { padding: 2px 6px; }
 }
+
+/* V2 : barre des niveaux en 3D (en bas à gauche) */
+.barre3d.barre3d-niveaux { left: 10px; top: 56px; align-items: center; }
+.barre3d.barre3d-niveaux select { max-width: 160px; }
