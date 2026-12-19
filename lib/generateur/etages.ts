@@ -342,6 +342,23 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
   const Dn = Math.max(3.7, DnMin);
   // largeur commune à tous les niveaux
   const largeurBande = (l: Salle[], D: number) => somme(l.map((s) => Math.max(COTE_MIN[s.type], s.cible / D)));
+  // Équilibre des niveaux : un séjour très grand au rez-de-chaussée élargirait toute la maison
+  // (les étages suivraient et chaque niveau dépasserait la surface demandée). On le ramène à la
+  // largeur nécessaire aux autres niveaux, sans descendre sous son minimum.
+  if (bandes.length > 1) {
+    const largeurNiveau = (b: Bandes) => Math.max(largeurBande(b.sud, Ds), cw + largeurBande(b.nord, Math.max(3.7, DnMin)));
+    bandes.forEach((b, i) => {
+      const autres = Math.max(7, ...bandes.filter((_, j) => j !== i).map(largeurNiveau));
+      const trop = largeurBande(b.sud, Ds) - autres * 1.1;
+      const vies = b.sud.filter((s) => s.type === "sejour" || s.type === "sejour-cuisine");
+      if (trop <= 0.3 || !vies.length) return;
+      for (const s of vies) {
+        const avant = s.cible;
+        s.cible = r2(Math.max(s.min * 1.3, s.cible - (trop * Ds) / vies.length));
+        if (s.cible < avant - 1) avertissements.push(`${s.nom} ramené de ${Math.round(avant)} à ${Math.round(s.cible)} m² pour équilibrer les niveaux (surface totale respectée).`);
+      }
+    });
+  }
   let W = Math.max(7, ...bandes.map((b) => Math.max(largeurBande(b.sud, Ds), cw + largeurBande(b.nord, Dn))));
   W = auDessus(W);
   const aile = p.forme === "L" ? 3.0 : 0;
@@ -414,7 +431,15 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
       etaler(ordreSud, 0, W, Ds, 0, Ds);
       if (aile && ordreSud[0]) avertissements.push(`${niveaux[i].nom} : une seule pièce au sud, plan en L non appliqué à ce niveau.`);
     }
-    // bande nord : pièces d'eau contre la cage
+    // bande nord : pièces d'eau contre la cage. S'il n'y a que des pièces de service (WC, salle d'eau…) et
+    // beaucoup de place en trop, on ajoute une pièce polyvalente au lieu d'étirer le WC sur toute la largeur
+    // (essai en ligne du 19/12/2026 : « WC 30,9 m² » au RDC d'un R+1).
+    const SERVICE = ["wc", "cellier", "salle-eau", "dressing", "buanderie", "entree"];
+    const placeNord = W - cw - largeurBande(nord, Dn);
+    if (placeNord > 2.5 && nord.every((s) => SERVICE.includes(s.type))) {
+      nord.push({ id: `${prefixe}polyvalente`, nom: "Pièce polyvalente", type: "bureau", cible: r2(placeNord * Dn), min: 7, meubles: p.meuble ? ["bureau", "chaise"] : [], niveau: i, rect: { x0: 0, x1: 0, y0: 0, y1: 0 } } as Salle);
+      avertissements.push(`${niveaux[i].nom} : place libre au nord, pièce polyvalente de ${Math.round(placeNord * Dn)} m² ajoutée.`);
+    }
     const ordreNord = cfg.cageEst ? [...nord].reverse() : nord;
     if (cfg.cageEst) etaler(ordreNord, 0, cage.x0, Dn, yN0, D);
     else etaler(ordreNord, cage.x1, W, Dn, yN0, D);
