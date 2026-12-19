@@ -66,6 +66,7 @@ import {
   typePorte,
   type Genre,
 } from "@/lib/catalogue";
+import { couleurLumiere, couleurMateriauEscalier, typeEscalier, typeGardeCorps, typeLuminaire } from "@/lib/catalogue/v2";
 import { MIME_CATALOGUE } from "./Plan2D";
 
 type Props = {
@@ -440,6 +441,9 @@ const Vignette = memo(function Vignette({ genre, id }: { genre: Genre; id: strin
   else if (genre === "murs") contenu = <VMur id={id} />;
   else if (genre === "portes") contenu = <VPorte id={id} />;
   else if (genre === "fenetres") contenu = <VFenetre id={id} />;
+  else if (genre === "escaliers") contenu = <VEscalier id={id} />;
+  else if (genre === "gardecorps") contenu = <VGardeCorps id={id} />;
+  else if (genre === "eclairage") contenu = <VLuminaire id={id} />;
   else contenu = <VSurface genre={genre} id={id} />;
   return (
     <svg viewBox={`0 0 ${L} ${H}`} aria-hidden>
@@ -573,6 +577,76 @@ function VFenetre({ id }: { id: string }) {
             <line key={k} x1={x + (w * (k + 1)) / (n + 1)} y1={y} x2={x + (w * (k + 1)) / (n + 1)} y2={y + h} stroke="#2b2b2b" strokeWidth={1} />
           ));
         })()}
+    </g>
+  );
+}
+
+/** Escalier vu de dessus (marches et flèche de montée) */
+function VEscalier({ id }: { id: string }) {
+  const t = typeEscalier(id);
+  const c = couleurMateriauEscalier(t.materiau);
+  const tr = fonce(c, 0.45);
+  const m: React.ReactNode[] = [];
+  if (t.forme === "helicoidal") {
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      m.push(<line key={i} x1={32 + 4 * Math.cos(a)} y1={26 + 4 * Math.sin(a)} x2={32 + 22 * Math.cos(a)} y2={26 + 22 * Math.sin(a)} stroke={tr} strokeWidth={0.8} />);
+    }
+    return (
+      <g>
+        <circle cx={32} cy={26} r={22} fill={c} stroke={tr} />
+        {m}
+        <circle cx={32} cy={26} r={4} fill={tr} />
+      </g>
+    );
+  }
+  const volee = (x: number, y: number, w: number, h: number, n: number, vertical: boolean, k: string) => {
+    const r: React.ReactNode[] = [<rect key={k} x={x} y={y} width={w} height={h} fill={c} stroke={tr} />];
+    for (let i = 1; i < n; i++)
+      r.push(vertical ? <line key={k + i} x1={x} y1={y + (h * i) / n} x2={x + w} y2={y + (h * i) / n} stroke={tr} strokeWidth={0.7} /> : <line key={k + i} x1={x + (w * i) / n} y1={y} x2={x + (w * i) / n} y2={y + h} stroke={tr} strokeWidth={0.7} />);
+    return r;
+  };
+  if (t.forme === "demi-tournant" || t.forme === "deux-quarts") m.push(...volee(8, 6, 22, 30, 6, true, "a"), ...volee(34, 6, 22, 30, 6, true, "b"), <rect key="p" x={8} y={36} width={48} height={10} fill={c} stroke={tr} />);
+  else if (t.forme === "l-palier" || t.forme === "quart-tournant" || t.forme === "balance") m.push(...volee(6, 18, 36, 14, 7, false, "a"), <rect key="p" x={42} y={18} width={14} height={14} fill={c} stroke={tr} />, ...volee(42, 4, 14, 14, 3, true, "b"));
+  else m.push(...volee(4, 18, 56, 16, 10, false, "a"));
+  return <g>{m}</g>;
+}
+
+/** Garde-corps vu de face (main courante, remplissage) */
+function VGardeCorps({ id }: { id: string }) {
+  const t = typeGardeCorps(id);
+  const c = t.couleur;
+  const r: React.ReactNode[] = [<rect key="sol" x={0} y={44} width={L} height={8} fill="#d9d4ca" />];
+  if (t.remplissage === "verre") r.push(<rect key="v" x={8} y={14} width={48} height={30} fill="#9fd3f0" fillOpacity={0.55} stroke="#5aa9d6" />);
+  else if (t.remplissage === "plein") r.push(<rect key="p" x={8} y={14} width={48} height={30} fill={c} stroke={fonce(c)} />);
+  else if (t.remplissage === "claustra") {
+    r.push(<rect key="p" x={8} y={14} width={48} height={30} fill={c} stroke={fonce(c)} />);
+    for (let x = 12; x < 54; x += 9) for (let y = 18; y < 42; y += 9) r.push(<circle key={`${x}-${y}`} cx={x + 2} cy={y + 2} r={2.6} fill="#ffffff" />);
+  } else if (t.remplissage === "mixte") {
+    r.push(<rect key="m" x={8} y={30} width={48} height={14} fill="#e8e4dc" stroke="#9a948a" />);
+    for (let x = 10; x <= 54; x += 4) r.push(<line key={x} x1={x} y1={14} x2={x} y2={30} stroke={c} strokeWidth={1.2} />);
+  } else if (t.remplissage === "cables" || t.remplissage === "lisses") {
+    for (let y = 18; y < 44; y += 4) r.push(<line key={y} x1={8} y1={y} x2={56} y2={y} stroke={c} strokeWidth={t.remplissage === "cables" ? 0.6 : 1.4} />);
+  } else if (t.remplissage === "barreaux") {
+    for (let x = 10; x <= 54; x += 4) r.push(<line key={x} x1={x} y1={14} x2={x} y2={44} stroke={c} strokeWidth={1.2} />);
+  }
+  if (t.remplissage !== "aucun") r.push(<rect key="g" x={6} y={12} width={3} height={32} fill={fonce(c, 0.1)} />, <rect key="d" x={55} y={12} width={3} height={32} fill={fonce(c, 0.1)} />);
+  if (t.mainCourante) r.push(<rect key="mc" x={4} y={10} width={56} height={3.5} rx={1.5} fill={c} />);
+  if (t.remplissage === "aucun") r.push(<rect key="mur" x={0} y={0} width={L} height={44} fill="#ece7dd" />, <rect key="mc2" x={4} y={20} width={56} height={3.5} rx={1.5} fill={c} />);
+  return <g>{r}</g>;
+}
+
+/** Luminaire (halo de la couleur de sa lumière) */
+function VLuminaire({ id }: { id: string }) {
+  const t = typeLuminaire(id);
+  const lum = couleurLumiere(t.temperature);
+  return (
+    <g>
+      <rect x={0} y={0} width={L} height={H} fill={t.exterieur ? "#2d3640" : "#3a3a44"} />
+      <circle cx={32} cy={26} r={20} fill={lum} fillOpacity={0.35} />
+      <circle cx={32} cy={26} r={12} fill={lum} fillOpacity={0.55} />
+      {t.longueur ? <rect x={14} y={23} width={36} height={6} rx={2} fill={t.couleur} stroke="#111" strokeWidth={0.5} /> : <circle cx={32} cy={26} r={6} fill={t.couleur} stroke="#111" strokeWidth={0.5} />}
+      <text x={32} y={49} fontSize={6.5} textAnchor="middle" fill="#f4f4f4">{t.puissance} W · {Math.round(t.temperature / 100) * 100} K</text>
     </g>
   );
 }

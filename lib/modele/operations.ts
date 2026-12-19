@@ -35,15 +35,36 @@ import {
   typePorte,
   meublePersoSource,
 } from "../catalogue";
+import { infosNiveau, migrerNiveaux, niveauActif } from "../niveaux";
+import { typeEscalier, typeGardeCorps, typeLuminaire } from "../catalogue/v2";
+import { geoEscalier, portions } from "../garde-corps";
+import { pointDansPoly, distanceSegment as distanceSegmentPlan } from "../geo/polygones";
+
+/** Enchaîne des segments bout à bout en polylignes (pose d'un garde-corps sur un balcon) */
+function chainer(segs: [Point, Point][]): Point[][] {
+  const res: Point[][] = [];
+  for (const [a, b] of segs) {
+    const l = res.find((x) => Math.hypot(x[x.length - 1].x - a.x, x[x.length - 1].y - a.y) < 0.02);
+    if (l) l.push(b);
+    else res.push([a, b]);
+  }
+  for (let i = 0; i < res.length; i++)
+    for (let j = 0; j < res.length; j++)
+      if (i !== j && res[i].length && res[j].length && Math.hypot(res[i][res[i].length - 1].x - res[j][0].x, res[i][res[i].length - 1].y - res[j][0].y) < 0.02) {
+        res[i] = [...res[i], ...res[j].slice(1)];
+        res[j] = [];
+      }
+  return res.filter((l) => l.length >= 2);
+}
 
 /** Crée un identifiant unique, ex. « mur-k3x9 » */
 export function nouvelId(prefixe: string): string {
   return `${prefixe}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-/** Le niveau sur lequel on travaille (V1 : un seul niveau, le premier) */
+/** Le niveau sur lequel on travaille (niveau actif du plan 2D, sinon le rez-de-chaussée) */
 export function niveauCourant(projet: Projet) {
-  return projet.niveaux[0];
+  return niveauActif(projet);
 }
 
 /** Projet de départ : une pièce de 5 m × 4 m avec une porte, une fenêtre et quelques meubles */
@@ -57,7 +78,7 @@ export function projetExemple(): Projet {
     version: 1,
     nom: "Ma première pièce",
     statut: "brouillon",
-    niveaux: [{ id: n, nom: "Rez-de-chaussée", altitude: 0, hauteur: 2.7 }],
+    niveaux: [{ id: n, nom: "Rez-de-chaussée", type: "rdc", altitude: 0, hauteur: 2.7, hauteurEtage: 2.7, epaisseurDalle: 0.16 }],
     murs: [
       mur("mur-sud", { x: 0, y: 0 }, { x: 5, y: 0 }),
       mur("mur-est", { x: 5, y: 0 }, { x: 5, y: 4 }),
@@ -99,7 +120,7 @@ export function projetVide(): Projet {
     version: 1,
     nom: "Nouveau projet",
     statut: "brouillon",
-    niveaux: [{ id: "niv-0", nom: "Rez-de-chaussée", altitude: 0, hauteur: 2.7 }],
+    niveaux: [{ id: "niv-0", nom: "Rez-de-chaussée", type: "rdc", altitude: 0, hauteur: 2.7, hauteurEtage: 2.7, epaisseurDalle: 0.16 }],
     murs: [],
     portes: [],
     fenetres: [],
@@ -111,8 +132,8 @@ export function projetVide(): Projet {
 }
 
 /** Champs ajoutés en V1.3 (cotes, textes, structure, discussion, meubles perso), vides */
-export function extrasVides(): Pick<Projet, "cotes" | "textes" | "structure" | "discussion" | "meublesPerso"> {
-  return { cotes: [], textes: [], structure: {}, discussion: [], meublesPerso: [] };
+export function extrasVides(): Pick<Projet, "cotes" | "textes" | "structure" | "discussion" | "meublesPerso" | "escaliers" | "gardeCorps" | "luminaires" | "rampes" | "toitures"> {
+  return { cotes: [], textes: [], structure: {}, discussion: [], meublesPerso: [], escaliers: [], gardeCorps: [], luminaires: [], rampes: [], toitures: [] };
 }
 
 /** Ajoute un mur entre deux points (par défaut : le type de mur courant du catalogue) */
@@ -125,7 +146,7 @@ export function ajouterMur(projet: Projet, debut: Point, fin: Point, typeId: str
     debut,
     fin,
     epaisseur: type ? epaisseurType(type) : 0.2,
-    hauteur: niveau.hauteur,
+    hauteur: infosNiveau(niveau, projet).hauteurEtage,
     materiau: type ? materiauStructure(type) : "parpaing",
     typeId: type?.id,
   };
@@ -228,6 +249,21 @@ export function deplacer(projet: Projet, famille: Famille, id: string, dx: numbe
     const el = projet.textes.find((e) => e.id === id);
     if (!el) return projet;
     return modifier(projet, "textes", id, { position: bouge(el.position) });
+  }
+  if (famille === "escaliers" || famille === "luminaires") {
+    const el = (projet[famille] as { id: string; x: number; y: number }[]).find((e) => e.id === id);
+    if (!el) return projet;
+    return modifier(projet, famille, id, { x: arrondi(el.x + dx), y: arrondi(el.y + dy) });
+  }
+  if (famille === "gardeCorps") {
+    const el = projet.gardeCorps.find((e) => e.id === id);
+    if (!el) return projet;
+    return modifier(projet, "gardeCorps", id, { points: el.points.map(bouge) });
+  }
+  if (famille === "rampes") {
+    const el = projet.rampes.find((e) => e.id === id);
+    if (!el) return projet;
+    return modifier(projet, "rampes", id, { debut: bouge(el.debut), fin: bouge(el.fin) });
   }
   return projet; // les ouvertures se déplacent le long de leur mur (voir l'éditeur)
 }
@@ -394,7 +430,7 @@ export function dupliquer(projet: Projet, famille: Famille, id: string): { proje
  */
 export function migrerProjet(projet: Projet): Projet {
   const mat = (nom: string) => trouverMateriau(nom)?.id ?? nom;
-  return {
+  return migrerNiveaux({
     ...extrasVides(),
     ...projet,
     murs: projet.murs.map((m) => ({ ...m, materiau: mat(m.materiau) })),
@@ -403,7 +439,7 @@ export function migrerProjet(projet: Projet): Projet {
     dalles: projet.dalles.map((d) => ({ ...d, materiau: mat(d.materiau) })),
     pieces: projet.pieces.map((p) => ({ ...p, materiauSol: trouverSol(p.materiauSol)?.id ?? p.materiauSol })),
     mobilier: projet.mobilier ?? [],
-  };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -493,6 +529,37 @@ export function deposer(projet: Projet, catalogueId: string, point: Point, toler
       selection: { famille: "murs", id: mur.id },
       message: `${rev.nom} posé sur la face ${piece ? `côté « ${piece.nom} »` : "extérieure"} du mur.`,
     };
+  }
+
+  // V2 : escaliers, garde-corps, luminaires
+  if (genre === "escaliers") {
+    const t = typeEscalier(catalogueId);
+    const e = { id: nouvelId("esc"), niveauId: niveauCourant(projet).id, catalogueId, x: p.x, y: p.y, rotation: 0, largeur: t.largeur, sens: "gauche" as const, materiau: t.materiau, mainCourante: "droite" as const, exterieur: /exterieur|secours/.test(catalogueId) || undefined };
+    return { projet: { ...projet, escaliers: [...projet.escaliers, e] }, selection: { famille: "escaliers", id: e.id }, message: `${t.nom} posé (le départ est au point choisi, la trémie est créée au niveau du dessus).` };
+  }
+  if (genre === "eclairage") {
+    const t = typeLuminaire(catalogueId);
+    const l = { id: nouvelId("lum"), niveauId: niveauCourant(projet).id, catalogueId, x: p.x, y: p.y, rotation: 0 };
+    return { projet: { ...projet, luminaires: [...projet.luminaires, l] }, selection: { famille: "luminaires", id: l.id }, message: `${t.nom} posé.` };
+  }
+  if (genre === "gardecorps") {
+    const t = typeGardeCorps(catalogueId);
+    const gc = projet.gardeCorps.find((g) => g.points.some((a, i) => i + 1 < g.points.length && distanceSegmentPlan(p, a, g.points[i + 1]) <= tolerance));
+    if (gc) return { projet: modifier(projet, "gardeCorps", gc.id, { catalogueId }), selection: { famille: "gardeCorps", id: gc.id }, message: `Garde-corps changé en « ${t.nom} ».` };
+    const esc = projet.escaliers.find((e) => geoEscalier(projet, e).contour.some((q) => pointDansPoly(p, q)));
+    if (esc) return { projet: modifier(projet, "escaliers", esc.id, { gardeCorpsId: catalogueId }), selection: { famille: "escaliers", id: esc.id }, message: `Garde-corps de l'escalier et de sa trémie : « ${t.nom} ».` };
+    const dalle = projet.dalles.find((d) => d.usage && d.usage !== "plancher" && d.usage !== "dallage" && pointDansPolygone(p, d.contour));
+    if (dalle) {
+      const murs = projet.murs.filter((m) => m.niveauId === dalle.niveauId);
+      const segs = portions(dalle.contour, (q) => !murs.some((m) => projeterSurMur(m, q).ecart <= m.epaisseur / 2 + 0.06), true);
+      if (!segs.length) return { erreur: "Ce balcon est entièrement bordé de murs." };
+      const usage = dalle.usage === "loggia" ? "loggia" : dalle.usage === "coursive" ? "coursive" : dalle.usage === "terrasse" ? "terrasse" : "balcon";
+      const nouveaux = chainer(segs).map((pts) => ({ id: nouvelId("gc"), niveauId: dalle.niveauId, catalogueId, points: pts, hauteur: 1, usage: usage as "balcon", altitude: 0 }));
+      return { projet: { ...projet, gardeCorps: [...projet.gardeCorps, ...nouveaux] }, selection: { famille: "gardeCorps", id: nouveaux[0].id }, message: `${t.nom} posé sur les bords libres.` };
+    }
+    // ailleurs : un garde-corps droit de 2 m, à ajuster
+    const g = { id: nouvelId("gc"), niveauId: niveauCourant(projet).id, catalogueId, points: [{ x: p.x - 1, y: p.y }, { x: p.x + 1, y: p.y }], hauteur: 1, usage: "mezzanine" as const, altitude: 0 };
+    return { projet: { ...projet, gardeCorps: [...projet.gardeCorps, g] }, selection: { famille: "gardeCorps", id: g.id }, message: `${t.nom} posé (2 m) : ajustez ses points dans les propriétés, ou déposez-le sur un balcon ou un escalier.` };
   }
 
   // Matériau : appliqué à l'élément visé
@@ -608,7 +675,7 @@ export function copier(projet: Projet, famille: Famille, id: string): PressePapi
 export function coller(projet: Projet, pp: PressePapiers, dx = 0.5, dy = -0.5): { projet: Projet; id: string | null } {
   const bouge = (p: Point) => ({ x: arrondi(p.x + dx), y: arrondi(p.y + dy) });
   const f = pp.famille;
-  const prefixe: Record<Famille, string> = { murs: "mur", portes: "porte", fenetres: "fenetre", dalles: "dalle", pieces: "piece", mobilier: "meuble", cotes: "cote", textes: "texte" };
+  const prefixe: Record<Famille, string> = { murs: "mur", portes: "porte", fenetres: "fenetre", dalles: "dalle", pieces: "piece", mobilier: "meuble", cotes: "cote", textes: "texte", escaliers: "escalier", gardeCorps: "gc", luminaires: "lum", rampes: "rampe" };
   const id = nouvelId(prefixe[f]);
   const el = { ...(pp.element as Record<string, unknown>), id } as Record<string, unknown>;
   if (f === "portes" || f === "fenetres") {

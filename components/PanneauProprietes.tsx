@@ -39,6 +39,8 @@ import {
   TYPES_PORTES,
 } from "@/lib/catalogue";
 
+import ProprietesV2, { UsageDalle } from "./ProprietesV2";
+
 type Props = {
   projet: Projet;
   selection: Selection;
@@ -54,7 +56,7 @@ type Props = {
  * Champ numérique : la valeur n'est appliquée qu'en quittant le champ
  * (ou avec Entrée), pour ne créer qu'une seule étape « Annuler ».
  */
-function ChampNombre(props: {
+export function ChampNombre(props: {
   label: string;
   valeur: number;
   min?: number;
@@ -95,7 +97,7 @@ function ChampNombre(props: {
   );
 }
 
-function ChampTexte(props: { label: string; valeur: string; desactive?: boolean; onChange: (v: string) => void }) {
+export function ChampTexte(props: { label: string; valeur: string; desactive?: boolean; onChange: (v: string) => void }) {
   const [texte, setTexte] = useState(props.valeur);
   useEffect(() => setTexte(props.valeur), [props.valeur]);
   return (
@@ -115,7 +117,7 @@ function ChampTexte(props: { label: string; valeur: string; desactive?: boolean;
 }
 
 /** Liste déroulante groupée par catégorie, pour choisir un élément du catalogue */
-function ChampCatalogue(props: {
+export function ChampCatalogue(props: {
   label: string;
   valeur: string;
   elements: { id: string; nom: string; categorie: string }[];
@@ -154,7 +156,7 @@ function ChampMateriau(props: { label: string; valeur: string; desactive?: boole
   return <ChampCatalogue label={props.label} valeur={id} elements={MATERIAUX} desactive={props.desactive} onChange={props.onChange} />;
 }
 
-function Info({ label, valeur }: { label: string; valeur: string }) {
+export function Info({ label, valeur }: { label: string; valeur: string }) {
   return (
     <div className="info">
       <span>{label}</span>
@@ -172,6 +174,10 @@ const NOMS: Record<Famille, string> = {
   mobilier: "Meuble",
   cotes: "Cote",
   textes: "Texte",
+  escaliers: "Escalier",
+  gardeCorps: "Garde-corps",
+  luminaires: "Luminaire",
+  rampes: "Rampe",
 };
 
 const NOMS_PROTECTION: Record<Protection, string> = {
@@ -270,6 +276,11 @@ export default function PanneauProprietes({ projet, selection, lectureSeule, onA
       Supprimer {NOMS[famille].toLowerCase()}
     </button>
   );
+
+  // ---------- Escalier, garde-corps, luminaire, rampe (V2)
+  if (famille === "escaliers" || famille === "gardeCorps" || famille === "luminaires" || famille === "rampes") {
+    return <ProprietesV2 projet={projet} famille={famille} id={id} ro={ro} onAppliquer={onAppliquer} effacer={effacer} />;
+  }
 
   // ---------- Cote
   if (famille === "cotes") {
@@ -556,6 +567,7 @@ export default function PanneauProprietes({ projet, selection, lectureSeule, onA
       <h2>Dalle</h2>
       <ChampNombre label="Épaisseur" valeur={d.epaisseur} min={0.05} max={2} pas={0.01} desactive={ro} onChange={(v) => maj("dalles", id, { epaisseur: v })} />
       <ChampMateriau label="Matériau" valeur={d.materiau} desactive={ro} onChange={(v) => maj("dalles", id, { materiau: v })} />
+      <UsageDalle dalle={d} ro={ro} onChange={(c) => maj("dalles", id, c)} />
       <div className="infos">
         <Info label="Surface" valeur={`${formatM(surfacePolygone(d.contour), 2)} m²`} />
       </div>

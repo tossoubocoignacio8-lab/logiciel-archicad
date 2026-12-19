@@ -26,6 +26,7 @@ import { intervallesLibres, intersecter, placerDansIntervalles } from "../verifi
 import { corrigerPlan } from "../verification/corriger";
 import { verifierPlan, type OptionsVerification, type Rapport } from "../verification/verifier";
 import { meubler } from "./meubler";
+import { finaliserV2, genererEtages } from "./etages";
 import { normaliserProgramme, type Orientation, type PieceNormalisee, type Programme, type ProgrammeNormalise, type TypePiece } from "./programme";
 
 export const NB_VARIANTES = 3;
@@ -94,6 +95,8 @@ export function genererPlan(programme: Programme | ProgrammeNormalise, variante 
   const p = "surfaceTotale" in programme ? programme : normaliserProgramme(programme);
   const v = ((variante % NB_VARIANTES) + NB_VARIANTES) % NB_VARIANTES;
   const options = optionsProgramme(p);
+  // V2 : bâtiment à étages (R+1, R+2…)
+  if (p.niveaux > 0) return genererEtages(p, v, options);
   const bases: Config[] = [
     { inverser: false, eauAuMilieu: true, dn: 3.7, wcBoite: true },
     { inverser: true, eauAuMilieu: true, dn: 3.7, wcBoite: true },
@@ -459,7 +462,7 @@ function construire(p: ProgrammeNormalise, cfg: Config, options: OptionsVerifica
   const c = corrigerPlan(resultat, options);
   // variante « miroir » (sauf si l'entrée est imposée sur un côté)
   const miroir = cfg.miroir && (coteEntree === "sud" || !p.entree) ? miroirProjet(c.projet, W) : c.projet;
-  const final = tournerProjet(miroir, angle);
+  const final = finaliserV2(tournerProjet(miroir, angle), p, avertissements);
   const rapport = verifierPlan(final, options);
   return { projet: final, rapport, corrections: c.corrections, variante, nbVariantes: NB_VARIANTES, avertissements };
 }
@@ -577,5 +580,10 @@ export function tournerProjet(projet: Projet, angle: number): Projet {
     }),
     cotes: projet.cotes.map((x) => ({ ...x, debut: t(x.debut), fin: t(x.fin) })),
     textes: projet.textes.map((x) => ({ ...x, position: t(x.position) })),
+    escaliers: (projet.escaliers ?? []).map((e) => ({ ...e, ...t(e), rotation: (e.rotation + angle) % 360 })),
+    gardeCorps: (projet.gardeCorps ?? []).map((g) => ({ ...g, points: g.points.map(t) })),
+    luminaires: (projet.luminaires ?? []).map((l) => ({ ...l, ...t(l), rotation: (l.rotation + angle) % 360 })),
+    rampes: (projet.rampes ?? []).map((r) => ({ ...r, debut: t(r.debut), fin: t(r.fin) })),
+    toitures: (projet.toitures ?? []).map((z) => ({ ...z, zone: z.zone.map(t) })),
   };
 }

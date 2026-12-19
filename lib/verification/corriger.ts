@@ -45,6 +45,9 @@ import {
   type OptionsVerification,
 } from "./verifier";
 import { regleMeuble } from "./regles";
+import { fusionnerNiveau, niveauRDC, vueNiveau } from "../niveaux";
+import { departsNiveau } from "./niveaux";
+import { poserGardeCorpsManquants } from "../garde-corps";
 
 export type ResultatCorrection = { projet: Projet; corrections: string[] };
 
@@ -52,17 +55,44 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 const clone = (p: Projet): Projet => JSON.parse(JSON.stringify(p));
 
 export function corrigerPlan(source: Projet, options: OptionsVerification = {}): ResultatCorrection {
-  const projet = clone(source);
+  const avecElements = source.niveaux.filter((n) => source.murs.some((m) => m.niveauId === n.id) || source.pieces.some((p) => p.niveauId === n.id));
+  let projet: Projet;
   const corrections: string[] = [];
+  if (avecElements.length > 1) {
+    // chaque niveau est corrigé dans sa vue réduite, puis remis dans le projet
+    const rdc = niveauRDC(source);
+    projet = clone(source);
+    for (const n of avecElements) {
+      const vue = clone(vueNiveau(projet, n.id));
+      const avant = corrections.length;
+      corrigerNiveau(vue, corrections, n.id === rdc.id ? undefined : departsNiveau(projet, n.id));
+      for (let i = avant; i < corrections.length; i++) corrections[i] = `${n.nom} : ${corrections[i]}`;
+      projet = fusionnerNiveau(projet, n.id, vue);
+    }
+    projet.niveauActif = source.niveauActif;
+  } else {
+    projet = clone(source);
+    corrigerNiveau(projet, corrections);
+  }
+  // garde-corps exigés (balcons, terrasses, trémies, escaliers ouverts)
+  const gc = poserGardeCorpsManquants(projet);
+  if (gc.poses) {
+    projet = gc.projet;
+    corrections.push(`${gc.poses} garde-corps ajouté(s) là où la hauteur de chute dépasse 1 m.`);
+  }
+  void options;
+  return { projet, corrections };
+}
+
+/** Corrections d'un seul niveau (le projet est modifié sur place) */
+function corrigerNiveau(projet: Projet, corrections: string[], departs?: string[]) {
   supprimerMursSuperposes(projet, corrections);
   deplacerFenetresInterieures(projet, corrections);
   recalerOuvertures(projet, corrections);
   ajouterFenetresManquantes(projet, corrections);
-  ajouterPortesManquantes(projet, corrections);
+  ajouterPortesManquantes(projet, corrections, departs);
   recalerOuvertures(projet, corrections); // les ajouts ne doivent rien casser
   placerMeubles(projet, corrections);
-  void options;
-  return { projet, corrections };
 }
 
 // ---------------------------------------------------------------------------
@@ -171,7 +201,8 @@ function deplacerFenetresInterieures(projet: Projet, corrections: string[]) {
 
 function nbFenetres(projet: Projet, piece: Piece, sauf?: string): number {
   const murs = new Map(projet.murs.map((m) => [m.id, m]));
-  return projet.fenetres.filter((f) => {
+  // une porte-fenêtre (balcon, terrasse) compte comme une fenêtre
+  return [...projet.fenetres, ...projet.portes.filter((o) => /^porte-fenetre/.test(o.typeId ?? ""))].filter((f) => {
     if (f.id === sauf) return false;
     const mur = murs.get(f.murId);
     if (!mur) return false;
@@ -287,7 +318,7 @@ function ajouterFenetresManquantes(projet: Projet, corrections: string[]) {
   }
 }
 
-function ajouterPortesManquantes(projet: Projet, corrections: string[]) {
+function ajouterPortesManquantes(projet: Projet, corrections: string[], departs?: string[]) {
   if (!projet.pieces.length || !projet.murs.length) return;
   const porte = (mur: Mur, position: number, typeId: string, raison: string) => {
     const t = typePorte(typeId)!;
@@ -296,7 +327,8 @@ function ajouterPortesManquantes(projet: Projet, corrections: string[]) {
   };
   // pas d'entrée : porte d'entrée dans le séjour (ou l'entrée, ou la plus grande pièce)
   const liaisons = liaisonsPieces(projet);
-  if (!liaisons.some((l) => l.b === "exterieur" && l.porteId)) {
+  if (departs && !departs.length) return; // étage sans escalier : rien à relier
+  if (!departs && !liaisons.some((l) => l.b === "exterieur" && l.porteId)) {
     const ordre = [...projet.pieces].sort((a, b) => scoreEntree(b) - scoreEntree(a));
     const t = typePorte("porte-entree-pleine-90") ?? typePorte(DEFAUTS.porte)!;
     for (const p of ordre) {
@@ -309,7 +341,7 @@ function ajouterPortesManquantes(projet: Projet, corrections: string[]) {
   }
   // pièces inaccessibles : on les relie à une pièce accessible voisine (dégagement ou séjour de préférence)
   for (let tour = 0; tour < projet.pieces.length; tour++) {
-    const acces = piecesAccessibles(projet);
+    const acces = piecesAccessibles(projet, departs);
     const isolee = projet.pieces.find((p) => !acces.has(p.id));
     if (!isolee) return;
     const t = typePorte(DEFAUTS.porte)!;
@@ -330,14 +362,14 @@ function ajouterPortesManquantes(projet: Projet, corrections: string[]) {
 const scoreEntree = (p: Piece) => ({ circulation: 3, sejour: 2 } as Record<string, number>)[genrePiece(p.nom)] ?? (surfacePolygone(p.contour) > 15 ? 1 : 0);
 const scorePassage = (p: Piece) => ({ circulation: 4, sejour: 3, cuisine: 1, autre: 1 } as Record<string, number>)[genrePiece(p.nom)] ?? 0;
 
-function piecesAccessibles(projet: Projet): Set<string> {
+function piecesAccessibles(projet: Projet, departs?: string[]): Set<string> {
   const liaisons = liaisonsPieces(projet);
-  const vu = new Set<string>(["exterieur"]);
+  const vu = new Set<string>(departs ?? ["exterieur"]);
   let change = true;
   while (change) {
     change = false;
     for (const l of liaisons) {
-      if (l.b === "exterieur" && !l.porteId) continue; // un bord ouvert ne fait pas une entrée
+      if (l.b === "exterieur" && (!l.porteId || departs)) continue; // un bord ouvert (ou un balcon d'étage) ne fait pas une entrée
       if (vu.has(l.a) !== vu.has(l.b)) {
         vu.add(l.a);
         vu.add(l.b);

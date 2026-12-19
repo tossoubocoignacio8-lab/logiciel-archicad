@@ -61,11 +61,24 @@ const Id = z.string().min(1).max(60);
 // Les éléments du bâtiment
 // -----------------------------------------------------------------------------
 
+/**
+ * Un niveau (étage). Référence ±0,00 = sol fini du rez-de-chaussée.
+ *   altitude      : altitude du sol fini (m) ;
+ *   hauteurEtage  : du sol fini à la sous-face de la dalle du dessus (hauteur des murs, 2,80 m par défaut) ;
+ *   epaisseurDalle: épaisseur de la dalle au-dessus de ce niveau (16 cm par défaut) ;
+ *   → altitude du niveau suivant = altitude + hauteurEtage + epaisseurDalle (2,96 m par défaut) ;
+ *   hauteur       : hauteur sous plafond CALCULÉE = hauteurEtage − faux plafond (gardée pour la compatibilité).
+ */
+export const TYPES_NIVEAU = ["sous-sol", "vide-sanitaire", "rdc", "etage", "terrasse"] as const;
 export const NiveauSchema = z.object({
   id: Id,
   nom: z.string().default("Rez-de-chaussée"),
-  altitude: z.coerce.number().default(0), // hauteur du sol de ce niveau (m)
-  hauteur: metres(2.7, 1.8, 10), // hauteur sous plafond par défaut (m)
+  type: z.enum(TYPES_NIVEAU).optional().catch(undefined),
+  altitude: z.coerce.number().min(-30).max(200).default(0), // altitude du sol fini (m)
+  hauteur: metres(2.7, 0.3, 10), // hauteur sous plafond (m), calculée
+  hauteurEtage: z.coerce.number().min(0.3).max(10).optional(), // sol fini → sous-face de la dalle du dessus (m)
+  epaisseurDalle: z.coerce.number().min(0.05).max(1).optional(), // dalle au-dessus (m)
+  fauxPlafond: z.coerce.number().min(0).max(1.5).optional(), // retombée du faux plafond (m)
 });
 
 export const MurSchema = z.object({
@@ -94,12 +107,15 @@ export const OuvertureSchema = z.object({
   protection: z.enum(PROTECTIONS).optional().catch(undefined), // fenêtres : volets, grille...
 });
 
+export const USAGES_DALLE = ["plancher", "dallage", "balcon", "loggia", "terrasse", "coursive"] as const;
 export const DalleSchema = z.object({
   id: Id,
   niveauId: Id,
   contour: z.array(PointSchema).min(3),
   epaisseur: metres(0.2, 0.05, 2),
   materiau: Materiau.default("béton"),
+  usage: z.enum(USAGES_DALLE).optional().catch(undefined), // balcon, terrasse... (extérieur : garde-corps exigé)
+  pente: z.coerce.number().min(0).max(20).optional(), // pente d'écoulement (%) pour les dalles extérieures
 });
 
 export const PieceSchema = z.object({
@@ -251,17 +267,110 @@ export const TerrainSchema = z.object({
   reperes: z.string().max(600).default(""), // « à 300 m du carrefour… »
   reference: z.object({ nom: z.string().max(20).default("B1"), x: z.coerce.number(), y: z.coerce.number() }).optional(),
   implantationVerifiee: z.boolean().default(false), // vérifiée par un géomètre
+  // altitude du terrain naturel au pied du bâtiment (par rapport au ±0,00 = sol fini du RDC)
+  altitudeTN: z.coerce.number().min(-30).max(30).optional(),
+  // terrain en pente : altitudes du terrain naturel aux 4 angles de la parcelle (m, par rapport au ±0,00)
+  altitudes: z.object({ so: z.coerce.number(), se: z.coerce.number(), ne: z.coerce.number(), no: z.coerce.number() }).optional(),
+  soutenement: z.boolean().default(false), // murs de soutènement au lieu de talus
 });
 
-/** Toiture (générée simplement à partir de l'emprise du bâtiment) */
-export const TYPES_TOITURE = ["terrasse", "1-pan", "2-pans", "4-pans"] as const;
-export const ToitureSchema = z.object({
+/**
+ * Toiture (calculée à partir de l'emprise de chaque niveau, voir lib/toitures) : forme, couverture, pente...
+ * La même forme s'applique à tout le bâtiment, sauf dans les ZONES (`projet.toitures`) qui la remplacent
+ * (ex. : terrasse sur le séjour, 2 versants sur les chambres).
+ */
+export const TYPES_TOITURE = ["terrasse", "1-pan", "2-pans", "4-pans", "demi-croupe", "pyramidale", "mansarde", "papillon", "sheds"] as const;
+export const COUVERTURES = ["tole-bac", "tole-ondulee", "bac-alu", "tuile-terre-cuite", "tuile-beton", "bardeaux", "dalle", "vegetalisee"] as const;
+const champsToiture = {
   type: z.enum(TYPES_TOITURE).catch("2-pans").default("2-pans"),
-  materiau: z.enum(["tole", "dalle"]).catch("tole").default("tole"),
-  pente: z.coerce.number().min(1).max(100).default(20), // %
-  debord: z.coerce.number().min(0).max(2).default(0.5), // m (toits en pente)
-  acrotere: z.coerce.number().min(0).max(2).default(0.6), // m (toit-terrasse)
+  // couverture (l'ancien « tole » devient « tole-bac »)
+  materiau: z.preprocess((v) => (v === "tole" ? "tole-bac" : v), z.enum(COUVERTURES)).catch("tole-bac").default("tole-bac"),
+  pente: z.coerce.number().min(0.5).max(300).default(30), // %
+  debord: z.coerce.number().min(0).max(2).default(0.6), // m (avant-toit des toits en pente)
+  acrotere: z.coerce.number().min(0).max(2).default(0.3), // m (toit-terrasse)
   faitage: z.enum(["auto", "x", "y"]).catch("auto").default("auto"), // direction du faîtage
+  basPente: z.enum(["auto", "nord", "sud", "est", "ouest"]).catch("auto").default("auto"), // monopente : côté bas
+  accessible: z.boolean().default(false), // toiture-terrasse accessible (acrotère ou garde-corps ≥ 1,00 m)
+  gardeCorpsId: z.string().max(60).optional(), // protection d'une terrasse accessible (sinon acrotère)
+  charpente: z.enum(["bois", "metal"]).catch("bois").default("bois"),
+  fauxPlafond: z.boolean().default(true),
+  gouttieres: z.boolean().default(true),
+};
+export const ToitureSchema = z.object(champsToiture);
+export const ZoneToitureSchema = z.object({
+  id: Id,
+  nom: z.string().max(60).default("Zone de toiture"),
+  zone: z.array(PointSchema).min(3), // polygone (plan) : partie du bâtiment couverte par cette toiture
+  ...champsToiture,
+});
+
+// -----------------------------------------------------------------------------
+// V2 : escaliers, garde-corps, luminaires, rampes
+// -----------------------------------------------------------------------------
+
+/**
+ * Escalier : du niveau `niveauId` au niveau situé juste au-dessus.
+ * (x, y) = milieu du bord avant de la première marche ; `rotation` (degrés) = direction de la montée
+ * de la première volée (0 = vers l'est, 90 = vers le nord). `sens` = côté du virage (gauche ou droite).
+ * Hauteur de marche, giron et nombre de marches sont calculés (lib/escaliers) sauf s'ils sont imposés.
+ */
+export const EscalierSchema = z.object({
+  id: Id,
+  niveauId: Id,
+  catalogueId: z.string().min(1).max(60).default("escalier-droit"),
+  x: z.coerce.number().min(-1000).max(1000),
+  y: z.coerce.number().min(-1000).max(1000),
+  rotation: z.coerce.number().min(-3600).max(3600).default(0),
+  largeur: z.coerce.number().min(0.5).max(4).default(0.9),
+  sens: z.enum(["gauche", "droite"]).catch("gauche").default("gauche"),
+  materiau: z.enum(["beton", "bois", "metal", "mixte"]).catch("beton").optional(),
+  revetement: z.enum(["aucun", "carrelage", "bois", "pierre"]).catch("carrelage").optional(),
+  mainCourante: z.enum(["gauche", "droite", "deux", "aucune"]).catch("droite").default("droite"),
+  gardeCorpsId: z.string().max(60).optional(), // garde-corps côté vide et autour de la trémie
+  hauteurMarche: z.coerce.number().min(0.1).max(0.25).optional(), // imposée (sinon calculée)
+  giron: z.coerce.number().min(0.18).max(0.4).optional(), // imposé (sinon calculé)
+  diametre: z.coerce.number().min(1).max(4).optional(), // hélicoïdal
+  hauteur: z.coerce.number().min(0.2).max(10).optional(), // hauteur à monter (sinon : jusqu'au niveau supérieur)
+  exterieur: z.boolean().optional(),
+});
+
+/** Garde-corps (ou main courante) : une ligne brisée posée sur un niveau */
+export const USAGES_GARDE_CORPS = ["escalier-interieur", "escalier-exterieur", "tremie", "mezzanine", "balcon", "loggia", "terrasse", "coursive", "rampe"] as const;
+export const GardeCorpsSchema = z.object({
+  id: Id,
+  niveauId: Id,
+  catalogueId: z.string().min(1).max(60).default("gc-barreaudage-metal"),
+  points: z.array(PointSchema).min(2).max(60),
+  hauteur: z.coerce.number().min(0.3).max(3).default(1.0),
+  usage: z.enum(USAGES_GARDE_CORPS).catch("balcon").default("balcon"),
+  altitude: z.coerce.number().min(-5).max(20).default(0), // pied du garde-corps au-dessus du sol du niveau
+});
+
+/** Luminaire (catalogue/eclairage.json) : point lumineux intérieur ou extérieur */
+export const LuminaireSchema = z.object({
+  id: Id,
+  niveauId: Id,
+  catalogueId: z.string().min(1).max(60).default("plafonnier-led"),
+  x: z.coerce.number().min(-1000).max(1000),
+  y: z.coerce.number().min(-1000).max(1000),
+  rotation: z.coerce.number().min(-3600).max(3600).default(0),
+  hauteurPose: z.coerce.number().min(0).max(15).optional(),
+  puissance: z.coerce.number().min(0.5).max(1000).optional(), // W
+  flux: z.coerce.number().min(10).max(100000).optional(), // lm
+  temperature: z.coerce.number().min(1800).max(7000).optional(), // K : 2700 chaud, 4000 neutre, 6000 froid
+});
+
+/** Rampe (accès PMR, garage...) : de `debut` à `fin`, en montant de zDebut à zFin (m, par rapport au sol du niveau) */
+export const RampeSchema = z.object({
+  id: Id,
+  niveauId: Id,
+  type: z.enum(["pmr", "garage", "exterieure"]).catch("pmr").default("pmr"),
+  debut: PointSchema,
+  fin: PointSchema,
+  largeur: z.coerce.number().min(0.6).max(10).default(1.4),
+  zDebut: z.coerce.number().min(-10).max(10).default(-0.3),
+  zFin: z.coerce.number().min(-10).max(10).default(0),
+  gardeCorps: z.boolean().default(false),
 });
 
 /** Réglages du dossier de plans (cartouche, format, pièces retenues, prix, notice) */
@@ -319,6 +428,14 @@ export const ProjetSchema = z.object({
   terrain: TerrainSchema.optional(),
   toiture: ToitureSchema.optional(),
   dossier: DossierSchema.optional(),
+  // V2
+  escaliers: z.array(EscalierSchema).default([]),
+  gardeCorps: z.array(GardeCorpsSchema).default([]),
+  luminaires: z.array(LuminaireSchema).default([]),
+  rampes: z.array(RampeSchema).default([]),
+  toitures: z.array(ZoneToitureSchema).max(20).default([]), // zones de toiture différentes
+  niveauActif: z.string().max(60).optional(), // niveau affiché dans le plan 2D
+  regles: z.record(z.string(), z.coerce.number()).optional(), // règles modifiées (« escaliers.echappeeMin » → 2,1)
 });
 
 // Les « types » TypeScript, déduits automatiquement des schémas
@@ -344,10 +461,18 @@ export type MeublePerso = z.infer<typeof MeublePersoSchema>;
 export type Terrain = z.infer<typeof TerrainSchema>;
 export type Toiture = z.infer<typeof ToitureSchema>;
 export type ReglagesDossier = z.infer<typeof DossierSchema>;
+export type ZoneToiture = z.infer<typeof ZoneToitureSchema>;
+export type Escalier = z.infer<typeof EscalierSchema>;
+export type GardeCorps = z.infer<typeof GardeCorpsSchema>;
+export type Luminaire = z.infer<typeof LuminaireSchema>;
+export type Rampe = z.infer<typeof RampeSchema>;
+export type TypeNiveau = (typeof TYPES_NIVEAU)[number];
 
 // Les familles d'éléments sélectionnables dans l'éditeur
-export type Famille = "murs" | "portes" | "fenetres" | "dalles" | "pieces" | "mobilier" | "cotes" | "textes";
-export const FAMILLES: Famille[] = ["murs", "portes", "fenetres", "dalles", "pieces", "mobilier", "cotes", "textes"];
+export type Famille = "murs" | "portes" | "fenetres" | "dalles" | "pieces" | "mobilier" | "cotes" | "textes" | "escaliers" | "gardeCorps" | "luminaires" | "rampes";
+export const FAMILLES: Famille[] = ["murs", "portes", "fenetres", "dalles", "pieces", "mobilier", "cotes", "textes", "escaliers", "gardeCorps", "luminaires", "rampes"];
+/** Familles posées sur un niveau (champ niveauId) */
+export const FAMILLES_NIVEAU = ["murs", "dalles", "pieces", "mobilier", "cotes", "textes", "escaliers", "gardeCorps", "luminaires", "rampes"] as const;
 export type Selection = { famille: Famille; id: string } | null;
 
 // -----------------------------------------------------------------------------
@@ -371,7 +496,7 @@ export function verifierProjet(donnees: unknown): ResultatVerification {
 
   // 1. Les identifiants doivent être uniques
   const vus = new Set<string>();
-  for (const famille of ["niveaux", "murs", "portes", "fenetres", "dalles", "pieces", "mobilier", "cotes", "textes"] as const) {
+  for (const famille of ["niveaux", "murs", "portes", "fenetres", "dalles", "pieces", "mobilier", "cotes", "textes", "escaliers", "gardeCorps", "luminaires", "rampes"] as const) {
     for (const el of projet[famille]) {
       if (vus.has(el.id)) erreurs.push(`identifiant en double : « ${el.id} »`);
       vus.add(el.id);
@@ -381,7 +506,7 @@ export function verifierProjet(donnees: unknown): ResultatVerification {
   // 2. Les références doivent exister
   const niveaux = new Set(projet.niveaux.map((n) => n.id));
   const murs = new Map(projet.murs.map((m) => [m.id, m]));
-  for (const el of [...projet.murs, ...projet.dalles, ...projet.pieces, ...projet.mobilier, ...projet.cotes, ...projet.textes]) {
+  for (const el of [...projet.murs, ...projet.dalles, ...projet.pieces, ...projet.mobilier, ...projet.cotes, ...projet.textes, ...projet.escaliers, ...projet.gardeCorps, ...projet.luminaires, ...projet.rampes]) {
     if (!niveaux.has(el.niveauId)) erreurs.push(`« ${el.id} » : niveau « ${el.niveauId} » inconnu`);
   }
   for (const m of projet.murs) {

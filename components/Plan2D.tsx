@@ -46,6 +46,7 @@ import {
   supprimer,
 } from "@/lib/modele/operations";
 import { dessinerPlan, PALETTE_PAPIER, type PalettePlan } from "@/lib/vues/plan-svg";
+import { empreintesV2, estFamilleV2, toucherV2 } from "@/lib/vues/plan-v2";
 import { coordonneesAffichees, dessinerMesures, graduations, longueurEchelle, repereDe } from "@/lib/vues/mesures";
 import { AFFICHAGE_DEFAUT } from "@/lib/espace/themes";
 import { dimensionsMobilier, empreinteMobilier, localVersPlan, typeFenetre, typePorte } from "@/lib/catalogue";
@@ -83,6 +84,10 @@ export type MarquePlan = { gravite: "erreur" | "avertissement"; message: string;
 
 type Props = {
   projet: Projet;
+  /** Projet complet (tous les niveaux) : trémies, garde-corps calculés, calque fantôme */
+  complet?: Projet;
+  /** Afficher le niveau inférieur en transparence */
+  fantome?: boolean;
   selection: Selection;
   outil: Outil;
   aimantation: boolean;
@@ -313,6 +318,9 @@ export default function Plan2D(props: Props) {
         const [a, b] = ligneCote(c);
         if (distanceSegment(q, a, b) <= tol * 1.2) return { famille: "cotes", id: c.id };
       }
+      // V2 : luminaires, garde-corps, escaliers, rampes
+      const v2 = toucherV2(projet, q, tol);
+      if (v2) return v2;
       for (const m of projet.murs) {
         if (projeterSurMur(m, q).ecart <= m.epaisseur / 2 + tol) return { famille: "murs", id: m.id };
       }
@@ -682,7 +690,7 @@ export default function Plan2D(props: Props) {
         const m = o.mobilier.find((x) => x.id === g.id);
         if (!m) return;
         props.onAppliquer(modifier(o, "mobilier", g.id, { x: arrondi(m.x + dx), y: arrondi(m.y + dy) }), false);
-      } else if (g.famille === "cotes" || g.famille === "textes") {
+      } else if (g.famille === "cotes" || g.famille === "textes" || estFamilleV2(g.famille)) {
         props.onAppliquer(deplacer(o, g.famille, g.id, dx, dy), false);
       } else if (g.famille === "pieces" || g.famille === "dalles") {
         const el = o[g.famille].find((x) => x.id === g.id);
@@ -798,7 +806,10 @@ export default function Plan2D(props: Props) {
 
   const echelleTexte = Math.min(0.6, Math.max(0.18, 13 / vue.zoom));
   const tailleTexteArrondie = Math.round(echelleTexte * 50) / 50;
-  const dessin = useMemo(() => dessinerPlan(projet, tailleTexteArrondie, C), [projet, tailleTexteArrondie, C]);
+  const dessin = useMemo(
+    () => dessinerPlan(projet, tailleTexteArrondie, C, { complet: props.complet, fantome: props.fantome }),
+    [projet, tailleTexteArrondie, C, props.complet, props.fantome],
+  );
   const mesures = useMemo(
     () =>
       A.cotesEnsemble || A.cotesDetail || A.cotesPieces
@@ -870,7 +881,17 @@ export default function Plan2D(props: Props) {
       const l = t.texte.length * t.taille * 0.55;
       return <rect x={t.position.x - px(3)} y={-t.position.y - t.taille - px(3)} width={l + px(6)} height={t.taille + px(8)} fill={couleur} fillOpacity={0.12} stroke={couleur} strokeWidth={px(1.5)} />;
     }
-    const el = projet[s.famille].find((x) => x.id === s.id);
+    if (s.famille !== "dalles" && s.famille !== "pieces") {
+      if (!estFamilleV2(s.famille)) return null;
+      return (
+        <g>
+          {empreintesV2(projet, s.famille, s.id).map((pts, i) => (
+            <polygon key={i} points={pts.map((p) => `${p.x},${-p.y}`).join(" ")} fill={couleur} fillOpacity={0.15} stroke={couleur} strokeWidth={px(2)} />
+          ))}
+        </g>
+      );
+    }
+    const el = (projet[s.famille] as { id: string; contour: Point[] }[]).find((x) => x.id === s.id);
     if (!el) return null;
     return (
       <polygon

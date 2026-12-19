@@ -34,6 +34,8 @@ import {
   type Poly,
 } from "./outils";
 import { regleMeuble, superpositionPermise, type RegleMeuble } from "./regles";
+import { niveauRDC, vueNiveau } from "../niveaux";
+import { departsNiveau, verifierV2 } from "./niveaux";
 
 export type Gravite = "erreur" | "avertissement";
 export type RefElement = { famille: Famille; id: string };
@@ -61,6 +63,13 @@ export const CONTROLES = [
   { code: "surfaces", libelle: "Surfaces minimales (chambre 9 m², séjour 18 m²)" },
   { code: "accessibilite", libelle: "Toutes les pièces accessibles depuis l'entrée" },
   { code: "sanitaires", libelle: "Salle d'eau proche des chambres" },
+  // V2
+  { code: "escaliers", libelle: "Escaliers : marches, Blondel, échappée, étages desservis" },
+  { code: "garde-corps", libelle: "Garde-corps partout où la chute dépasse 1 m" },
+  { code: "structure", libelle: "Murs porteurs et poteaux alignés d'un niveau à l'autre" },
+  { code: "pieces-eau", libelle: "Pièces d'eau superposées" },
+  { code: "pentes", libelle: "Pentes : toiture, rampes, terrasses" },
+  { code: "eclairage", libelle: "Un point lumineux par pièce" },
 ] as const;
 export type CodeControle = (typeof CONTROLES)[number]["code"];
 
@@ -77,6 +86,8 @@ export type OptionsVerification = {
   surfaces?: Gravite | "non";
   /** Contrôle des passages de 90 cm (un peu plus coûteux) */
   passages?: boolean;
+  /** (interne) pièces d'arrivée de l'escalier : départ du contrôle d'accès d'un étage */
+  departs?: string[];
 };
 
 // ---------------------------------------------------------------------------
@@ -181,18 +192,21 @@ function graphe(projet: Projet, liaisons: Liaison[]) {
 
 const cm = (v: number) => `${Math.round(v * 100)} cm`;
 
+/**
+ * Vérifie tout le projet : chaque niveau séparément (sa vue réduite), puis les contrôles qui
+ * concernent plusieurs niveaux et les éléments V2 (escaliers, garde-corps, structure, pentes).
+ */
 export function verifierPlan(projet: Projet, options: OptionsVerification = {}): Rapport {
   const pb: Probleme[] = [];
-  const ajout = (code: CodeControle, gravite: Gravite, message: string, elements: RefElement[], point?: Point) =>
-    pb.push({ code, gravite, message, elements, point });
-
-  const murs = new Map(projet.murs.map((m) => [m.id, m]));
-  verifierMurs(projet, ajout);
-  verifierOuvertures(projet, murs, ajout);
-  verifierMeubles(projet, murs, ajout);
-  verifierPieces(projet, ajout, options);
-  if (options.passages !== false) verifierPassages(projet, murs, ajout);
-
+  const avecElements = projet.niveaux.filter((n) => projet.murs.some((m) => m.niveauId === n.id) || projet.pieces.some((p) => p.niveauId === n.id));
+  if (avecElements.length > 1) {
+    const rdc = niveauRDC(projet);
+    for (const n of avecElements) {
+      const vue = vueNiveau(projet, n.id);
+      pb.push(...verifierNiveau(vue, n.id === rdc.id ? options : { ...options, departs: departsNiveau(projet, n.id) }));
+    }
+  } else pb.push(...verifierNiveau(projet, options));
+  pb.push(...verifierV2(projet));
   const controles = CONTROLES.map((c) => ({
     code: c.code,
     libelle: c.libelle,
@@ -205,6 +219,21 @@ export function verifierPlan(projet: Projet, options: OptionsVerification = {}):
     nbErreurs: pb.filter((p) => p.gravite === "erreur").length,
     nbAvertissements: pb.filter((p) => p.gravite === "avertissement").length,
   };
+}
+
+/** Contrôles d'un seul niveau (murs, ouvertures, meubles, pièces, passages) */
+function verifierNiveau(projet: Projet, options: OptionsVerification): Probleme[] {
+  const pb: Probleme[] = [];
+  const ajout = (code: CodeControle, gravite: Gravite, message: string, elements: RefElement[], point?: Point) =>
+    pb.push({ code, gravite, message, elements, point });
+
+  const murs = new Map(projet.murs.map((m) => [m.id, m]));
+  verifierMurs(projet, ajout);
+  verifierOuvertures(projet, murs, ajout);
+  verifierMeubles(projet, murs, ajout);
+  verifierPieces(projet, ajout, options);
+  if (options.passages !== false) verifierPassages(projet, murs, ajout);
+  return pb;
 }
 
 type Ajout = (code: CodeControle, gravite: Gravite, message: string, elements: RefElement[], point?: Point) => void;
@@ -468,7 +497,7 @@ function verifierPieces(projet: Projet, ajout: Ajout, options: OptionsVerificati
       ajout("pieces-portes", "erreur", `La pièce « ${piece.nom} » n'a aucune porte.`, ref(piece), c);
     }
     if (genre === "chambre" || genre === "sejour") {
-      const aFenetre = projet.fenetres.some((f) => {
+      const aFenetre = [...projet.fenetres, ...projet.portes.filter((o) => /^porte-fenetre/.test(o.typeId ?? ""))].some((f) => {
         const mur = murs.get(f.murId);
         if (!mur) return false;
         const cotes = piecesDeChaqueCote(projet, mur, f.position);
@@ -497,7 +526,19 @@ function verifierPieces(projet: Projet, ajout: Ajout, options: OptionsVerificati
 
   // accès depuis l'entrée
   const entrees = liaisons.filter((l) => l.b === "exterieur" && l.porteId);
-  if (!entrees.length && projet.murs.length) {
+  if (options.departs) {
+    // étage ou sous-sol : on arrive par l'escalier
+    if (!options.departs.length) {
+      ajout("accessibilite", "erreur", "Aucun escalier n'arrive dans une pièce de ce niveau.", [], projet.pieces[0] ? centrePolygone(projet.pieces[0].contour) : undefined);
+    } else {
+      const dist = parcours(options.departs);
+      for (const piece of projet.pieces) {
+        if (!dist.has(piece.id) && voisins.get(piece.id)?.size) {
+          ajout("accessibilite", "erreur", `La pièce « ${piece.nom} » n'est pas accessible depuis l'escalier.`, ref(piece), centrePolygone(piece.contour));
+        }
+      }
+    }
+  } else if (!entrees.length && projet.murs.length) {
     ajout("accessibilite", "erreur", "Aucune porte d'entrée : ajoutez une porte dans un mur extérieur.", [], undefined);
   } else if (entrees.length) {
     const dist = parcours(["exterieur"]);

@@ -1,0 +1,28 @@
+{
+  "_commentaire": "Types d'escaliers. forme : géométrie (droit, quart-tournant, balance, deux-quarts, demi-tournant, l-palier, helicoidal). rendu : massif (béton plein), paillasse (béton sur dalle inclinée), limons (deux limons latéraux), limon-central, suspendu (marches encastrées dans le mur), helice (fût central), caillebotis (métal ajouré). Dimensions en mètres.",
+  "types": [
+    { "id": "escalier-droit", "nom": "Escalier droit", "categorie": "Escaliers intérieurs", "forme": "droit", "rendu": "paillasse", "materiau": "beton", "largeur": 0.9, "description": "Une seule volée droite. Simple et économique, mais demande de la longueur (environ 4,5 m pour un étage)." },
+    { "id": "escalier-quart-tournant", "nom": "Escalier quart tournant", "categorie": "Escaliers intérieurs", "forme": "quart-tournant", "rendu": "paillasse", "materiau": "beton", "largeur": 0.9, "description": "Deux volées à angle droit reliées par des marches dansantes (balancées) dans l'angle." },
+    { "id": "escalier-deux-quarts", "nom": "Escalier deux quarts tournants", "categorie": "Escaliers intérieurs", "forme": "deux-quarts", "rendu": "paillasse", "materiau": "beton", "largeur": 0.9, "description": "Trois volées : deux virages de 90° à marches dansantes. Très compact." },
+    { "id": "escalier-demi-tournant", "nom": "Escalier demi-tournant (en U) avec palier", "categorie": "Escaliers intérieurs", "forme": "demi-tournant", "rendu": "paillasse", "materiau": "beton", "largeur": 1.0, "description": "Deux volées parallèles en sens opposés et un palier intermédiaire. Idéal dans une cage d'escalier superposée sur plusieurs étages." },
+    { "id": "escalier-l-palier", "nom": "Escalier en L avec palier", "categorie": "Escaliers intérieurs", "forme": "l-palier", "rendu": "paillasse", "materiau": "beton", "largeur": 0.9, "description": "Deux volées à angle droit avec un palier carré dans l'angle (plus confortable que les marches dansantes)." },
+    { "id": "escalier-balance", "nom": "Escalier balancé", "categorie": "Escaliers intérieurs", "forme": "balance", "rendu": "limons", "materiau": "bois", "largeur": 0.9, "description": "Le virage est réparti sur plusieurs marches (balancement) pour garder un giron régulier sur la ligne de foulée." },
+    { "id": "escalier-helicoidal", "nom": "Escalier hélicoïdal (colimaçon)", "categorie": "Escaliers intérieurs", "forme": "helicoidal", "rendu": "helice", "materiau": "metal", "largeur": 0.75, "diametre": 1.6, "description": "Marches en éventail autour d'un fût central. Très compact, peu pratique pour monter des meubles." },
+    { "id": "escalier-limon-central", "nom": "Escalier à limon central", "categorie": "Escaliers intérieurs", "forme": "droit", "rendu": "limon-central", "materiau": "metal", "largeur": 0.9, "description": "Marches posées sur une poutre centrale (limon) en acier : effet aérien." },
+    { "id": "escalier-marches-suspendues", "nom": "Escalier à marches suspendues", "categorie": "Escaliers intérieurs", "forme": "droit", "rendu": "suspendu", "materiau": "bois", "largeur": 0.9, "description": "Marches encastrées dans un mur porteur, sans contremarche : demande un mur en béton armé et un garde-corps côté vide." },
+    { "id": "escalier-exterieur-macon", "nom": "Escalier extérieur maçonné", "categorie": "Escaliers extérieurs", "forme": "droit", "rendu": "massif", "materiau": "beton", "largeur": 1.2, "description": "Marches en béton ou maçonnerie pleine, revêtues de carrelage antidérapant ou de pierre." },
+    { "id": "escalier-secours-metallique", "nom": "Escalier de secours métallique", "categorie": "Escaliers extérieurs", "forme": "demi-tournant", "rendu": "caillebotis", "materiau": "metal", "largeur": 0.9, "description": "Structure en acier galvanisé, marches en caillebotis, garde-corps à barreaudage." }
+  ],
+  "materiaux": [
+    { "id": "beton", "nom": "Béton armé", "couleur": "#b9b4aa" },
+    { "id": "bois", "nom": "Bois (iroko, chêne)", "couleur": "#9a6b3f" },
+    { "id": "metal", "nom": "Métal (acier)", "couleur": "#4b535b" },
+    { "id": "mixte", "nom": "Mixte (structure métal, marches bois)", "couleur": "#6f5a45" }
+  ],
+  "revetements": [
+    { "id": "aucun", "nom": "Sans revêtement (béton brut ou matériau apparent)", "couleur": "#b9b4aa" },
+    { "id": "carrelage", "nom": "Carrelage antidérapant", "couleur": "#d8d0c2" },
+    { "id": "bois", "nom": "Bois", "couleur": "#a8763f" },
+    { "id": "pierre", "nom": "Pierre naturelle", "couleur": "#cfc6b4" }
+  ]
+}

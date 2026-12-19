@@ -25,6 +25,7 @@ import decorationJSON from "../../catalogue/decoration.json";
 import formesJSON from "../../catalogue/formes.json";
 import mobilierMondeJSON from "../../catalogue/mobilier-monde.json";
 import formesMondeJSON from "../../catalogue/formes-monde.json";
+import { TYPES_ESCALIERS, TYPES_GARDE_CORPS, TYPES_LUMINAIRES } from "./v2";
 
 // ---------------------------------------------------------------------------
 // 1. La forme attendue de chaque fichier
@@ -204,7 +205,7 @@ export const FORMES: Record<string, Recette> = Object.fromEntries(
 );
 
 /** Les 8 bibliothèques, dans l'ordre du panneau « Bibliothèque » */
-export type Genre = "murs" | "portes" | "fenetres" | "materiaux" | "sols" | "revetements" | "mobilier" | "decoration";
+export type Genre = "murs" | "portes" | "fenetres" | "materiaux" | "sols" | "revetements" | "mobilier" | "decoration" | "escaliers" | "gardecorps" | "eclairage";
 export type ElementBiblio = { id: string; nom: string; categorie: string; motsCles?: string[]; styles?: string[]; pieces?: string[]; largeur?: number; profondeur?: number };
 export const BIBLIOTHEQUES: { genre: Genre; nom: string; elements: ElementBiblio[] }[] = [
   { genre: "mobilier", nom: "Mobilier", elements: MOBILIER },
@@ -215,6 +216,10 @@ export const BIBLIOTHEQUES: { genre: Genre; nom: string; elements: ElementBiblio
   { genre: "sols", nom: "Sols", elements: SOLS },
   { genre: "revetements", nom: "Revêtements muraux", elements: REVETEMENTS_MURAUX },
   { genre: "materiaux", nom: "Matériaux", elements: MATERIAUX },
+  // V2 : escaliers, garde-corps et éclairage (catalogue/escaliers.json, garde-corps.json, eclairage.json)
+  { genre: "escaliers", nom: "Escaliers", elements: TYPES_ESCALIERS.map((t) => ({ id: t.id, nom: t.nom, categorie: t.categorie ?? "Escaliers", largeur: t.largeur })) },
+  { genre: "gardecorps", nom: "Garde-corps", elements: TYPES_GARDE_CORPS.map((t) => ({ id: t.id, nom: t.nom, categorie: t.categorie ?? "Garde-corps" })) },
+  { genre: "eclairage", nom: "Éclairage", elements: TYPES_LUMINAIRES.map((t) => ({ id: t.id, nom: t.nom, categorie: t.categorie ?? "Éclairage", largeur: t.longueur ?? t.diametre, profondeur: t.diametre })) },
 ];
 
 // Index : identifiant → élément (tous genres confondus)

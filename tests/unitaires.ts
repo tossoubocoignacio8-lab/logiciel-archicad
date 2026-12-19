@@ -119,7 +119,7 @@ const nb = (g: string) => BIBLIOTHEQUES.find((b) => b.genre === g)!.elements.len
 ok(TYPES_MURS.length >= 15 && TYPES_PORTES.length >= 12 && TYPES_FENETRES.length >= 12, "types de murs, portes et fenêtres chargés");
 ok(SOLS.length >= 15 && REVETEMENTS_MURAUX.length >= 10 && MATERIAUX.length >= 15, "sols, revêtements muraux et matériaux chargés");
 ok(MOBILIER.length >= 35 && DECORATION.length >= 15, "mobilier et décoration chargés");
-ok(nb("mobilier") === MOBILIER.length && BIBLIOTHEQUES.length === 8, "8 bibliothèques dans le panneau");
+ok(nb("mobilier") === MOBILIER.length && BIBLIOTHEQUES.length === 11, "11 bibliothèques dans le panneau (dont escaliers, garde-corps, éclairage)");
 const tousIds = BIBLIOTHEQUES.flatMap((b) => b.elements.map((e) => e.id));
 ok(new Set(tousIds).size === tousIds.length, "identifiants du catalogue uniques");
 ok([...MOBILIER, ...DECORATION].every((o) => FORMES[o.forme] && o.largeur > 0 && o.profondeur > 0 && o.hauteur > 0), "chaque meuble a une forme et des dimensions");

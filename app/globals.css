@@ -2040,3 +2040,45 @@ a.ia-etat:hover {
   .dossier { grid-template-columns: 1fr; grid-template-rows: auto 1fr; position: static; }
   .dossier-gauche { max-height: 45vh; border-right: none; border-bottom: var(--bordure-largeur) solid var(--bordure); }
 }
+
+/* ===================== V2 : niveaux, escaliers, garde-corps, éclairage ===================== */
+.plan-niveaux { position: absolute; inset: 0; }
+.selecteur-niveau {
+  position: absolute;
+  top: 30px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 80px);
+  padding: 4px 8px;
+  background: var(--panneau);
+  border: var(--bordure-largeur) solid var(--bordure);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  font-size: 12.5px;
+}
+.selecteur-niveau label { display: flex; align-items: center; gap: 6px; }
+.selecteur-niveau select { font-weight: 600; max-width: 190px; }
+.selecteur-niveau .case-fantome { color: var(--texte-doux); }
+.liste-niveaux { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.liste-niveaux li { border: var(--bordure-largeur) solid var(--bordure); border-radius: 6px; padding: 4px 6px; }
+.liste-niveaux li.actif { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.entete-niveau { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.entete-niveau .lien { background: none; border: 0; padding: 2px 0; cursor: pointer; color: var(--texte); text-align: left; flex: 1; }
+.entete-niveau em { color: var(--texte-doux); font-style: normal; margin-left: 6px; font-variant-numeric: tabular-nums; }
+.details-niveau { margin-top: 6px; }
+.grille-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+.v2-avertissements { margin: 8px 0; padding: 6px 8px 6px 22px; background: color-mix(in srgb, #e67e22 12%, transparent); border-radius: 6px; font-size: 12.5px; }
+.v2-avertissements li { margin: 2px 0; }
+.v2-ok { color: #2e8b57; font-size: 12.5px; margin: 8px 0; }
+.dossier-aide.avertissement { color: #b9770e; }
+details.regles { margin-top: 12px; }
+details.regles summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 700px) {
+  .selecteur-niveau { top: 26px; max-width: calc(100% - 40px); }
+  .selecteur-niveau .bouton.petit { padding: 2px 6px; }
+}

@@ -88,7 +88,11 @@ RÈGLES :
 - "sejour" et "entree" : façade (sud, nord, est, ouest). "terrain" seulement s'il est donné.
 - "meuble": true seulement si l'utilisateur veut un plan meublé ; "meubles" facultatif, identifiants parmi : ${MEUBLES_COURANTS}.
 - "murExterieur" facultatif parmi : ${TYPES_MURS.filter((t) => t.ifc.exterieur).map((t) => t.id).join(", ")}.
-- Plain-pied uniquement. Pas de coordonnées.`;
+- ÉTAGES (facultatif) : "niveaux" = nombre d'étages au-dessus du RDC (0 = plain-pied, 1 = R+1, 2 = R+2…, max 5). Chaque pièce peut porter "niveau" (0 = RDC, 1 = R+1…) : séjour, cuisine, WC au RDC ; chambres et salles d'eau à l'étage, de préférence superposées.
+- "escalier": {"type": "escalier-demi-tournant"} parmi escalier-droit, escalier-quart-tournant, escalier-deux-quarts, escalier-demi-tournant, escalier-l-palier, escalier-balance, escalier-helicoidal (seulement si des étages).
+- "toiture": {"type": "terrasse|1-pan|2-pans|4-pans|demi-croupe|pyramidale|mansarde|papillon|sheds", "couverture": "tole-bac|tole-ondulee|bac-alu|tuile-terre-cuite|tuile-beton|bardeaux|dalle|vegetalisee", "pente": 30, "accessible": false}. "terrasse": true = toiture-terrasse accessible (garde-corps posés automatiquement).
+- "balcons" : nombre de balcons à l'étage ; "forme": "rectangle" ou "L" ; "eclairage": true pour placer les luminaires ; "penteTerrain" : pente du terrain en %.
+- Pas de coordonnées : le code dessine les niveaux, l'escalier, les garde-corps et la toiture.`;
 
 /** Lit et vérifie le programme renvoyé par l'IA (erreur = fournisseur suivant) */
 function validerProgramme(texte: string, demande = ""): { programme: ProgrammeNormalise; message: string } {
@@ -96,6 +100,18 @@ function validerProgramme(texte: string, demande = ""): { programme: ProgrammeNo
   const source = (brut.programme && typeof brut.programme === "object" ? { ...brut, ...(brut.programme as object) } : brut) as Record<string, unknown>;
   const lu = ProgrammeSchema.safeParse(source);
   if (!lu.success) throw new ErreurIA("reponse_invalide", `programme invalide : ${lu.error.issues[0]?.message}`);
+  // V2 : ce que la demande dit clairement (R+1, toiture, balcon, pente…) complète un programme incomplet
+  if (demande) {
+    const t = programmeDepuisTexte(demande);
+    const d = lu.data;
+    if (d.niveaux === undefined && (t.niveaux ?? 0) > 0 && !d.pieces.some((x) => x.niveau)) d.niveaux = t.niveaux;
+    d.toiture ??= t.toiture;
+    d.terrasse ??= t.terrasse;
+    d.balcons ??= t.balcons;
+    d.forme ??= t.forme;
+    d.penteTerrain ??= t.penteTerrain;
+    d.escalier ??= t.escalier;
+  }
   // « salon ouvert sur la cuisine » : une seule pièce, sans cloison, même si l'IA les a séparés
   const { programme: brutProg, fusion } = fusionnerCuisineOuverte(lu.data, demande);
   const programme = normaliserProgramme(brutProg);

@@ -1,0 +1,23 @@
+{
+  "_commentaire": "Luminaires. pose : plafond, suspendu, encastre, mur, sol, meuble, marche, poteau. hauteur : hauteur de pose par défaut (m, au-dessus du sol du niveau ; plafond = hauteur sous plafond). puissance en W (LED), flux en lumens, temperature en kelvins (2700 blanc chaud, 4000 neutre, 6000 froid). portee : distance d'éclairement utile (m).",
+  "types": [
+    { "id": "plafonnier-led", "nom": "Plafonnier LED", "categorie": "Intérieur", "pose": "plafond", "hauteur": 2.75, "puissance": 18, "flux": 1800, "temperature": 3000, "portee": 4, "diametre": 0.35, "couleur": "#f6f3ea" },
+    { "id": "lum-suspension", "nom": "Suspension", "categorie": "Intérieur", "pose": "suspendu", "hauteur": 2.1, "puissance": 12, "flux": 1100, "temperature": 2700, "portee": 3.5, "diametre": 0.45, "couleur": "#e8b04b" },
+    { "id": "spot-encastre", "nom": "Spot encastré", "categorie": "Intérieur", "pose": "encastre", "hauteur": 2.78, "puissance": 6, "flux": 500, "temperature": 3000, "portee": 2.5, "diametre": 0.09, "couleur": "#f2f2f2" },
+    { "id": "applique-murale", "nom": "Applique murale", "categorie": "Intérieur", "pose": "mur", "hauteur": 1.9, "puissance": 8, "flux": 700, "temperature": 2700, "portee": 3, "diametre": 0.22, "couleur": "#efe6d2" },
+    { "id": "reglette-led", "nom": "Réglette LED", "categorie": "Intérieur", "pose": "plafond", "hauteur": 2.75, "puissance": 20, "flux": 2200, "temperature": 4000, "portee": 4, "longueur": 1.2, "diametre": 0.08, "couleur": "#f4f6f8" },
+    { "id": "ruban-led", "nom": "Ruban LED", "categorie": "Intérieur", "pose": "plafond", "hauteur": 2.7, "puissance": 10, "flux": 900, "temperature": 3000, "portee": 2, "longueur": 2.0, "diametre": 0.02, "couleur": "#fff2cc" },
+    { "id": "lum-lampadaire", "nom": "Lampadaire", "categorie": "Intérieur", "pose": "sol", "hauteur": 1.7, "puissance": 15, "flux": 1300, "temperature": 2700, "portee": 3, "diametre": 0.35, "couleur": "#d9c9a8" },
+    { "id": "lum-lampe-chevet", "nom": "Lampe de chevet", "categorie": "Intérieur", "pose": "meuble", "hauteur": 0.85, "puissance": 5, "flux": 400, "temperature": 2700, "portee": 1.5, "diametre": 0.25, "couleur": "#e7d6b5" },
+    { "id": "eclairage-sous-meuble", "nom": "Éclairage sous meuble de cuisine", "categorie": "Intérieur", "pose": "meuble", "hauteur": 1.45, "puissance": 8, "flux": 700, "temperature": 4000, "portee": 1.5, "longueur": 1.0, "diametre": 0.03, "couleur": "#f4f6f8" },
+    { "id": "eclairage-marches", "nom": "Éclairage de marches d'escalier", "categorie": "Intérieur", "pose": "marche", "hauteur": 0.3, "puissance": 2, "flux": 120, "temperature": 3000, "portee": 1.2, "diametre": 0.08, "couleur": "#fff2cc" },
+    { "id": "applique-exterieure", "nom": "Applique murale extérieure", "categorie": "Extérieur", "pose": "mur", "hauteur": 2.0, "puissance": 10, "flux": 800, "temperature": 3000, "portee": 4, "diametre": 0.2, "couleur": "#3a3f44", "exterieur": true },
+    { "id": "hublot-etanche", "nom": "Hublot étanche", "categorie": "Extérieur", "pose": "mur", "hauteur": 2.1, "puissance": 12, "flux": 1000, "temperature": 4000, "portee": 4, "diametre": 0.25, "couleur": "#e9ecef", "exterieur": true },
+    { "id": "projecteur", "nom": "Projecteur LED", "categorie": "Extérieur", "pose": "mur", "hauteur": 2.6, "puissance": 30, "flux": 3000, "temperature": 5000, "portee": 10, "diametre": 0.2, "couleur": "#2b2f33", "exterieur": true },
+    { "id": "borne-jardin", "nom": "Borne de jardin", "categorie": "Extérieur", "pose": "sol", "hauteur": 0.6, "puissance": 6, "flux": 400, "temperature": 3000, "portee": 3, "diametre": 0.15, "couleur": "#3a3f44", "exterieur": true },
+    { "id": "spot-sol", "nom": "Spot encastré au sol", "categorie": "Extérieur", "pose": "sol", "hauteur": 0.02, "puissance": 5, "flux": 350, "temperature": 3000, "portee": 2.5, "diametre": 0.1, "couleur": "#8a9198", "exterieur": true },
+    { "id": "lampadaire-solaire", "nom": "Lampadaire solaire", "categorie": "Extérieur", "pose": "poteau", "hauteur": 3.0, "puissance": 15, "flux": 1500, "temperature": 5000, "portee": 7, "diametre": 0.3, "couleur": "#2b2f33", "exterieur": true, "solaire": true },
+    { "id": "eclairage-portail", "nom": "Éclairage de portail", "categorie": "Extérieur", "pose": "poteau", "hauteur": 2.2, "puissance": 8, "flux": 600, "temperature": 3000, "portee": 4, "diametre": 0.2, "couleur": "#1f2326", "exterieur": true },
+    { "id": "guirlande-terrasse", "nom": "Guirlande de terrasse", "categorie": "Extérieur", "pose": "suspendu", "hauteur": 2.4, "puissance": 10, "flux": 800, "temperature": 2400, "portee": 3, "longueur": 5.0, "diametre": 0.05, "couleur": "#ffd27a", "exterieur": true }
+  ]
+}

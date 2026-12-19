@@ -23,6 +23,8 @@ import { NOMS_LOTS, ORDRE_LOTS, PRIX_DEFAUT } from "@/lib/dossier/metre";
 import { noticeParDefaut } from "@/lib/dossier/notice";
 import type { Images } from "@/lib/dossier/contexte";
 import { nomFichier, telecharger } from "@/lib/navigateur";
+import { COUVERTURES_TOIT, FORMES_TOITURE } from "@/lib/catalogue/v2";
+import { controlerPente } from "@/lib/toitures";
 
 /** « maison-t3-dossier.pdf », « maison-t3-A04.dxf »… */
 const nomExport = (projet: Projet, suffixe: string, ext: string) => nomFichier(projet, ext).replace(new RegExp(`\\.${ext}$`), `-${suffixe}.${ext}`);
@@ -349,21 +351,38 @@ export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onMessa
           <summary>Toiture, assainissement</summary>
           <label className="champ">
             <span>Toit</span>
-            <select value={toiture.type} data-testid="type-toit" onChange={(e) => majToiture({ type: e.target.value as Toiture["type"], materiau: e.target.value === "terrasse" ? "dalle" : toiture.materiau === "dalle" ? "tole" : toiture.materiau })}>
-              <option value="terrasse">Toit-terrasse</option>
-              <option value="1-pan">1 pan</option>
-              <option value="2-pans">2 pans</option>
-              <option value="4-pans">4 pans</option>
+            <select value={toiture.type} data-testid="type-toit" onChange={(e) => majToiture({ type: e.target.value as Toiture["type"], materiau: e.target.value === "terrasse" ? "dalle" : toiture.materiau === "dalle" ? "tole-bac" : toiture.materiau })}>
+              {FORMES_TOITURE.map((f) => (
+                <option key={f.id} value={f.id}>{f.nom}</option>
+              ))}
             </select>
           </label>
           <label className="champ">
             <span>Couverture</span>
             <select value={toiture.materiau} onChange={(e) => majToiture({ materiau: e.target.value as Toiture["materiau"] })}>
-              <option value="tole">Tôle bac acier</option>
-              <option value="dalle">Dalle béton</option>
+              {COUVERTURES_TOIT.filter((c) => (toiture.type === "terrasse") === (c.id === "dalle" || c.id === "vegetalisee")).map((c) => (
+                <option key={c.id} value={c.id}>{c.nom}</option>
+              ))}
             </select>
           </label>
-          {toiture.type !== "terrasse" && <Champ libelle="Pente (%)" nombre valeur={String(toiture.pente)} onValider={(v) => majToiture({ pente: Math.min(100, Math.max(1, Number(v.replace(",", ".")) || 20)) })} />}
+          {toiture.type === "terrasse" && (
+            <label className="case-dossier">
+              <input type="checkbox" checked={toiture.accessible} onChange={(e) => majToiture({ accessible: e.target.checked, acrotere: e.target.checked ? Math.max(1, toiture.acrotere) : 0.3 })} />
+              Toiture-terrasse accessible (acrotère ou garde-corps de 1,00 m)
+            </label>
+          )}
+          {toiture.type !== "terrasse" && <Champ libelle="Débord de toit (m)" nombre valeur={String(toiture.debord)} onValider={(v) => majToiture({ debord: Math.min(2, Math.max(0, Number(v.replace(",", ".")) || 0)) })} />}
+          {toiture.type !== "terrasse" && (
+            <label className="champ">
+              <span>Charpente</span>
+              <select value={toiture.charpente} onChange={(e) => majToiture({ charpente: e.target.value as Toiture["charpente"] })}>
+                <option value="bois">Bois</option>
+                <option value="metal">Métallique</option>
+              </select>
+            </label>
+          )}
+          {controlerPente(projet, toiture) && <p className="dossier-aide avertissement">⚠ {controlerPente(projet, toiture)}</p>}
+          {toiture.type !== "terrasse" && <Champ libelle="Pente (%)" nombre valeur={String(toiture.pente)} onValider={(v) => majToiture({ pente: Math.min(300, Math.max(1, Number(v.replace(",", ".")) || 20)) })} />}
           <label className="champ">
             <span>Eaux usées</span>
             <select value={reglages.assainissement} onChange={(e) => majDossier({ assainissement: e.target.value as ReglagesDossier["assainissement"] })}>

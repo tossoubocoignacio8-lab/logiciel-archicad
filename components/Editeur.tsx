@@ -18,6 +18,8 @@ import { verifierProjet, type EtudeSol, type Famille, type MessageDiscussion, ty
 import { coller, copier, dupliquer, migrerProjet, projetExemple, projetVide, supprimer, tourner, type PressePapiers } from "@/lib/modele/operations";
 import { historiqueInitial, reducteurHistorique } from "@/lib/historique";
 import { corrigerPlan, verifierPlan, type Probleme, type Rapport } from "@/lib/verification";
+import PanneauNiveaux, { SelecteurNiveau } from "./PanneauNiveaux";
+import { fusionnerNiveau, niveauActif, vueNiveau } from "@/lib/niveaux";
 import { DEFAUTS, enregistrerMeublesPerso, objetCatalogue, typeFenetre, typeMur, typePorte, type Genre } from "@/lib/catalogue";
 import { palettePlan } from "@/lib/espace/themes";
 import { useEspace } from "@/lib/espace/useEspace";
@@ -54,7 +56,7 @@ const OngletDossier = dynamic(() => import("./OngletDossier"), {
 type Onglet = "plan" | "3d" | "double" | "facades" | "coupe" | "dossier";
 type Mode = "dessin" | "ia";
 
-type OngletDroit = "proprietes" | "verification" | "historique" | "genie";
+type OngletDroit = "proprietes" | "niveaux" | "verification" | "historique" | "genie";
 type InfosIA = { corrections: string[]; tours: number };
 type InfoSource = { fournisseur: string; modele: string; id: string } | null;
 /** Variantes d'un programme : générées dans le navigateur, sans nouvel appel à l'IA */
@@ -87,6 +89,10 @@ const NOMS_FAMILLES: Record<Famille, string> = {
   mobilier: "meuble",
   cotes: "cote",
   textes: "texte",
+  escaliers: "escalier",
+  gardeCorps: "garde-corps",
+  luminaires: "luminaire",
+  rampes: "rampe",
 };
 
 export default function Editeur() {
@@ -170,6 +176,17 @@ export default function Editeur() {
   // --- Actions sur le projet
   const appliquer = useCallback((p: Projet, historique = true, libelle?: string) => envoyer({ type: "appliquer", projet: p, historique, libelle }), []);
   const debutGeste = useCallback(() => envoyer({ type: "geste" }), []);
+  // --- Niveau actif : le plan 2D travaille sur une vue réduite à ce niveau, fusionnée au retour
+  const [fantome, setFantome] = useState(true);
+  const idNiveau = niveauActif(projet).id;
+  const multi = projet.niveaux.length > 1;
+  const projetVue = useMemo(() => (multi ? vueNiveau(projet, idNiveau) : projet), [projet, idNiveau, multi]);
+  const completRef = useRef(projet);
+  completRef.current = projet;
+  const appliquerVue = useCallback(
+    (p: Projet, historique = true) => appliquer(multi ? fusionnerNiveau(completRef.current, idNiveau, p) : p, historique),
+    [appliquer, multi, idNiveau],
+  );
   const remplacer = (p: Projet, libelle: string) => {
     envoyer({ type: "remplacer", projet: p, libelle });
     setDiscussion(p.discussion ?? []);
@@ -483,16 +500,22 @@ export default function Editeur() {
 
   // Vues partagées entre les onglets « Plan 2D », « 3D » et « Plan + 3D »
   const vuePlan = (
+    <div className="plan-niveaux">
+      {projetVue.niveaux.length > 0 && (
+        <SelecteurNiveau projet={projet} ro={lectureSeule} onAppliquer={(p, l) => { appliquer(p, true, l); setSelection(null); }} fantome={fantome} onFantome={setFantome} />
+      )}
     <Plan2D
                   key={cadrage}
-                  projet={projet}
+                  projet={projetVue}
+                  complet={projet}
+                  fantome={fantome}
                   selection={selection}
                   outil={outil}
                   aimantation={aimantation}
                   lectureSeule={lectureSeule}
                   ligneCoupe={ligneCoupe}
                   onSelection={setSelection}
-                  onAppliquer={appliquer}
+                  onAppliquer={appliquerVue}
                   onDebutGeste={debutGeste}
                   onLigneCoupe={(l) => {
                     setLigneCoupe(l);
@@ -513,6 +536,7 @@ export default function Editeur() {
                   affichage={prefs.affichage}
                   onAffichage={(a) => modifierPrefs((p) => ({ ...p, affichage: { ...p.affichage, ...a } }))}
                 />
+    </div>
   );
   const vue3d = (compact: boolean) => (
     <Vue3D
@@ -808,6 +832,7 @@ export default function Editeur() {
               {(
                 [
                   ["proprietes", "Propriétés", Icone.proprietes],
+                  ["niveaux", "Niveaux", Icone.niveaux],
                   ["verification", "Vérification", Icone.verification],
                   ["historique", "Historique", Icone.historique],
                   ["genie", "Génie civil", Icone.discussion],
@@ -855,6 +880,7 @@ export default function Editeur() {
                 {mode === "dessin" && !lectureSeule && <DemandeIA etat={etatIA} selectionTexte={selectionTexte} onEnvoyer={(t) => demanderIA("modifier", t)} />}
               </>
             )}
+            {ongletDroit === "niveaux" && <PanneauNiveaux projet={projet} ro={lectureSeule} onAppliquer={(p, l) => appliquer(p, true, l)} onMessage={message} />}
             {ongletDroit === "verification" && rapport && (
               <>
                 <RapportVerification

@@ -1,0 +1,24 @@
+{
+  "_commentaire": "Formes de toiture et couvertures. famille : comment la forme est calculée (voir lib/toitures). penteMin / penteConseillee en %. Les valeurs minimales viennent de catalogue/regles-construction.json.",
+  "formes": [
+    { "id": "terrasse", "nom": "Toit plat / toiture-terrasse", "description": "Dalle béton étanchée, pente d'écoulement de 1 à 2 %, acrotère." },
+    { "id": "1-pan", "nom": "Monopente (1 versant)", "description": "Un seul versant ; le bas de pente est du côté opposé à la rue (réglable)." },
+    { "id": "2-pans", "nom": "2 versants", "description": "Faîtage dans le sens du grand côté, pignons aux extrémités. Sur un plan en L, T ou U : noues calculées automatiquement." },
+    { "id": "4-pans", "nom": "4 versants (croupes)", "description": "Quatre versants de même pente, arêtiers. Sur un plan en L, T ou U : arêtiers et noues calculés automatiquement." },
+    { "id": "demi-croupe", "nom": "Demi-croupe", "description": "2 versants dont le haut des pignons est abattu par une petite croupe." },
+    { "id": "pyramidale", "nom": "Pyramidale", "description": "4 versants qui se rejoignent en un point (plan carré ou presque)." },
+    { "id": "mansarde", "nom": "Mansarde", "description": "Brisis très pentu en partie basse, terrasson faiblement pentu au-dessus (combles habitables)." },
+    { "id": "papillon", "nom": "Papillon (V inversé)", "description": "Deux versants qui descendent vers une noue centrale : récupération des eaux de pluie." },
+    { "id": "sheds", "nom": "Sheds (dents de scie)", "description": "Succession de monopentes avec un vitrage vertical tourné vers le nord : lumière sans soleil direct." }
+  ],
+  "couvertures": [
+    { "id": "tole-bac", "nom": "Tôle bac acier", "couleur": "#8d99a6", "materiau": "tole", "poids": 8 },
+    { "id": "tole-ondulee", "nom": "Tôle ondulée", "couleur": "#a3acb5", "materiau": "tole", "poids": 7 },
+    { "id": "bac-alu", "nom": "Bac aluminium", "couleur": "#c6ccd2", "materiau": "tole", "poids": 4 },
+    { "id": "tuile-terre-cuite", "nom": "Tuiles terre cuite", "couleur": "#b5573a", "materiau": "tuile", "poids": 45 },
+    { "id": "tuile-beton", "nom": "Tuiles béton", "couleur": "#6f6a66", "materiau": "tuile", "poids": 50 },
+    { "id": "bardeaux", "nom": "Bardeaux bitumés", "couleur": "#4e4a47", "materiau": "bardeau", "poids": 12 },
+    { "id": "dalle", "nom": "Dalle béton étanchée", "couleur": "#c9ccd1", "materiau": "dalle", "poids": 400 },
+    { "id": "vegetalisee", "nom": "Toiture végétalisée", "couleur": "#6f9a4f", "materiau": "vegetal", "poids": 150 }
+  ]
+}

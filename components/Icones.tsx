@@ -169,6 +169,13 @@ export const Icone = {
       <circle cx="18" cy="18" r="2" />
     </svg>
   ),
+  niveaux: () => (
+    <svg {...base}>
+      <path d="M12 3l9 4-9 4-9-4z" />
+      <path d="M3 12l9 4 9-4" />
+      <path d="M3 17l9 4 9-4" />
+    </svg>
+  ),
   ia: () => (
     <svg {...base}>
       <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" />

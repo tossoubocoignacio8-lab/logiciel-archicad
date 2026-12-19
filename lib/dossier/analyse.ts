@@ -13,6 +13,7 @@
  * Aucun appel à l'IA : tout est calculé ici, à partir du modèle.
  */
 
+import { terrainComplet } from "../pentes";
 import type { Mur, Niveau, Piece, Point, Projet, ReglagesDossier, Terrain, Toiture } from "../modele/schema";
 import { DossierSchema, TerrainSchema, ToitureSchema } from "../modele/schema";
 import { longueurMur, ouverturesDuMur, pieceDuCote, pointDansPolygone, surfacePolygone } from "../modele/geometrie";
@@ -251,26 +252,9 @@ export function analyser(projet: Projet): Analyse {
     m.repere = g.repere;
   }
 
-  // terrain : valeurs saisies, sinon une parcelle qui entoure le bâtiment
-  const w = boite.max.x - boite.min.x, h = boite.max.y - boite.min.y;
-  const base = TerrainSchema.parse(projet.terrain ?? {});
-  if (!projet.terrain) {
-    base.largeur = Math.max(15, Math.ceil(w + 8));
-    base.profondeur = Math.max(20, Math.ceil(h + 12));
-  }
-  let origine = base.origine;
-  if (!origine) {
-    // bâtiment centré, avec un recul d'environ 5 m côté rue (moins si la parcelle est petite)
-    const L = base.largeur, P = base.profondeur;
-    const libreX = L - w, libreY = P - h;
-    const recul = (libre: number) => Math.max(Math.min(5, libre * 0.6), libre / 2 > 0 ? Math.min(libre / 2, 1.5) : 0);
-    let ox = boite.min.x - libreX / 2, oy = boite.min.y - libreY / 2;
-    if (base.voie === "sud") oy = boite.min.y - recul(libreY);
-    if (base.voie === "nord") oy = boite.max.y + recul(libreY) - P;
-    if (base.voie === "ouest") ox = boite.min.x - recul(libreX);
-    if (base.voie === "est") ox = boite.max.x + recul(libreX) - L;
-    origine = { x: Math.round(ox * 100) / 100, y: Math.round(oy * 100) / 100 };
-  }
+  // terrain : valeurs saisies, sinon une parcelle qui entoure le bâtiment (voir lib/pentes)
+  const base = terrainComplet(projet, boite);
+  const origine = base.origine;
   const reference = base.reference ?? { nom: "B1", x: origine.x, y: origine.y };
   const terrain = { ...base, origine, reference };
 

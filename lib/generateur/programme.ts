@@ -51,7 +51,53 @@ export const PieceProgrammeSchema = z.object({
   surfaceMax: Nombre.optional().catch(undefined),
   surface: Nombre.optional().catch(undefined),
   meubles: z.array(z.string().max(60)).max(25).optional().catch(undefined),
+  niveau: z.coerce.number().int().min(-1).max(6).optional().catch(undefined), // 0 = RDC, 1 = R+1…
 });
+
+/** V2 : formes de toiture et couvertures reconnues dans le programme */
+const FORMES_TOIT = ["terrasse", "1-pan", "2-pans", "4-pans", "demi-croupe", "pyramidale", "mansarde", "papillon", "sheds"] as const;
+const COUV = ["tole-bac", "tole-ondulee", "bac-alu", "tuile-terre-cuite", "tuile-beton", "bardeaux", "dalle", "vegetalisee"] as const;
+/** Reconnaît une forme de toiture écrite librement (« 4 versants », « toit plat »…) */
+export function formeToitDe(t: string | undefined): (typeof FORMES_TOIT)[number] | undefined {
+  if (!t) return undefined;
+  const n = sansAccent(t);
+  if ((FORMES_TOIT as readonly string[]).includes(n)) return n as (typeof FORMES_TOIT)[number];
+  if (/demi.?croupe/.test(n)) return "demi-croupe";
+  if (/(4|quatre) (versants|pans)|croupe|4-pans/.test(n)) return "4-pans";
+  if (/(2|deux) (versants|pans)|2-pans|double pente/.test(n)) return "2-pans";
+  if (/mono.?pente|(1|un) (versant|pan)|appentis/.test(n)) return "1-pan";
+  if (/pyramid/.test(n)) return "pyramidale";
+  if (/mansard/.test(n)) return "mansarde";
+  if (/papillon/.test(n)) return "papillon";
+  if (/shed/.test(n)) return "sheds";
+  if (/plat|terrasse/.test(n)) return "terrasse";
+  return undefined;
+}
+/** Reconnaît une couverture (« tôle », « tuiles »…) */
+export function couvertureDe(t: string | undefined): (typeof COUV)[number] | undefined {
+  if (!t) return undefined;
+  const n = sansAccent(t);
+  if ((COUV as readonly string[]).includes(n)) return n as (typeof COUV)[number];
+  if (/ondul/.test(n)) return "tole-ondulee";
+  if (/alu/.test(n)) return "bac-alu";
+  if (/tole|bac acier|zinc/.test(n)) return "tole-bac";
+  if (/tuiles? (en )?beton/.test(n)) return "tuile-beton";
+  if (/tuile/.test(n)) return "tuile-terre-cuite";
+  if (/bardeau|shingle/.test(n)) return "bardeaux";
+  if (/vegetal/.test(n)) return "vegetalisee";
+  if (/dalle|beton/.test(n)) return "dalle";
+  return undefined;
+}
+const ToitProgramme = z
+  .object({
+    type: z.string().max(40).optional().catch(undefined),
+    couverture: z.string().max(40).optional().catch(undefined),
+    pente: z.coerce.number().min(0.5).max(300).optional().catch(undefined),
+    accessible: z.boolean().optional().catch(undefined),
+    protection: z.enum(["garde-corps", "acrotere"]).optional().catch(undefined),
+  })
+  .optional()
+  .catch(undefined);
 
 export const ProgrammeSchema = z.object({
   nom: z.string().max(80).optional().catch(undefined),
@@ -64,11 +110,20 @@ export const ProgrammeSchema = z.object({
   style: z.string().max(40).optional().catch(undefined),
   meuble: z.boolean().optional().catch(undefined),
   murExterieur: z.string().max(60).optional().catch(undefined),
+  // V2 : bâtiment à étages, escalier, toiture, balcons, terrasse, éclairage, terrain en pente
+  niveaux: z.coerce.number().int().min(0).max(5).optional().catch(undefined), // étages au-dessus du RDC (1 = R+1)
+  escalier: z.object({ type: z.string().max(60).optional().catch(undefined) }).optional().catch(undefined),
+  toiture: ToitProgramme,
+  balcons: z.coerce.number().int().min(0).max(6).optional().catch(undefined),
+  terrasse: z.boolean().optional().catch(undefined), // toiture-terrasse accessible
+  forme: z.enum(["rectangle", "L"]).optional().catch(undefined),
+  eclairage: z.boolean().optional().catch(undefined),
+  penteTerrain: z.coerce.number().min(0).max(40).optional().catch(undefined), // %
 });
 export type Programme = z.infer<typeof ProgrammeSchema>;
 
 /** Une pièce prête à dessiner */
-export type PieceNormalisee = { type: TypePiece; nom: string; cible: number; min: number; meubles: string[] };
+export type PieceNormalisee = { type: TypePiece; nom: string; cible: number; min: number; meubles: string[]; niveau?: number };
 export type ProgrammeNormalise = {
   nom: string;
   pieces: PieceNormalisee[];
@@ -79,6 +134,15 @@ export type ProgrammeNormalise = {
   meuble: boolean;
   murExterieur?: string;
   surfaceTotale: number;
+  // V2
+  niveaux: number;
+  escalier: string; // type du catalogue
+  toiture?: { type: (typeof FORMES_TOIT)[number]; couverture: (typeof COUV)[number]; pente?: number; accessible: boolean; protection: "garde-corps" | "acrotere" };
+  balcons: number;
+  terrasse: boolean;
+  forme: "rectangle" | "L";
+  eclairage: boolean;
+  penteTerrain: number;
 };
 
 /** Surfaces habituelles (m²) : [cible, minimum] */
@@ -162,7 +226,7 @@ export function normaliserProgramme(p: Programme): ProgrammeNormalise {
     const nomLibre = x.nom?.trim();
     const nom = nomLibre && MOTIF_NOM[type].test(sansAccent(nomLibre)) ? nomLibre : NOMS[type];
     const meubles = (x.meubles ?? []).filter((id) => !!objetCatalogue(id));
-    pieces.push({ type, nom, cible, min: minDefaut, meubles });
+    pieces.push({ type, nom, cible, min: minDefaut, meubles, niveau: x.niveau });
   }
   // il faut une pièce de vie
   if (!pieces.some((x) => x.type === "sejour" || x.type === "sejour-cuisine")) {
@@ -195,7 +259,25 @@ export function normaliserProgramme(p: Programme): ProgrammeNormalise {
     meuble,
     murExterieur: p.murExterieur && typeMur(p.murExterieur)?.ifc.exterieur ? p.murExterieur : undefined,
     surfaceTotale: pieces.reduce((s, x) => s + x.cible, 0),
+    ...extrasV2(p),
   };
+}
+
+/** Champs V2 du programme, avec leurs valeurs par défaut */
+function extrasV2(p: Programme): Pick<ProgrammeNormalise, "niveaux" | "escalier" | "toiture" | "balcons" | "terrasse" | "forme" | "eclairage" | "penteTerrain"> {
+  const niveauxPieces = Math.max(0, ...p.pieces.map((x) => x.niveau ?? 0));
+  const niveaux = Math.min(5, Math.max(p.niveaux ?? 0, niveauxPieces));
+  const terrasse = !!(p.terrasse || (p.toiture?.accessible && formeToitDe(p.toiture?.type) === "terrasse"));
+  let toiture: ProgrammeNormalise["toiture"];
+  const type = terrasse ? "terrasse" : formeToitDe(p.toiture?.type);
+  if (type || p.toiture) {
+    const t = type ?? "2-pans";
+    const couv = couvertureDe(p.toiture?.couverture) ?? (t === "terrasse" ? "dalle" : "tole-bac");
+    toiture = { type: t, couverture: t === "terrasse" && couv !== "vegetalisee" ? "dalle" : t !== "terrasse" && (couv === "dalle" || couv === "vegetalisee") ? "tole-bac" : couv, pente: p.toiture?.pente, accessible: terrasse, protection: p.toiture?.protection ?? "garde-corps" };
+  }
+  const esc = p.escalier?.type;
+  const escalier = esc && /^escalier-/.test(esc) ? esc : esc && /colima|helico/.test(sansAccent(esc)) ? "escalier-helicoidal" : esc && /droit/.test(sansAccent(esc)) ? "escalier-droit" : esc && /\bl\b|quart/.test(sansAccent(esc)) ? "escalier-l-palier" : "escalier-demi-tournant";
+  return { niveaux, escalier, toiture, balcons: p.balcons ?? 0, terrasse, forme: p.forme ?? "rectangle", eclairage: p.eclairage ?? niveaux > 0, penteTerrain: p.penteTerrain ?? 0 };
 }
 
 // ---------------------------------------------------------------------------
@@ -237,6 +319,8 @@ export function programmeDepuisTexte(texte: string): Programme {
   const tN = Number(t.match(/\b[tf]\s?(\d)\b/)?.[1] ?? NaN);
   let chambres = nombreDe(t.match(/(\d|un|une|deux|trois|quatre|cinq|six)\s+chambres?/)?.[1]);
   const studio = /studio/.test(t) || tN === 1;
+  const rPlus0 = Number(t.match(/\br\s*\+\s*(\d)/)?.[1] ?? NaN);
+  if (!Number.isFinite(chambres) && rPlus0 >= 2) chambres = Math.min(6, 2 * rPlus0);
   if (!Number.isFinite(chambres)) chambres = studio ? 0 : Number.isFinite(tN) ? Math.max(1, tN - 1) : surface ? Math.max(1, Math.min(5, Math.round((surface - 35) / 22))) : 2;
   const sde = nombreDe(t.match(/(\d|un|une|deux|trois)\s+salles? d.?eau|(\d|deux|trois)\s+salles? de bains?/)?.slice(1).find(Boolean)) || (chambres >= 4 ? 2 : 1);
   const ouverte = studio || cuisineOuverteDemandee(texte);
@@ -256,12 +340,28 @@ export function programmeDepuisTexte(texte: string): Programme {
     pieces[0].surface = Math.max(studio ? 14 : 18.5, Math.round(vie));
   }
   const orient = (mot: string) => (ORIENTATIONS as readonly string[]).find((o) => new RegExp(`${mot}[^.]{0,25}\\b(au |a l.|plein )?${o}\\b`).test(t)) as Orientation | undefined;
+  // V2 : étages, toiture, balcons, forme, pente du terrain
+  const rPlus = Number(t.match(/\br\s*\+\s*(\d)/)?.[1] ?? NaN);
+  const etages = Number.isFinite(rPlus) ? rPlus : /(\d|un|deux|trois)\s+etages?/.test(t) ? nombreDe(t.match(/(\d|un|deux|trois)\s+etages?/)![1]) : /\ba etage|duplex|un etage/.test(t) ? 1 : 0;
+  const forme = formeToitDe(t.match(/(toiture|toit)[^.,]{0,40}/)?.[0]) ?? (/toit plat|toiture.?terrasse/.test(t) ? "terrasse" : undefined);
+  const couverture = couvertureDe(t.match(/(tole|tuiles?|bac alu|bardeaux|vegetal\w*|ondulee)/)?.[0]);
+  const terrasse = /terrasse accessible|toiture.?terrasse accessible|toit.?terrasse accessible/.test(t);
+  const balcons = /balcons?/.test(t) ? Math.max(1, nombreDe(t.match(/(\d|un|deux|trois)\s+balcons?/)?.[1]) || 1) : 0;
+  const pente = Number(t.match(/pente (?:de |d.environ )?(\d{1,2}(?:[.,]\d)?)\s*%/)?.[1]?.replace(",", ".") ?? NaN);
+  // à l'étage, un WC en plus et une salle d'eau par étage de chambres
+  if (etages > 0 && !pieces.some((x) => x.type === "wc")) pieces.push({ type: "wc" });
   return {
-    nom: studio ? "Studio" : `Maison ${chambres} chambre${chambres > 1 ? "s" : ""}`,
+    nom: studio ? "Studio" : `Maison ${etages ? `R+${etages} ` : ""}${chambres} chambre${chambres > 1 ? "s" : ""}`,
     message: "Programme déduit de votre texte (sans IA).",
     pieces,
     sejour: orient("sejour") ?? orient("salon"),
     entree: orient("entree"),
     meuble: /meubl/.test(t),
+    niveaux: etages || undefined,
+    toiture: forme || couverture || terrasse ? { type: terrasse ? "terrasse" : forme, couverture, accessible: terrasse || undefined } : undefined,
+    terrasse: terrasse || undefined,
+    balcons: balcons || undefined,
+    forme: /\ben l\b|plan en l|forme de l|en forme d.l/.test(t) ? "L" : undefined,
+    penteTerrain: Number.isFinite(pente) ? pente : /terrain en pente|en pente/.test(t) ? 8 : undefined,
   };
 }

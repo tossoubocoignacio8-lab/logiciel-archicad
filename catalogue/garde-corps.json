@@ -1,0 +1,29 @@
+{
+  "_commentaire": "Garde-corps et mains courantes. remplissage : barreaux (espacement en m), verre, cables, plein (mur bahut, acrotère, panneaux), claustra, lisses (déconseillé avec des enfants), aucun (main courante seule). escaladable : vrai si des éléments horizontaux permettent de grimper.",
+  "types": [
+    { "id": "gc-barreaudage-metal", "nom": "Barreaudage vertical en métal", "categorie": "Métal", "remplissage": "barreaux", "espacement": 0.1, "materiau": "acier", "couleur": "#2f3439", "epaisseur": 0.04, "mainCourante": true, "escaladable": false, "usages": ["escalier-interieur", "escalier-exterieur", "tremie", "mezzanine", "balcon", "loggia", "terrasse", "coursive", "rampe"] },
+    { "id": "gc-fer-forge", "nom": "Fer forgé décoratif", "categorie": "Métal", "remplissage": "barreaux", "espacement": 0.1, "materiau": "acier", "couleur": "#1f2326", "epaisseur": 0.05, "mainCourante": true, "escaladable": false, "decor": true, "usages": ["escalier-interieur", "escalier-exterieur", "balcon", "loggia", "terrasse"] },
+    { "id": "gc-verre-main-courante", "nom": "Verre feuilleté avec main courante", "categorie": "Verre", "remplissage": "verre", "materiau": "verre", "couleur": "#9fd3f0", "epaisseur": 0.02, "mainCourante": true, "escaladable": false, "usages": ["escalier-interieur", "tremie", "mezzanine", "balcon", "terrasse", "coursive"] },
+    { "id": "gc-verre-sans-main-courante", "nom": "Verre feuilleté sans main courante", "categorie": "Verre", "remplissage": "verre", "materiau": "verre", "couleur": "#9fd3f0", "epaisseur": 0.025, "mainCourante": false, "escaladable": false, "usages": ["tremie", "mezzanine", "balcon", "terrasse"] },
+    { "id": "gc-cables-inox", "nom": "Câbles inox tendus", "categorie": "Métal", "remplissage": "cables", "espacement": 0.1, "materiau": "acier", "couleur": "#a9b1b8", "epaisseur": 0.04, "mainCourante": true, "escaladable": true, "usages": ["escalier-interieur", "mezzanine", "balcon", "terrasse", "coursive"] },
+    { "id": "gc-bois", "nom": "Garde-corps en bois (barreaux)", "categorie": "Bois", "remplissage": "barreaux", "espacement": 0.1, "materiau": "bois-iroko", "couleur": "#8a5a30", "epaisseur": 0.05, "mainCourante": true, "escaladable": false, "usages": ["escalier-interieur", "tremie", "mezzanine", "balcon", "loggia"] },
+    { "id": "gc-mur-bahut", "nom": "Mur bahut maçonné", "categorie": "Maçonnerie", "remplissage": "plein", "materiau": "parpaing", "couleur": "#e8e4dc", "epaisseur": 0.15, "mainCourante": false, "escaladable": false, "usages": ["escalier-exterieur", "balcon", "loggia", "terrasse", "coursive"] },
+    { "id": "gc-acrotere-beton", "nom": "Acrotère en béton", "categorie": "Maçonnerie", "remplissage": "plein", "materiau": "beton", "couleur": "#d9d4ca", "epaisseur": 0.15, "mainCourante": false, "escaladable": false, "usages": ["terrasse", "balcon"] },
+    { "id": "gc-claustra-beton", "nom": "Claustra béton (motifs ajourés)", "categorie": "Maçonnerie", "remplissage": "claustra", "materiau": "beton", "couleur": "#e2dccf", "epaisseur": 0.1, "mainCourante": false, "escaladable": true, "usages": ["balcon", "loggia", "terrasse", "coursive"] },
+    { "id": "gc-tole-perforee", "nom": "Panneaux en tôle perforée", "categorie": "Métal", "remplissage": "plein", "materiau": "acier", "couleur": "#5e6b73", "epaisseur": 0.04, "mainCourante": true, "escaladable": false, "usages": ["escalier-exterieur", "balcon", "terrasse", "coursive", "rampe"] },
+    { "id": "gc-mixte-maconnerie-metal", "nom": "Mixte : muret maçonné + barreaudage métal", "categorie": "Mixte", "remplissage": "mixte", "espacement": 0.1, "hauteurMuret": 0.5, "materiau": "parpaing", "couleur": "#2f3439", "epaisseur": 0.15, "mainCourante": true, "escaladable": false, "usages": ["balcon", "terrasse", "escalier-exterieur"] },
+    { "id": "gc-lisses-horizontales", "nom": "Lisses horizontales en métal", "categorie": "Métal", "remplissage": "lisses", "espacement": 0.15, "materiau": "acier", "couleur": "#2f3439", "epaisseur": 0.04, "mainCourante": true, "escaladable": true, "usages": ["rampe", "coursive", "terrasse"] },
+    { "id": "gc-main-courante-murale", "nom": "Main courante murale seule", "categorie": "Mains courantes", "remplissage": "aucun", "materiau": "bois-iroko", "couleur": "#8a5a30", "epaisseur": 0.05, "mainCourante": true, "escaladable": false, "mural": true, "usages": ["escalier-interieur", "escalier-exterieur", "rampe"] }
+  ],
+  "usages": [
+    { "id": "escalier-interieur", "nom": "Escalier intérieur" },
+    { "id": "escalier-exterieur", "nom": "Escalier extérieur" },
+    { "id": "tremie", "nom": "Trémie" },
+    { "id": "mezzanine", "nom": "Mezzanine" },
+    { "id": "balcon", "nom": "Balcon" },
+    { "id": "loggia", "nom": "Loggia" },
+    { "id": "terrasse", "nom": "Toiture-terrasse accessible" },
+    { "id": "coursive", "nom": "Coursive" },
+    { "id": "rampe", "nom": "Rampe" }
+  ]
+}

@@ -72,9 +72,13 @@ const NOMS: Record<Famille, [string, "m" | "f"]> = {
   mobilier: ["Meuble", "m"],
   cotes: ["Cote", "f"],
   textes: ["Texte", "m"],
+  escaliers: ["Escalier", "m"],
+  gardeCorps: ["Garde-corps", "m"],
+  luminaires: ["Luminaire", "m"],
+  rampes: ["Rampe", "f"],
 };
 const accord = (genre: "m" | "f", mot: string) => (genre === "f" ? mot + "e" : mot);
-const FAMILLES_SUIVIES: Famille[] = ["murs", "portes", "fenetres", "pieces", "mobilier", "dalles", "cotes", "textes"];
+const FAMILLES_SUIVIES: Famille[] = ["murs", "portes", "fenetres", "pieces", "mobilier", "dalles", "cotes", "textes", "escaliers", "gardeCorps", "luminaires", "rampes"];
 
 /** Nom lisible d'un changement entre deux états (« Mur ajouté », « 3 éléments supprimés »...) */
 export function decrireChangement(avant: Projet, apres: Projet): string {

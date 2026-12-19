@@ -17,6 +17,7 @@
     "dxf-writer": "^1.18.4",
     "fflate": "^0.8.3",
     "next": "16.4.6",
+    "polygon-clipping": "^0.15.7",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "^0.0.1",

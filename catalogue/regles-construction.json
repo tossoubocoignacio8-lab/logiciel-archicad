@@ -1,0 +1,87 @@
+{
+  "_commentaire": "Valeurs réglementaires et usuelles PAR DÉFAUT (modifiables). Unités : mètres, pourcentages (%) ou nombres. Un projet peut les remplacer dans l'onglet Niveaux → Règles. À adapter aux règles locales (DTU, normes nationales, règlement d'urbanisme).",
+  "niveaux": {
+    "hauteurEtage": 2.8,
+    "epaisseurDalle": 0.16,
+    "fauxPlafond": 0,
+    "hauteurSousSol": 2.5,
+    "hauteurVideSanitaire": 0.8,
+    "altitudeTerrainNaturel": -0.2,
+    "nombreMaxEtages": 5
+  },
+  "escaliers": {
+    "hauteurMarcheMin": 0.16,
+    "hauteurMarcheMax": 0.18,
+    "hauteurMarcheCible": 0.17,
+    "gironMin": 0.25,
+    "gironMax": 0.3,
+    "blondelMin": 0.6,
+    "blondelMax": 0.64,
+    "echappeeMin": 2.0,
+    "largeurMinMaison": 0.9,
+    "largeurMinCollectif": 1.2,
+    "hauteurMainCourante": 0.9,
+    "nombreMaxMarchesSansPalier": 18
+  },
+  "gardeCorps": {
+    "hauteurMin": 1.0,
+    "hauteurMinAvecMurBahutEpais": 0.8,
+    "espacementBarreauxMax": 0.11,
+    "hauteurChuteExigeant": 1.0,
+    "hauteurAcrotereAccessible": 1.0,
+    "hauteurAcrotereNonAccessible": 0.3,
+    "enfantsPresents": true
+  },
+  "toitures": {
+    "debord": 0.6,
+    "penteDefaut": 30,
+    "penteTerrasseMin": 1,
+    "penteTerrasseMax": 2,
+    "surfaceParDescente": 60,
+    "espacementFermes": 3.0,
+    "espacementPannes": 1.2,
+    "penteMinParCouverture": {
+      "tole-bac": 10,
+      "tole-ondulee": 15,
+      "bac-alu": 7,
+      "tuile-terre-cuite": 30,
+      "tuile-beton": 30,
+      "bardeaux": 25,
+      "dalle": 1,
+      "vegetalisee": 1
+    },
+    "penteMaxParCouverture": {
+      "dalle": 5,
+      "vegetalisee": 35
+    }
+  },
+  "pentes": {
+    "rampePMRMax": 5,
+    "rampePMRMaxCourte": 8,
+    "rampePMRLongueurCourte": 2.0,
+    "rampePMRLongueurMaxSansPalier": 10,
+    "rampePMRLongueurPalier": 1.4,
+    "rampePMRLargeurMin": 1.2,
+    "rampeGarageMax": 18,
+    "ecoulementTerrasse": 1.5,
+    "ecoulementSolsExterieurs": 2,
+    "talusPente": 67,
+    "hauteurSoutenementMin": 0.4,
+    "seuilExterieur": 0.15
+  },
+  "eclairage": {
+    "pointsMinParPiece": 1,
+    "luxSejour": 150,
+    "luxCuisine": 300,
+    "luxChambre": 100,
+    "luxSalleEau": 200,
+    "luxCirculation": 100,
+    "lumieresReellesBasse": 2,
+    "lumieresReellesMoyenne": 6,
+    "lumieresReellesHaute": 12
+  },
+  "structure": {
+    "toleranceAlignement": 0.05,
+    "porteAFauxMax": 0.3
+  }
+}

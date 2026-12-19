@@ -26,6 +26,8 @@ import {
   surfacePolygone,
 } from "../modele/geometrie";
 import { dessinerMesures, emprise, repereDe } from "./mesures";
+import { dessinerFantome, dessinerV2 } from "./plan-v2";
+import { niveauActif } from "../niveaux";
 import {
   coinsSolide,
   couchesDuMur,
@@ -128,8 +130,12 @@ function motifs(projet: Projet, pal: PalettePlan): string {
  * Dessine le contenu du plan (sans balise <svg>).
  * `tailleTexte` : hauteur des textes en mètres (à adapter au zoom).
  */
-export function dessinerPlan(projet: Projet, tailleTexte = 0.28, pal: PalettePlan = PALETTE_PAPIER): string {
+export function dessinerPlan(projet: Projet, tailleTexte = 0.28, pal: PalettePlan = PALETTE_PAPIER, options: { complet?: Projet; fantome?: boolean } = {}): string {
   const parties: string[] = [motifs(projet, pal)];
+  const complet = options.complet ?? projet;
+  const niveauId = niveauActif(projet).id;
+  // calque fantôme du niveau inférieur (alignement des murs et poteaux)
+  if (options.fantome) parties.push(dessinerFantome(complet, niveauId, pal));
   const ep = pal.epaisseur;
   const trait = 0.015 * ep; // trait fin standard
 
@@ -202,6 +208,9 @@ export function dessinerPlan(projet: Projet, tailleTexte = 0.28, pal: PalettePla
 
   // 6. Objets en hauteur (luminaires...) en pointillés, au-dessus de tout
   for (const m of meublesHauts) parties.push(dessinerMeuble(m, pal, true));
+
+  // 6 bis. Éléments V2 : trémies, rampes, escaliers, garde-corps, flèches de pente, luminaires
+  parties.push(dessinerV2(projet, complet, niveauId, tailleTexte, pal));
 
   // 7. Noms et surfaces des pièces (avec un halo pour rester lisibles sur les meubles)
   for (const piece of projet.pieces) {
@@ -440,7 +449,7 @@ export function planSVGExport(projet: Projet, o: OptionsExport = { mesures: true
   const contenu = `
 <rect x="${n(x0)}" y="${n(y0)}" width="${n(L)}" height="${n(H)}" fill="#ffffff"/>
 <text x="${n(x0 + 0.5)}" y="${n(titreY)}" font-size="0.45" font-family="${POLICE}" font-weight="700" fill="#1e2a36">${echapper(projet.nom)}</text>
-<text x="${n(x0 + 0.5)}" y="${n(titreY + 0.45)}" font-size="0.24" font-family="${POLICE}" fill="#4b5a69">Plan du ${echapper(projet.niveaux[0]?.nom ?? "niveau")} · surface des pièces ${formatM(surface, 1)} m² · Ossature</text>
+<text x="${n(x0 + 0.5)}" y="${n(titreY + 0.45)}" font-size="0.24" font-family="${POLICE}" fill="#4b5a69">Plan du ${echapper(niveauActif(projet).nom ?? "niveau")} · surface des pièces ${formatM(surface, 1)} m² · Ossature</text>
 ${dessinerPlan(projet)}
 ${avecMesures ? dessinerMesures(projet, { ensemble: true, detail: !!o.detail, pieces: !!o.pieces }, 0.28, { cote: "#4b5a69", coteEnsemble: "#1e2a36", fond: "#ffffff", texte: "#1e2a36", police: POLICE }) : ""}
 ${avecMesures ? `<g transform="translate(${n(minX)},${n(basY)})">
