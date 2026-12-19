@@ -277,7 +277,7 @@ function extrasV2(p: Programme): Pick<ProgrammeNormalise, "niveaux" | "escalier"
   }
   const esc = p.escalier?.type;
   const escalier = esc && /^escalier-/.test(esc) ? esc : esc && /colima|helico/.test(sansAccent(esc)) ? "escalier-helicoidal" : esc && /droit/.test(sansAccent(esc)) ? "escalier-droit" : esc && /\bl\b|quart/.test(sansAccent(esc)) ? "escalier-l-palier" : "escalier-demi-tournant";
-  return { niveaux, escalier, toiture, balcons: p.balcons ?? 0, terrasse, forme: p.forme ?? "rectangle", eclairage: p.eclairage ?? niveaux > 0, penteTerrain: p.penteTerrain ?? 0 };
+  return { niveaux, escalier, toiture, balcons: p.balcons ?? 0, terrasse, forme: p.forme ?? "rectangle", eclairage: p.eclairage ?? true, penteTerrain: p.penteTerrain ?? 0 };
 }
 
 // ---------------------------------------------------------------------------

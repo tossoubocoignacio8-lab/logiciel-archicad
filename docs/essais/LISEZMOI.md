@@ -45,3 +45,24 @@ qualité Basse ≈ 30 images/s en rotation continue ; projet d'exemple : 18 appe
 31 planches A3 (index, architecture, plans techniques indicatifs, finitions, perspectives 3D, surfaces, métré,
 devis estimatif de 17,4 millions de FCFA imprévus compris avec les prix par défaut, notice). Génération des planches :
 0,7 s ; perspectives 3D : quelques secondes en rendu logiciel. PDF vectoriel de 440 ko.
+
+## Version 2 — bâtiments à étages, escaliers, garde-corps, toitures, éclairage, pentes
+
+Projets produits **par le générateur, sans IA** (`programmeDepuisTexte` puis `genererPlan`, 1re variante), à partir
+des trois exemples de la demande ; chacun sort avec **0 erreur** au rapport de vérification. Captures prises dans
+Chromium sans carte graphique (rendu logiciel SwiftShader, qualité Basse automatique, 13 à 20 images par seconde
+même pour le R+2 dans ces conditions défavorables).
+
+| Fichier | Contenu |
+|---|---|
+| `v2-r1-4-chambres-terrasse.json` | « R+1 de 4 chambres avec balcon et toiture-terrasse accessible » (projet à recharger avec « Ouvrir ») |
+| `v2-r2-en-L-4-versants.json` | « R+2 en L avec toiture 4 versants en tôle » |
+| `v2-terrain-pente-8.json` | « maison sur terrain en pente de 8 % » (rampe PMR, talus, terrassement) |
+| `v2-r2-vue-eclatee.png` | Le R+2 en L en **vue éclatée** (bouton « Éclater ») : RDC, R+1, R+2 et la toiture écartés |
+| `v2-toiture-4-versants-plan-en-L.png` | Toiture 4 versants sur plan en L : arêtiers, noue, débords de 60 cm, descentes |
+| `v2-toiture-terrasse-accessible.png` | Toiture-terrasse accessible : garde-corps à barreaudage à 1,00 m, édicule d'escalier, balcon |
+| `v2-toiture-papillon.png` | Toiture papillon en bac aluminium (R+1) |
+| `v2-escalier-garde-corps.png` | Escalier quart tournant, main courante et **garde-corps de trémie** (RDC isolé) |
+| `v2-mode-nuit.png` | Mode **Nuit** : lumières intérieures, halos, appliques et bornes de jardin |
+| `v2-terrain-en-pente.png` | Terrain en pente de 8 % : plateforme, talus, rampe d'accès avec main courante |
+| `v2-plan-niveaux.png` | Plan 2D du R+1 avec le sélecteur de niveau et le niveau inférieur en transparence |

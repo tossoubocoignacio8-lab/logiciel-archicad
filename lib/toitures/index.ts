@@ -448,7 +448,8 @@ export function calculerPartie(
   }
   const faitageX = t.faitage === "x" || (t.faitage === "auto" && bb.x1 - bb.x0 >= bb.y1 - bb.y0);
   // découpage du contour extérieur (débords compris), égout à zArase - pente × débord
-  const z0 = terrasse ? zDalle : zArase - sPente * deb;
+  // papillon et sheds : les points bas (noue centrale, pied de chaque dent) passent au-dessus des murs
+  const z0 = terrasse ? zDalle : forme === "papillon" || forme === "sheds" ? zArase + 0.05 : zArase - sPente * deb;
   const famille = forme === "4-pans" || forme === "pyramidale" || forme === "mansarde" ? "maximaux" : forme === "2-pans" || forme === "demi-croupe" ? "ailes" : "partition";
   const rects = decouper(bordPoly, famille, t.faitage);
   const groupes = rects.map((r) => {

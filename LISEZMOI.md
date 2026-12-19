@@ -1,4 +1,4 @@
-# Ossature — atelier d'architecture piloté par l'IA (version 1.6)
+# Ossature — atelier d'architecture piloté par l'IA (version 2)
 
 **Ossature** est un logiciel d'architecture en ligne. On y conçoit un bâtiment
 en 2D et en 3D, **à la main** ou **en le décrivant à l'IA**, qui est le moteur
@@ -64,6 +64,30 @@ qu'on glisse sur le plan, et un **espace de travail personnalisable** (5 thèmes
   **XLSX / CSV** (tableaux) et **IFC enrichi** (toiture, structure indicative, canalisations, fosse) ;
 - une **vérification automatique** avant export (textes qui se chevauchent, cotes illisibles, planches vides,
   éléments hors cadre) ; l'IA n'intervient que pour **rédiger la notice descriptive**, à la demande.
+
+**Nouveau en version 2 — BÂTIMENTS À ÉTAGES** (voir « Étages, escaliers, toitures et éclairage » plus bas) :
+- des **niveaux** (sous-sol, vide sanitaire, RDC, R+1… R+5 et plus, terrasse) avec altitude, hauteur d'étage,
+  épaisseur de dalle et hauteur sous plafond calculée ; un **sélecteur de niveau** toujours visible en 2D, le
+  niveau inférieur en **calque fantôme**, « Dupliquer », « + Au-dessus », « + En dessous » ;
+- en 3D : **tous les niveaux**, **un niveau isolé** ou la **vue éclatée animée** ; un mode **Jour / Nuit** ;
+- un catalogue d'**escaliers** (11 types, 4 matériaux, 4 revêtements) calculés automatiquement (marches, giron,
+  Blondel, échappée) avec **trémie** et **garde-corps de trémie** créés tout seuls ;
+- un catalogue de **garde-corps** (13 types, 9 usages), vérifiés : partout où l'on peut tomber de plus de 1 m,
+  l'oubli est signalé en erreur ;
+- des **toitures par parties** (9 formes dont multi-versants pour les plans en L avec noues et arêtiers,
+  8 couvertures, terrasse accessible ou non, débords, gouttières, charpente indicative) ;
+- un catalogue d'**éclairage** (10 luminaires intérieurs, 8 extérieurs) placé automatiquement et repris dans le
+  **plan électrique** de chaque niveau ;
+- des **pentes** : rampes PMR et de garage, terrain en pente (talus, murs de soutènement, terrassement au métré),
+  flèches de pente dans les plans ;
+- l'IA décrit le **nombre de niveaux**, les pièces de chaque niveau, l'escalier, la toiture, les balcons et
+  l'éclairage ; le générateur en code **empile les niveaux** (escaliers et trémies alignés, structure continue,
+  pièces d'eau superposées) ; façades, coupes, dossier, métré et IFC suivent tous les étages ;
+- toutes les **valeurs réglementaires** sont des valeurs par défaut modifiables, réunies dans
+  `catalogue/regles-construction.json` (et réglables projet par projet dans l'onglet Niveaux).
+
+> Numérotation : ce que la demande appelait « V1.4 » (3D et mesures) est la version **1.5** de ce document,
+> et la « V1.5 » (dossier de plans) est la version **1.6**. Cette version est la **V2** dans les deux cas.
 
 Tout reste **léger** : le générateur dessine et meuble une maison de 150 m² en une demi-seconde environ
 (un peu plus sur un petit ordinateur type Core i3), sans bibliothèque supplémentaire.
@@ -422,6 +446,54 @@ d'un bureau d'études, un permis de construire et le contrôle d'un professionne
 
 Exemple : `docs/essais/dossier-T3-type.pdf` (dossier complet du T3 type, 31 planches A3).
 
+### Étages, escaliers, toitures et éclairage (nouveau en V2)
+
+**Les niveaux.** Le panneau **Niveau** en haut du plan 2D (toujours visible) permet de changer d'étage,
+d'**ajouter un niveau au-dessus** ou **en dessous** et de **dupliquer** le niveau courant (murs, ouvertures,
+pièces, mobilier). La case **Niveau inférieur** affiche l'étage du dessous en transparence pour aligner les murs
+et les poteaux. L'onglet **Niveaux** du panneau de droite (icône des calques) liste les niveaux avec leur
+altitude (référence **±0,00 = sol fini du RDC**), leur hauteur d'étage (2,80 m par défaut), leur dalle (16 cm)
+et la hauteur sous plafond calculée ; on y règle aussi le **terrain** (altitude du terrain naturel, terrain en
+pente avec les altitudes aux 4 angles) et les **règles** (valeurs par défaut modifiables).
+
+**Les escaliers.** Onglet **Escaliers** de la Bibliothèque : droit, quart tournant, deux quarts tournants,
+demi-tournant, en L avec palier, balancé, hélicoïdal, à limon central, à marches suspendues, extérieur
+maçonné, de secours métallique. On le glisse sur le plan : le nombre de marches, la hauteur de marche
+(16 à 18 cm), le giron (25 à 30 cm), la formule de Blondel (60 à 64 cm), l'échappée (≥ 2,00 m) et la largeur
+(≥ 0,90 m) sont calculés selon la hauteur entre les niveaux et affichés dans les propriétés, avec un
+avertissement si une valeur sort de la plage. La **trémie** est découpée dans la dalle du dessus et bordée
+d'un **garde-corps de trémie** ; main courante d'un côté ou des deux.
+
+**Les garde-corps.** Onglet **Garde-corps** : barreaudage métal, fer forgé, verre feuilleté (avec ou sans
+main courante), câbles inox, bois, mur bahut, acrotère béton, claustra, tôle perforée, mixte, main courante
+murale… Hauteur ≥ 1,00 m, barreaux espacés de 11 cm au plus, avertissement pour les lisses horizontales
+(escaladables). La vérification cherche les **chutes de plus de 1 m** (balcon, terrasse accessible, trémie,
+escalier ouvert, rampe) et signale chaque oubli ; l'IA les pose automatiquement dans ses conceptions.
+
+**Les toitures.** Dans les propriétés du projet (ou de chaque **partie** du bâtiment) : monopente,
+2 versants, 4 versants, demi-croupe, pyramidale, mansarde, papillon, sheds, toit plat ou **toiture-terrasse**
+(accessible avec garde-corps ou acrotère ≥ 1,00 m, ou non accessible). Couvertures : bac acier, tôle ondulée,
+bac alu, tuiles terre cuite ou béton, bardeaux, dalle étanchée, toiture végétalisée. Pente en % ou en degrés
+(avec la pente minimale conseillée de chaque couverture), débord de 60 cm par défaut, acrotère, gouttières et
+descentes, charpente bois ou métal schématisée, faux plafond. Sur un plan en L, les **noues et arêtiers** sont
+calculés, et une partie basse adossée à un étage reçoit automatiquement un appentis.
+
+**L'éclairage.** Onglet **Éclairage** : plafonnier, suspension, spot encastré, applique, réglette et ruban LED,
+lampadaire, lampe de chevet, sous-meuble de cuisine, éclairage de marches ; et en extérieur applique, hublot,
+projecteur, borne, spot de sol, lampadaire solaire, éclairage de portail, guirlande. Puissance, couleur
+(chaud, neutre, froid), flux et hauteur de pose sont réglables. Les luminaires apparaissent dans le **plan
+électrique** de chaque niveau du dossier. En 3D, le bouton **Nuit** allume les lumières : quelques lumières
+réelles (les plus puissantes, selon la qualité) et des **halos simulés** pour les autres, pour rester fluide
+sur un Core i3.
+
+**Les pentes.** Rampes PMR (5 % maximum par défaut, paliers de repos tous les 10 m) et de garage, avec
+avertissement si la pente est trop forte ; terrain en pente en 3D avec talus et murs de soutènement simples ;
+déblais et remblais estimés dans le métré ; flèches de pente (en %) sur les terrasses, les cours et le plan de
+toiture.
+
+**En 3D**, la barre en haut à gauche propose **Tous**, **Éclater** (les niveaux s'écartent, animation) et
+**Isoler un niveau**.
+
 ### Exporter
 
 Bouton **Exporter** :
@@ -619,6 +691,18 @@ cas échéant. Même chose en ligne de commande : `/api/etat-ia?essai=zai` (ou `
 | `lib/dossier/` | **Le dossier de plans**, calculé en code : `index.ts` (génération par étapes), `analyse.ts` (pièces, murs porteurs, menuiseries), `toiture.ts`, `structure.ts` (prédimensionnement), `reseaux.ts` (électricité, plomberie, assainissement), `metre.ts` (surfaces, métré, devis), `planche.ts` (formats, échelles, cartouche), `dessin.ts` (traits, hachures, cotes, tableaux), `plan.ts`, `elevation.ts` (façades et coupes, lignes cachées), `planches-*.ts` (une fonction par planche), `verification.ts`, `notice.ts`, `perspectives.ts` (captures 3D), `svg.ts`, `export-pdf.ts`, `export-dxf.ts`, `export-tableaux.ts`. |
 | `catalogue/prix.json` | **Les prix unitaires du devis** (FCFA, à mettre à jour). |
 | `lib/ia/notice.ts`, `app/api/notice/route.ts` | La notice descriptive rédigée par l'IA (côté serveur, à la demande). |
+| `catalogue/escaliers.json`, `garde-corps.json`, `toitures.json`, `eclairage.json` | **Les catalogues V2** (données seules, faciles à enrichir comme le mobilier). |
+| `catalogue/regles-construction.json`, `lib/regles.ts` | **Les règles de construction** (hauteur d'étage, marches, Blondel, échappée, garde-corps, pentes, rampes…), valeurs par défaut modifiables. |
+| `lib/niveaux/` | Niveaux : altitudes, ajout, duplication, vue d'un niveau. |
+| `lib/escaliers/` | Calcul des escaliers (marches, Blondel, échappée), géométrie des 11 types, trémies. |
+| `lib/garde-corps/` | Garde-corps : exigences (chutes > 1 m), oublis, pose automatique, contrôles. |
+| `lib/toitures/` | Toitures par parties : découpage du plan, versants, noues, arêtiers, pignons, gouttières. |
+| `lib/eclairage/` | Luminaires : placement automatique, lumière émise. |
+| `lib/pentes/` | Terrain en pente, terrassement, rampes, flèches de pente. |
+| `lib/generateur/etages.ts` | Le **générateur multi-niveaux** (empilement, escaliers, balcons, terrasses, toiture, éclairage, terrain). |
+| `lib/verification/niveaux.ts` | Vérification multi-niveaux (escaliers, garde-corps, structure, pièces d'eau, pentes, éclairage). |
+| `lib/vues/plan-v2.ts`, `lib/vues/scene3d-v2.ts` | Dessin 2D et 3D des escaliers, garde-corps, luminaires, rampes, toitures et terrain. |
+| `components/PanneauNiveaux.tsx`, `components/ProprietesV2.tsx` | Le sélecteur et l'onglet Niveaux ; les propriétés des escaliers, garde-corps, luminaires, rampes et toitures. |
 | `lib/navigateur.ts` | Sauvegarde automatique et téléchargements. |
 | `tests/` | Tests automatiques (voir plus bas). |
 | `outils/` | Petits outils Python (IfcOpenShell) : vérifier un fichier IFC, ancien prototype. |
@@ -762,7 +846,10 @@ npm test
 → Tests unitaires (modèle, catalogue, vues, IFC, **générateur** : studio de 30 m², T3 de 70 m², maison de
 4 chambres de 150 m², chaque variante sans erreur ; **dossier complet** des 3 programmes types : chaque planche
 existe, aucune erreur de vérification, cotes justes à l'échelle, métré cohérent avec le modèle, exports bien formés ; **graduations des règles** à plusieurs zooms, **cotes au
-centimètre** sur un plan connu de 10 × 8 m, position du **soleil**) puis **tests du relais** avec de faux fournisseurs
+centimètre** sur un plan connu de 10 × 8 m, position du **soleil**), puis les **tests V2** (`tests/v2.ts` : calcul des escaliers
+pour plusieurs hauteurs d'étage, garde-corps obligatoires détectés, 9 formes de toiture sur des plans rectangulaires, en L, T et U
+sans trou ni chevauchement, alignement structurel entre niveaux, rampes, et les 3 exemples « R+1 de 4 chambres avec balcon et
+toiture-terrasse accessible », « R+2 en L avec toiture 4 versants en tôle », « maison sur terrain en pente de 8 % » générés sans erreur), puis **tests du relais** avec de faux fournisseurs
 (`tests/faux-ia.mjs` : épuisé, lent, en panne, JSON invalide, modèle introuvable, et 25 scénarios au hasard).
 
 Le dossier `tests/` contient aussi un **faux serveur Gemini** (`faux-gemini.mjs`) et un test complet dans un
@@ -780,39 +867,42 @@ python outils/verifier_ifc.py mon-projet.ifc
 
 ---
 
-## 5. Ce qui est simplifié dans cette version 1.6
+## 5. Ce qui est simplifié dans cette version 2
 
-- **Un seul niveau** (plain-pied). Le format prévoit déjà plusieurs niveaux.
 - **Jonctions de murs** : chaque mur est prolongé d'une demi-épaisseur à ses extrémités pour fermer les angles (pas de calcul de jonction exact).
 - **Surfaces** : calculées sur le contour de la pièce tel qu'il est dessiné (en général l'axe des murs), et non sur la surface habitable exacte.
 - **Façades et coupe** : dessin en aplats (sans ombres ni perspective), algorithme simple « du plus loin au plus proche ».
 - **Portes, fenêtres et meubles** : volumes simples (boîtes et cylindres), sans texture photo : c'est voulu, pour rester fluide sur un petit ordinateur.
-- **Modèles 3D importés** : couleur unie (textures ignorées), gardés seulement dans le navigateur où ils ont été importés ; boîte englobante dans le plan, les façades et l'IFC.
-- **Vérificateur** : règles de bon sens (dégagements, surfaces, accès), pas une vérification réglementaire complète (PMR, sécurité incendie…). Le « passage de 90 cm » est testé sur une grille de 5 cm. Les corrections automatiques déplacent ou retirent un meuble en dernier recours.
-- **Cotations** : les cotes automatiques (ensemble, chaînes, pièces) suivent le plan ; les chaînes de cotes ne
-  concernent que les murs horizontaux et verticaux (les murs en biais ne sont cotés que dans les cotes posées à la main).
-  Les cotes posées à la main ne suivent pas les murs quand ceux-ci bougent. Les cotes d'une pièce non rectangulaire
-  sont celles de son rectangle englobant (signalées par « ≈ »).
-- **3D** : matériaux par couleur et rugosité (pas de textures photo, sauf le motif des sols dessiné par le logiciel) ;
-  toit simple calculé sur le rectangle englobant du bâtiment (toit plat par défaut si aucun toit n'est réglé) ; façades « N, S, E, O » nommées d'après le haut du plan (pas d'après le nord orienté) ;
-  la visite ne monte pas les marches et traverse le mobilier ; la mesure 3D vise les surfaces (pas d'aimantation sur les angles).
-- **Historique** : gardé pendant la session (il repart de zéro au rechargement de la page) ; la discussion génie civil et l'étude de sol ne sont pas concernées par Annuler.
-- **Génie civil** : réponses indicatives de l'IA, PDF en texte simple (sans images ni tableaux), 6 types de propositions applicables.
-- **Générateur de plans** : maisons de plain-pied **rectangulaires** en bandes (jour / couloir / nuit). Les
-  « voisinages » et le « style » du programme sont lus mais encore peu utilisés ; pas de plan en L, de patio ni
-  d'étage. Quand une pièce est trop petite, certains meubles ne sont pas posés (le message les cite).
-- **Compteurs des IA** : en mémoire du serveur tant qu'Upstash Redis n'est pas ajouté (ils repartent de zéro à
-  chaque redémarrage, et chaque instance de serveur a les siens). La limite par utilisateur repose sur l'adresse IP.
-- **Pas d'escalier** ; le toit (terrasse, 1, 2 ou 4 pans) couvre le rectangle englobant du bâtiment (pas de toit en L ni de noue).
-- **Dossier de plans** : plain-pied seulement ; prédimensionnement forfaitaire (pas de descente de charges ni de
-  calcul béton armé réglementaire) ; réseaux électriques et de plomberie tracés par règles simples (principe) ;
-  plan de situation schématique (pas de fond de carte) ; les façades sont nommées d'après le haut du plan ;
-  le placement automatique des étiquettes décale les textes de quelques millimètres au plus (le reste se règle
-  à la main dans l'aperçu) ; le DXF reprend les traits et textes (sans aplats de couleur ni images).
+- **Modèles 3D importés** : couleur unie (textures ignorées), gardés seulement dans le navigateur où ils ont été importés.
+- **Vérificateur** : règles de bon sens et valeurs par défaut courantes (dégagements, surfaces, accès, escaliers,
+  garde-corps, pentes), pas une vérification réglementaire complète (PMR détaillé, sécurité incendie…).
+  L'alignement structurel compare les murs porteurs (≥ 15 cm) et les poteaux d'un niveau à ceux du dessous ;
+  il ne calcule pas les poutres ni les charges.
+- **Cotations** : les chaînes de cotes ne concernent que les murs horizontaux et verticaux ; les cotes posées à la
+  main ne suivent pas les murs quand ceux-ci bougent.
+- **3D** : matériaux par couleur et rugosité ; façades « N, S, E, O » nommées d'après le haut du plan ; la visite
+  ne monte pas les escaliers ; en mode Nuit, seules quelques lumières sont réelles (2 en qualité Basse), les autres
+  sont des halos ; les ombres des lampes ne sont pas calculées.
+- **Escaliers** : géométrie schématique (marches en volumes simples, limons et mains courantes en barres) ; le
+  balancement des marches dansantes suit une règle simple ; l'escalier est posé et orienté à la main (pas de
+  rotation libre de chaque volée).
+- **Toitures** : les plans en L sont découpés en rectangles (noues et arêtiers exacts pour les angles droits) ;
+  un plan quelconque (murs en biais) est approché par ses rectangles ; la charpente est indicative (fermes et pannes
+  à espacement fixe, sans calcul) ; la pente d'écoulement des terrasses est dessinée par des flèches (la dalle
+  reste plane en 3D).
+- **Terrain en pente** : plan incliné ou gauche défini par 4 altitudes, talus à pente fixe, un mur de soutènement
+  droit par côté si la différence dépasse le seuil ; terrassement estimé sur une grille.
+- **Générateur de plans** : maisons rectangulaires ou en L (pas encore de T ni de U générés automatiquement,
+  même si les toitures et la vérification savent les traiter) ; escalier quart tournant ou droit par défaut,
+  placé près de l'entrée ; quand une pièce est trop petite, certains meubles ne sont pas posés (le message les cite).
+- **Compteurs des IA** : en mémoire du serveur tant qu'Upstash Redis n'est pas ajouté. La limite par utilisateur repose sur l'adresse IP.
+- **Dossier de plans** : un plan par niveau, électricité par niveau, façades et coupes multi-niveaux ; plomberie et
+  assainissement restent dessinés pour le rez-de-chaussée (les pièces d'eau d'étage sont superposées autant que
+  possible) ; prédimensionnement forfaitaire (pas de descente de charges) ; plan de situation schématique.
 - **Sauvegarde** uniquement dans le navigateur (et export .json manuel).
 
 ## 6. Feuille de route
 
-- **V2** : plusieurs étages, toits en pente, escaliers, cotes des murs en biais, sauvegarde en ligne (comptes utilisateurs), modèles 3D importés partagés entre ordinateurs.
-- **V3** : (planches mises en page, nomenclatures, métrés et devis : faits en 1.6) dossier pour plusieurs niveaux, fond de carte du plan de situation, rendus réalistes.
+- **V2** : (étages, escaliers, garde-corps, toitures variées, éclairage, pentes : faits) ; reste : cotes des murs en biais, sauvegarde en ligne (comptes utilisateurs), modèles 3D importés partagés entre ordinateurs.
+- **V3** : (planches, métrés et devis : faits en 1.6 ; dossier multi-niveaux : fait en V2) plomberie d'étage, plans en T et en U générés, fond de carte du plan de situation, rendus réalistes.
 - **V4** : vérification réglementaire plus poussée (accessibilité PMR, réglementation thermique, sécurité incendie), descente de charges détaillée.
