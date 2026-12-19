@@ -261,6 +261,8 @@ export const REGLAGES = {
   /** Durée de vie d'une réponse en cache (une demande identique ne rappelle pas l'IA) */
   cacheSecondes: 24 * 3600,
   /** Limite douce par utilisateur (adresse IP) et par jour */
+  /** Au plus N requêtes IA par minute et par adresse IP, toutes routes IA confondues (lib/securite.ts) */
+  limiteParMinute: 12,
   limiteParJour: { conception: 40, retouche: 60, discussion: 80, meuble: 30, notice: 20 } as Record<Tache, number>,
   /** Taille maximale des réponses (tokens) */
   tokensMax: { conception: 4000, retouche: 12000, discussion: 2500, meuble: 2000, notice: 4000 } as Record<Tache, number>,

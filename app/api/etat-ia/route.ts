@@ -19,6 +19,7 @@
 import { listerModeles, appelerGemini, appelerOpenAI } from "@/lib/ia/clients";
 import { FOURNISSEURS, MODELES, REGLAGES, ROUTES, aUneCle, fournisseurDe, type Modele } from "@/lib/ia/config";
 import { ErreurIA } from "@/lib/ia/erreurs";
+import { garderRouteIA } from "@/lib/securite";
 import { compterUtilisateur, rapportEtat, reinitialiserSuivi, utilisateurDe } from "@/lib/ia/suivi";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,11 @@ export const maxDuration = 120;
 
 export async function GET(requete: Request) {
   const url = new URL(requete.url);
+  // les essais et catalogues appellent les fournisseurs : mêmes protections que les routes IA
+  if (url.searchParams.get("essai") || url.searchParams.get("catalogues")) {
+    const refus = await garderRouteIA(requete, { adresseTapee: true });
+    if (refus) return refus;
+  }
   const etat = await rapportEtat();
   const res: Record<string, unknown> = { ...etat, routes: ROUTES, methodeConception: REGLAGES.methodeConception, limiteParJour: REGLAGES.limiteParJour, maintenant: new Date().toISOString() };
 

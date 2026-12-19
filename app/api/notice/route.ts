@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { garderRouteIA } from "@/lib/securite";
 import { messageErreur } from "@/lib/ia/moteur";
 import { redigerNotice } from "@/lib/ia/notice";
 import { utilisateurDe } from "@/lib/ia/suivi";
@@ -15,6 +16,8 @@ export const dynamic = "force-dynamic";
 const RequeteSchema = z.object({ projet: ProjetSchema });
 
 export async function POST(requete: Request) {
+  const refus = await garderRouteIA(requete);
+  if (refus) return refus;
   let corps: unknown;
   try {
     corps = await requete.json();

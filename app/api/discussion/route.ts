@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { garderRouteIA } from "@/lib/securite";
 import { demanderGenieCivil } from "@/lib/ia/genie-civil";
 import { messageErreur } from "@/lib/ia/moteur";
 import { utilisateurDe } from "@/lib/ia/suivi";
@@ -19,6 +20,8 @@ const RequeteSchema = z.object({
 });
 
 export async function POST(requete: Request) {
+  const refus = await garderRouteIA(requete);
+  if (refus) return refus;
   let corps: unknown;
   try {
     corps = await requete.json();

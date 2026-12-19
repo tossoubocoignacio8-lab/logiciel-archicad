@@ -10,12 +10,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "tsc --noEmit",
-    "test": "tsx tests/unitaires.ts && tsx tests/v2.ts && tsx tests/surfaces.ts && tsx tests/dossier.ts && NODE_OPTIONS=--conditions=react-server tsx tests/relais.ts",
+    "test": "tsx tests/unitaires.ts && tsx tests/v2.ts && tsx tests/surfaces.ts && tsx tests/dossier.ts && NODE_OPTIONS=--conditions=react-server tsx tests/relais.ts && NODE_OPTIONS=--conditions=react-server tsx tests/securite.ts",
     "test:relais": "NODE_OPTIONS=--conditions=react-server tsx tests/relais.ts"
   },
   "dependencies": {
     "dxf-writer": "^1.18.4",
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "next": "16.4.6",
     "polygon-clipping": "^0.15.7",
     "react": "19.3.1",
@@ -26,10 +26,10 @@
   },
   "devDependencies": {
     "@types/node": "22.20.7",
-    "@types/react": "19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "19.3.0",
     "@types/three": "0.187.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "5.9.3"
   }
 }
