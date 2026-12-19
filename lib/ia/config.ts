@@ -177,7 +177,7 @@ export const MODELES: Modele[] = [
     ids: ["qwen/qwen3.8-27b", "qwen/qwen3-32b"],
     requetesParMinute: 30,
     requetesParJour: 1000,
-    tokensParMinute: 8000,
+    tokensParMinute: 7000, // limite réelle d'entrée annoncée par Groq (erreur 413 du 19/12/2026)
     tokensParJour: 200_000,
     extra: { reasoning_format: "hidden" },
     json: true,

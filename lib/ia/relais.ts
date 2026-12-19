@@ -123,7 +123,7 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
   const etats = await etatsModeles(avecCle);
   // Taille de réponse prévue : une retouche ne renvoie que les changements (quelques centaines de tokens), pas le plafond.
   // (Réserver le plafond de 12 000 tokens écartait Groq et ses 8 000 tokens par minute pour chaque retouche.)
-  const entree = estimerTokens(consigne + message);
+  const entree = Math.ceil(estimerTokens(consigne + message) * 1.25); // marge : le JSON (chiffres) compte plus de tokens que du texte
   const sortiePrevue = tache === "retouche" ? 2500 : REGLAGES.tokensMax[tache]; // retouche : seulement les changements
   const tokensPrevus = entree + sortiePrevue;
   /** Plafond de réponse envoyé au modèle : ce qui tient dans sa limite par minute (sans descendre sous la sortie prévue) */

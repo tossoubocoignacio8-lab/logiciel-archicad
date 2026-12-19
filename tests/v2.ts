@@ -14,6 +14,7 @@ import { oublisGardeCorps, controlerGardeCorps } from "../lib/garde-corps";
 import { verifierV2 } from "../lib/verification/niveaux";
 import { calculerRampe, terrassement } from "../lib/pentes";
 import { genererIFC } from "../lib/export/ifc";
+import { decrirePieces } from "../lib/ia/aide-retouche";
 
 let echecs = 0;
 const ok = (condition: boolean, nom: string) => {
@@ -151,6 +152,11 @@ ok(!douce.avertissements.some((a) => a.startsWith("Pente")), "rampe PMR de 4,2 %
 console.log("\n— Export IFC multi-niveaux");
 const ifc = genererIFC(r1);
 ok((ifc.match(/IFCBUILDINGSTOREY\(/g) ?? []).length >= 2 && ifc.includes("IFCSTAIR(") && ifc.includes("IFCRAILING(") && ifc.includes("IFCLIGHTFIXTURE("), "IFC : étages, escaliers, garde-corps et luminaires");
+
+// ---------------------------------------------------------------------------
+console.log("\n— Repères joints aux retouches de l'IA");
+const reperes = decrirePieces(r1).split("\n");
+ok(reperes.length === r1.pieces.length && reperes.filter((l) => /« Chambre/.test(l)).every((l) => /murs extérieurs [\w-]+ \((nord|sud|est|ouest)\) de \d/.test(l)), `chaque chambre : murs extérieurs avec orientation et portion (${reperes.find((l) => /Chambre/.test(l))?.slice(0, 90)}…)`);
 
 console.log(echecs ? `\n${echecs} test(s) V2 en échec` : "\nTous les tests V2 passent");
 process.exit(echecs ? 1 : 0);

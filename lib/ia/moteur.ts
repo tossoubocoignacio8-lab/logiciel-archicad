@@ -19,6 +19,7 @@ import "server-only";
 import { ErreurIA } from "./erreurs";
 import { appelerAvecRelais, lireJSON, type InfoIA } from "./relais";
 import { REGLAGES } from "./config";
+import { decrirePieces } from "./aide-retouche";
 import { corrigerPlan, verifierPlan, type OptionsVerification, type Rapport } from "../verification";
 import { ProjetSchema, verifierProjet, type Projet, type Selection } from "../modele/schema";
 import { migrerProjet, recadrerOuvertures } from "../modele/operations";
@@ -282,6 +283,9 @@ Réponds uniquement avec le JSON, sans texte autour.
 CATALOGUE :
 ${resumeCataloguePourIA(true)}`;
 
+/** En-tête des repères calculés en code (voir aide-retouche.ts) */
+const REPERES = `REPÈRES DES PIÈCES (calculés, fiables) : pour chaque pièce, les murs qui la bordent et la portion du mur qui la touche, en « position » depuis le début du mur. Une ouverture de largeur L dans cette pièce a sa « position » (centre) entre début + L/2 + 0,1 et fin − L/2 − 0,1 de la portion.`;
+
 const FAMILLES_MODIFIABLES = ["murs", "portes", "fenetres", "dalles", "pieces", "mobilier", "luminaires", "escaliers", "gardeCorps", "rampes", "niveaux"] as const;
 
 /**
@@ -432,6 +436,7 @@ export async function genererProjet(d: DemandeIA, utilisateur?: string): Promise
   let message = `DEMANDE DE L'UTILISATEUR :\n${d.demande.trim()}\n`;
   if (d.mode === "modifier" && d.projet) {
     message += `\nPROJET ACTUEL (à modifier) :\n${JSON.stringify(compacter(d.projet, d.demande))}\n`;
+    message += `\n${REPERES}\n${decrirePieces(d.projet)}\n`;
     if (d.selection) message += `\nÉLÉMENT SÉLECTIONNÉ : ${d.selection.famille} « ${d.selection.id} »\n`;
   } else {
     message += `\nConçois un nouveau projet complet à partir de zéro.\n`;
@@ -516,7 +521,7 @@ export async function peaufiner(projet: Projet, d: DemandeIA, debut: number): Pr
     if (finTotale - Date.now() < 45_000) break;
     const erreurs = rapport.problemes.filter((p) => p.gravite === "erreur").map((p) => p.message);
     const message =
-      `PROJET ACTUEL (à corriger) :\n${JSON.stringify(compacter(c.projet))}\n\n` +
+      `PROJET ACTUEL (à corriger) :\n${JSON.stringify(compacter(c.projet))}\n\n${REPERES}\n${decrirePieces(c.projet)}\n\n` +
       `ERREURS DU VÉRIFICATEUR À CORRIGER :\n- ${erreurs.slice(0, 15).join("\n- ")}\n` +
       `Corrige UNIQUEMENT ces erreurs en changeant le moins de choses possible (garde les identifiants) : renvoie seulement les changements.`;
     try {
