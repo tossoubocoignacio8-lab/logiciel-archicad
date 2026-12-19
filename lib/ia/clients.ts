@@ -48,6 +48,9 @@ function erreurHTTP(f: Fournisseur, id: string, statut: number, corps: string): 
   if (statut === 429) {
     // OpenRouter : modèle gratuit saturé chez son hébergeur (pas notre quota) → autre modèle gratuit
     if (f.id === "openrouter" && /provider returned error|rate-limited upstream/.test(t)) return new ErreurIA("surcharge", `${quoi} (hébergeur du modèle saturé)`, undefined, true);
+    // Z.ai : modèle payant sans crédit (« insufficient balance ») ou serveur surchargé (« overloaded »)
+    if (/insufficient balance|no resource package|recharge/.test(t)) return new ErreurIA("credit", `${quoi} (modèle payant)`);
+    if (/overloaded/.test(t)) return new ErreurIA("surcharge", `${quoi} (serveur surchargé)`, undefined, true);
     if (/per ?day|daily|perday|per-day|tokens per day|requests per day|tpd|rpd|free-models-per-day|quota exceeded for today/.test(t)) return new ErreurIA("quota_jour", quoi);
     const attente = corps.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/) ?? corps.match(/try again in (\d+(?:\.\d+)?)s/i);
     return new ErreurIA("limite_minute", quoi, attente ? Math.ceil(Number(attente[1])) : 60, true);

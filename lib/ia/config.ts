@@ -64,7 +64,7 @@ export const FOURNISSEURS: Fournisseur[] = [
     base: "https://api.z.ai/api/paas/v4",
     cle: "ZAI_API_KEY",
     renouvellementUTC: 16, // minuit à Pékin
-    remarque: "GLM-4.7-Flash gratuit ; une seule requête à la fois (file d'attente).",
+    remarque: "GLM-4.7-Flash gratuit ; une seule requête à la fois (file d'attente). Souvent surchargé (décembre 2026) : placé en dernier.",
   },
   {
     id: "nvidia",
@@ -116,25 +116,30 @@ export const MODELES: Modele[] = [
     cle: "zai-glm-flash",
     fournisseur: "zai",
     nom: "GLM-4.7-Flash",
+    // seul modèle gratuit de Z.ai (glm-5.3-flash est payant : « insufficient balance »).
+    // Réflexion désactivée ci-dessous ; essais du 19/12/2026 : « service overloaded » (429) ou aucune réponse en 30 s.
     ids: ["glm-4.7-flash", "glm-4.5-flash"],
     simultanees: 1,
     extra: { thinking: { type: "disabled" } },
     json: true,
   },
   {
-    cle: "nvidia-deepseek",
+    cle: "nvidia-nemotron",
     fournisseur: "nvidia",
-    nom: "DeepSeek V4",
-    // Décembre 2026 : deepseek-v4-flash est en fin de vie (410) et aucun DeepSeek n'est plus annoncé
-    // dans le catalogue NVIDIA. On essaie les noms probables ; s'ils n'existent pas, le relais passe à Kimi.
-    ids: ["deepseek-ai/deepseek-v4.1-flash", "deepseek-ai/deepseek-v4-pro"],
+    nom: "Nemotron 3 Ultra",
+    // Remplace DeepSeek V4 (19/12/2026) : deepseek-v4-pro et deepseek-v4.1-flash sont en fin de vie (410)
+    // et NVIDIA ne propose plus aucun DeepSeek. Nemotron 3 Ultra (550B) est le grand modèle ouvert équivalent ;
+    // Nemotron 3.5 Lightning (30B, très rapide) sert de secours.
+    ids: ["nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-lightning-30b-a3b"],
     extra: { chat_template_kwargs: { thinking: false } },
   },
   {
     cle: "nvidia-kimi",
     fournisseur: "nvidia",
     nom: "Kimi",
-    ids: ["moonshotai/kimi-k3.1-pro"], // vérifié dans le catalogue NVIDIA (décembre 2026)
+    // présent dans le catalogue NVIDIA, mais aucun morceau de réponse en 40 s lors des essais du 19/12/2026 :
+    // retiré du relais (gardé ici pour le bouton « Tester »)
+    ids: ["moonshotai/kimi-k3.1-pro"],
     extra: { chat_template_kwargs: { thinking: false } },
     delaiMs: 30_000, // souvent lent : on n'attend pas plus de 30 s (même en conception)
   },
@@ -142,7 +147,9 @@ export const MODELES: Modele[] = [
     cle: "nvidia-glm",
     fournisseur: "nvidia",
     nom: "GLM-5",
-    ids: ["z-ai/glm-5.3-flash"], // vérifié dans le catalogue NVIDIA (décembre 2026)
+    // présent dans le catalogue NVIDIA, mais aucun morceau de réponse en 40 s lors des essais du 19/12/2026 :
+    // retiré du relais (gardé ici pour le bouton « Tester »)
+    ids: ["z-ai/glm-5.3-flash"],
     extra: { chat_template_kwargs: { enable_thinking: false } },
   },
   {
@@ -187,7 +194,7 @@ export const MODELES: Modele[] = [
     cle: "gemini-flash",
     fournisseur: "gemini",
     nom: "Gemini Flash",
-    ids: [process.env.GEMINI_MODEL || "gemini-flash-latest", "gemini-2.5-flash"],
+    ids: [process.env.GEMINI_MODEL || "gemini-flash-latest", "gemini-3.5-flash"], // 2.5 : retiré pour les nouveaux comptes
     requetesParMinute: 10,
     requetesParJour: 250,
     json: true,
@@ -196,7 +203,7 @@ export const MODELES: Modele[] = [
     cle: "gemini-lite",
     fournisseur: "gemini",
     nom: "Gemini Flash-Lite",
-    ids: ["gemini-flash-lite-latest", "gemini-2.5-flash-lite"],
+    ids: ["gemini-flash-lite-latest", "gemini-3.5-flash-lite"], // 2.5 : retiré pour les nouveaux comptes
     requetesParMinute: 15,
     requetesParJour: 1000,
     json: true,
@@ -208,18 +215,19 @@ export const MODELES: Modele[] = [
 // ============================================================================
 
 export const ROUTES: Record<Tache, string[]> = {
+  // Ordre fixé d'après les essais en ligne du 19/12/2026 (bouton « Tester », temps du premier morceau) :
+  // Groq Qwen 0,1 s · Groq gpt-oss 0,2 s · Gemini Flash-Lite 0,6 s · NVIDIA Qwen 0,7–2 s · Nemotron Ultra 1 s ·
+  // OpenRouter 3,6 s · Gemini Flash : surchargé · Z.ai : surchargé · NVIDIA Kimi et GLM-5 : muets (retirés).
   // le programme du plan (court, demande du raisonnement)
-  // l'ordre demandé, puis NVIDIA Qwen en tout dernier secours (rapide, vérifié en décembre 2026)
-  // (Kimi retiré le 18/12/2026 : aucun morceau de réponse en 8 s lors de chaque essai en ligne)
-  conception: ["nvidia-deepseek", "groq-gpt-oss", "groq-qwen", "gemini-flash", "openrouter-free", "nvidia-qwen"],
-  // retouches d'un plan existant
-  retouche: ["zai-glm-flash", "gemini-lite", "groq-qwen", "openrouter-free", "nvidia-deepseek", "nvidia-glm", "nvidia-qwen"],
+  conception: ["groq-gpt-oss", "nvidia-nemotron", "groq-qwen", "nvidia-qwen", "gemini-flash", "gemini-lite", "openrouter-free", "zai-glm-flash"],
+  // retouches d'un plan existant (le plan entier est envoyé : on évite Groq et ses 8 000 tokens par minute en tête)
+  retouche: ["gemini-lite", "nvidia-nemotron", "nvidia-qwen", "groq-qwen", "gemini-flash", "openrouter-free", "zai-glm-flash"],
   // discussion génie civil
-  discussion: ["zai-glm-flash", "gemini-lite", "groq-qwen", "openrouter-free", "nvidia-deepseek", "nvidia-kimi", "nvidia-qwen"],
-  // meuble sur mesure (même relais que les retouches)
-  meuble: ["zai-glm-flash", "gemini-lite", "groq-qwen", "openrouter-free", "nvidia-qwen", "nvidia-deepseek"],
+  discussion: ["groq-qwen", "gemini-lite", "groq-gpt-oss", "nvidia-qwen", "nvidia-nemotron", "openrouter-free", "zai-glm-flash"],
+  // meuble sur mesure
+  meuble: ["groq-qwen", "gemini-lite", "nvidia-qwen", "nvidia-nemotron", "openrouter-free", "zai-glm-flash"],
   // notice descriptive du dossier de plans (un seul texte, à la demande)
-  notice: ["gemini-lite", "zai-glm-flash", "groq-qwen", "openrouter-free", "nvidia-deepseek", "nvidia-qwen"],
+  notice: ["gemini-lite", "nvidia-nemotron", "groq-qwen", "nvidia-qwen", "openrouter-free", "zai-glm-flash"],
 };
 
 // ============================================================================

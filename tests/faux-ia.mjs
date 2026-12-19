@@ -16,7 +16,7 @@
 //   bavard      → premier morceau tout de suite, puis la fin après 3 s (délai global dépassé)
 //   invalide    → texte qui n'est pas du JSON
 //   refuse-json → 400 si response_format est présent (le client doit réessayer sans)
-//   introuvable → 404 pour les identifiants « v4.1-flash » / « kimi-k3.1 » (les suivants répondent)
+//   introuvable → 404 pour les identifiants « nemotron-3-ultra » / « kimi-k3.1 » (les suivants répondent)
 // GET /journal : la liste des appels reçus (fournisseur, modèle) ; DELETE /journal la vide.
 
 import { createServer } from "node:http";
@@ -70,7 +70,7 @@ createServer((req, res) => {
     }
     if (!(f in reglages)) return json(res, 404, { error: { message: "fournisseur inconnu" } });
     if (req.headers.authorization !== "Bearer test") return json(res, 401, { error: { message: "Invalid API key" } });
-    if (reste.join("/") === "models") return json(res, 200, { data: [{ id: "deepseek-ai/deepseek-v4-pro" }, { id: "openai/gpt-oss-120b" }] });
+    if (reste.join("/") === "models") return json(res, 200, { data: [{ id: "nvidia/nemotron-3-ultra-550b-a55b" }, { id: "openai/gpt-oss-120b" }] });
     const r = JSON.parse(corps || "{}");
     const consigne = r.messages?.find((m) => m.role === "system")?.content ?? "";
     const message = r.messages?.find((m) => m.role === "user")?.content ?? "";
@@ -100,7 +100,7 @@ createServer((req, res) => {
     if (mode === "minute") return json(res, 429, { error: { message: "Rate limit reached: requests per minute. Please try again in 20s." } });
     if (mode === "credit") return json(res, 402, { error: { message: "Insufficient credits" } });
     if (mode === "panne") return json(res, 503, { error: { message: "Service overloaded" } });
-    if (mode === "introuvable" && /v4\.1-flash|kimi-k3\.1|glm-4\.7-flash|gpt-oss/.test(r.model)) return json(res, 404, { error: { message: `The model ${r.model} does not exist` } });
+    if (mode === "introuvable" && /nemotron-3-ultra|kimi-k3\.1|glm-4\.7-flash|gpt-oss/.test(r.model)) return json(res, 404, { error: { message: `The model ${r.model} does not exist` } });
     if (mode === "invalide") return repondre("Désolé, je ne peux pas répondre en JSON aujourd'hui.");
     if (mode === "refuse-json" && r.response_format) return json(res, 400, { error: { message: "response_format is not supported" } });
     if (mode === "lent") return setTimeout(() => repondre(reponseOK(consigne, message)), 3000);

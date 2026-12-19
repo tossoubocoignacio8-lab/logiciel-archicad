@@ -39,7 +39,15 @@ async function main() {
   }
   const { appelerAvecRelais, lireJSON } = await import("../lib/ia/relais");
   const { reinitialiserSuivi, rapportEtat, prochainRenouvellement } = await import("../lib/ia/suivi");
-  const { FOURNISSEURS } = await import("../lib/ia/config");
+  const { FOURNISSEURS, ROUTES } = await import("../lib/ia/config");
+  // Ordre FIXE pour ces tests (l'ordre réel de lib/ia/config.ts change selon les essais en ligne) :
+  // on vérifie le mécanisme du relais, pas le classement des fournisseurs.
+  Object.assign(ROUTES, {
+    conception: ["nvidia-nemotron", "groq-gpt-oss", "groq-qwen", "openrouter-free", "nvidia-qwen"],
+    retouche: ["zai-glm-flash", "groq-qwen", "openrouter-free", "nvidia-nemotron", "nvidia-qwen"],
+    discussion: ["zai-glm-flash", "groq-qwen", "openrouter-free", "nvidia-nemotron", "nvidia-qwen"],
+    meuble: ["zai-glm-flash", "groq-qwen", "openrouter-free", "nvidia-qwen", "nvidia-nemotron"],
+  });
   const { genererProjet } = await import("../lib/ia/moteur");
   const { demanderGenieCivil } = await import("../lib/ia/genie-civil");
   const { projetExemple } = await import("../lib/modele/operations");
@@ -52,7 +60,7 @@ async function main() {
     await regler(TOUS_OK);
     reinitialiserSuivi();
     let r = await conception();
-    ok(r.ia.fournisseur === "NVIDIA" && r.ia.modele.includes("DeepSeek"), `conception : 1er choix NVIDIA DeepSeek (${r.ia.fournisseur} ${r.ia.id})`);
+    ok(r.ia.fournisseur === "NVIDIA" && r.ia.modele.includes("Nemotron"), `conception : 1er choix NVIDIA Nemotron (${r.ia.fournisseur} ${r.ia.id})`);
 
     await regler({ ...TOUS_OK, nvidia: "epuise" });
     reinitialiserSuivi();
@@ -81,7 +89,7 @@ async function main() {
     ok(ex.length === 1 && ex.every((m) => m.exclusJusqua! - Date.now() <= 10 * 60_000 + 1000), "2 échecs d'affilée : mis de côté 10 minutes");
     await viderJournal();
     r = await conception();
-    ok(!(await journal()).journal.some((x) => x.fournisseur === "nvidia" && /deepseek/.test(x.modele)), "modèle mis de côté : plus appelé ensuite");
+    ok(!(await journal()).journal.some((x) => x.fournisseur === "nvidia" && /nemotron/.test(x.modele)), "modèle mis de côté : plus appelé ensuite");
 
     await regler({ ...TOUS_OK, nvidia: "bavard" });
     reinitialiserSuivi();
@@ -120,7 +128,7 @@ async function main() {
     await regler({ ...TOUS_OK, nvidia: "introuvable" });
     reinitialiserSuivi();
     r = await conception();
-    ok(r.ia.fournisseur === "NVIDIA" && !r.ia.id.includes("v4.1-flash"), `identifiant de modèle introuvable → identifiant suivant (${r.ia.id})`);
+    ok(r.ia.fournisseur === "NVIDIA" && !r.ia.id.includes("nemotron-3-ultra"), `identifiant de modèle introuvable → identifiant suivant (${r.ia.id})`);
 
     await regler({ ...TOUS_OK, nvidia: "credit", groq: "minute" });
     reinitialiserSuivi();
