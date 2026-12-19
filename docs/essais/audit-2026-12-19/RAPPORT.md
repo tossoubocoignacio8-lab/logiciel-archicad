@@ -38,7 +38,7 @@ données : ce dossier (`donnees/`, `projets/`, `*.png`).
 | Qualité | Collisions, jonctions, escaliers, garde-corps, portes, fenêtres | ✅ | 0 erreur sur les 6 plans |
 | Qualité | Superposition des pièces d'eau, alignement de structure | ⚠️ | Avertissements sur R+1 120 m² et R+2 en L |
 | Performance | Démarrage, 2D, 3D, dossier avec CPU ×4 | ✅ | Voir § 6 |
-| Performance | Lighthouse | ⚠️ | Perf 82, accessibilité 91 → corrigé (contraste, ARIA), bonnes pratiques 96, SEO 100 |
+| Performance | Lighthouse | ✅ | Après corrections : performance 81, accessibilité 100 (91 avant), bonnes pratiques 96, SEO 100 |
 | Robustesse | Chrome / Edge | ✅ | Edge utilise le même moteur que Chromium (testé) |
 | Robustesse | Firefox | ⚠️ | Non testé (pas de Firefox dans l'environnement d'essai) |
 | Robustesse | 1366 × 768, 390 × 844 | ✅ | Pas de défilement horizontal |
@@ -137,13 +137,13 @@ a une porte, chaque chambre et séjour une fenêtre.
 
 | Mesure | Résultat |
 |---|---|
-| JavaScript au démarrage | 341 ko transférés (1,1 Mo décompressé, 13 fichiers), CSS 9 ko |
+| JavaScript au démarrage | 343 ko transférés (1,1 Mo décompressé, 13 fichiers), CSS 9 ko |
 | Atelier utilisable (CPU ×4) | 0,6 s (premier affichage 0,2 s) |
 | Plan 2D du R+2 (CPU ×4) | zoom 58 images/s, déplacement 49 à 57 images/s |
 | 3D du R+2 en qualité Basse | 15,6 à 16,7 images/s (CPU ×4), 18,8 sans ralentissement ; Moyenne 8 images/s ; 73 appels de dessin, 9 k triangles |
 | 3D du R+3 meublé (312 meubles) | 10,4 images/s (CPU ×4), 226 appels de dessin, 36 k triangles |
 | Dossier du R+1 4 chambres (CPU ×4) | 41 planches en 10,9 à 11,3 s ; PDF 41 pages, 0,7 Mo, en 0,4 s |
-| Lighthouse (mobile) | Performance 82, Accessibilité 91 (corrigé depuis), Bonnes pratiques 96, SEO 100 ; FCP 1,0 s, LCP 1,1 s, CLS 0 |
+| Lighthouse (mobile) | Avant : performance 82, accessibilité 91. Après corrections : performance 81, **accessibilité 100**, bonnes pratiques 96, SEO 100 ; FCP 1,0 s, LCP 1,1 s, CLS 0 |
 
 La 3D est sous 30 images/s **uniquement parce que l'essai se fait sans carte graphique** (rendu logiciel). Pistes si
 de vrais PC modestes restent sous 30 images/s en Basse : fusionner le mobilier par matériau (le R+3 passe de 73 à 226
