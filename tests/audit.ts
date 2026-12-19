@@ -81,6 +81,17 @@ async function main() {
     for (const t of ["texte", "texte-doux", "accent-texte", "danger", "succes", "accent2-texte"]) ok(ratio(v(t), v("panneau")) >= 4.5, `--${t} ${v(t)} sur --panneau ${v("panneau")} : ${ratio(v(t), v("panneau")).toFixed(2)}:1`);
   }
 
+  console.log("— Poids du démarrage : une seule langue de validation");
+  {
+    // z.locales.fr() importait les ~50 langues de Zod dans le navigateur (+38 ko compressés mesurés en ligne)
+    const fs = await import("node:fs");
+    const src = fs.readFileSync(new URL("../lib/modele/schema.ts", import.meta.url), "utf8");
+    const { z } = await import("zod");
+    ok(!/z\.locales/.test(src) && /zod\/v4\/locales\/fr/.test(src), "schema.ts importe seulement la langue française de Zod");
+    const r = z.object({ a: z.string() }).safeParse({ a: 3 });
+    ok(!r.success && /attendu/.test(r.error.issues[0].message), `messages de validation en français (« ${r.success ? "" : r.error.issues[0].message} »)`);
+  }
+
   console.log("— Import d'un modèle 3D corrompu");
   {
     const { analyserModele } = await import("../lib/catalogue/modeles3d");

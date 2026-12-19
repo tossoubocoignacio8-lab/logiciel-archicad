@@ -18,27 +18,22 @@
   {
    "ok": true,
    "nom": "JSON de mauvaise forme : refusé avec la liste des erreurs, projet intact",
-   "detail": "Fichier invalide :\n- niveaux : Invalid input: expected array, received undefined\n- murs : Invalid input: expected array,"
+   "detail": "Fichier invalide :\n- niveaux : Entrée invalide : tableau attendu, indéfini reçu\n- murs : Entrée invalide : tableau atten"
   },
   {
    "ok": true,
    "nom": "JSON malveillant (balises <img onerror>, <script>) : affiché comme du texte, aucun code exécuté",
-   "detail": "alerte : Fichier invalide :\n- pieces.0.nom : Too big: expected string to have <=60 charac"
+   "detail": "alerte : Fichier invalide :\n- pieces.0.nom : Trop grand : chaîne de caractères doit avoir"
   },
   {
    "ok": true,
    "nom": "modèle OBJ corrompu : aucun code exécuté",
-   "detail": "0 → 1 modèle(s) ; "
-  },
-  {
-   "ok": false,
-   "nom": "modèle OBJ corrompu accepté : dimensions quand même valides",
-   "detail": "{}"
+   "detail": "0 → 0 modèle(s) ; "
   },
   {
    "ok": true,
    "nom": "modèle OBJ très lourd (300 000 sommets, 7.5 Mo) : la page reste utilisable",
-   "detail": "3012 ms, 0 modèle(s) ajouté(s)"
+   "detail": "3011 ms, 0 modèle(s) ajouté(s)"
   },
   {
    "ok": true,
@@ -46,9 +41,9 @@
    "detail": ""
   },
   {
-   "ok": false,
+   "ok": true,
    "nom": "rechargement 150 ms après un dessin : rien n'est perdu",
-   "detail": "39 → 39 murs"
+   "detail": "39 → 40 murs"
   },
   {
    "ok": true,
@@ -143,15 +138,15 @@
   {
    "ok": true,
    "nom": "réglage automatique de la qualité",
-   "detail": "auto — 13 images/s en mouvement · 78 appels de dessin · 16 k triangles"
+   "detail": "auto — 15 images/s en mouvement · 78 appels de dessin · 16 k triangles"
   },
   {
-   "ok": false,
+   "ok": true,
    "nom": "façades multi-niveaux avec repères de niveaux (altitudes ±0,00, +2,…)",
    "detail": ""
   },
   {
-   "ok": false,
+   "ok": true,
    "nom": "coupe multi-niveaux avec repères de niveaux",
    "detail": ""
   },
@@ -201,7 +196,7 @@
    "detail": "largeur du contenu 390 px pour 390 px"
   },
   {
-   "ok": false,
+   "ok": true,
    "nom": "hors connexion : message clair pour l'IA, le dessin et la sauvegarde continuent",
    "detail": "Connexion au serveur impossible. Vérifiez votre connexion internet."
   },

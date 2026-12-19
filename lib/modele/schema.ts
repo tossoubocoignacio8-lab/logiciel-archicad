@@ -21,10 +21,12 @@
  */
 
 import { z } from "zod";
-
-// Messages de validation en français (côté serveur comme dans le navigateur)
-z.config(z.locales.fr());
+import fr from "zod/v4/locales/fr.js";
 import { verifierIdsCatalogue } from "../catalogue";
+
+// Messages de validation en français (côté serveur comme dans le navigateur).
+// Seulement le français : passer par l’objet « locales » de zod embarquait toutes les langues (+38 ko au démarrage).
+z.config(fr());
 
 // -----------------------------------------------------------------------------
 // Matériaux, types et revêtements : ce sont des IDENTIFIANTS du catalogue

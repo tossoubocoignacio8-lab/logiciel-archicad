@@ -192,6 +192,7 @@ const capture = (page, nom) => page.screenshot({ path: path.join(dossier, nom) }
   verifier(exporte.murs.length === apresRecharge.murs.length && reimporte.murs.length === exporte.murs.length && reimporte.niveaux.length === nbNiv, "export puis import du projet en JSON : identique", `${dl.suggestedFilename()}`);
 
   // ---------------------------------------------------------------- 4. Niveaux et éléments V2
+  await ouvrirJSON(page, fichierR1); // projet conçu, sans le mur d'essai (un mur isolé sous le balcon fait proposer un garde-corps)
   const niveauActif = page.locator('[data-testid="niveau-actif"]');
   const options = await niveauActif.locator("option").allInnerTexts();
   await niveauActif.selectOption({ index: options.length - 2 }); // la liste commence par le niveau le plus haut : on monte d'un niveau au-dessus du RDC
@@ -317,8 +318,9 @@ const capture = (page, nom) => page.screenshot({ path: path.join(dossier, nom) }
   const bb = (await lireProjet(page)).murs.flatMap((m) => [m.debut, m.fin]);
   const xs = bb.map((q) => q.x), ys = bb.map((q) => q.y);
   const xc = (Math.min(...xs) + Math.max(...xs)) / 2;
-  await cliquerPlan(page, xc, Math.max(...ys) + 1);
-  await cliquerPlan(page, xc, Math.min(...ys) - 1);
+  // ligne de coupe à l'intérieur de la zone visible (le haut du plan est sous la barre des niveaux)
+  await cliquerPlan(page, xc, Math.max(...ys) - 0.6);
+  await cliquerPlan(page, xc, Math.min(...ys) - 0.4);
   await page.waitForSelector('[data-testid="coupe"]', { timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(1200);
   const cp = await page.locator('[data-testid="coupe"]').innerHTML().catch(() => "");
@@ -411,6 +413,7 @@ const capture = (page, nom) => page.screenshot({ path: path.join(dossier, nom) }
   await cliquerVisible(page, 0.12, 0.8);
   await cliquerVisible(page, 0.3, 0.8);
   await page.keyboard.press("Escape");
+  await page.waitForTimeout(800); // sauvegarde différée de 0,4 s
   verifier((await lireProjet(page)).murs.length === pH.murs.length + 1 && msgHors.length > 10, "hors connexion : message clair pour l'IA, le dessin et la sauvegarde continuent", msgHors.slice(0, 140));
   await capture(page, "hors-connexion.png");
   await ctx.setOffline(false);
