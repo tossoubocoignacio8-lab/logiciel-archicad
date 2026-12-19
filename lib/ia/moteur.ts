@@ -284,7 +284,7 @@ CATALOGUE :
 ${resumeCataloguePourIA(true)}`;
 
 /** En-tête des repères calculés en code (voir aide-retouche.ts) */
-const REPERES = `REPÈRES DES PIÈCES (calculés, fiables) : pour chaque pièce, les murs qui la bordent et la portion du mur qui la touche, en « position » depuis le début du mur. Une ouverture de largeur L dans cette pièce a sa « position » (centre) entre début + L/2 + 0,1 et fin − L/2 − 0,1 de la portion.`;
+const REPERES = `REPÈRES DES PIÈCES (calculés, fiables) : pour chaque pièce, les murs qui la bordent et la portion du mur qui la touche, en « position » depuis le début du mur. Une ouverture de largeur L dans cette pièce a sa « position » (centre) entre début + L/2 + 0,1 et fin − L/2 − 0,1 de la portion. « occupé » = ouvertures existantes (bords) ; « libre » = intervalles où une NOUVELLE ouverture doit tenir entièrement (réduis sa largeur si besoin, au moins 0,6 m pour une fenêtre).`;
 
 const FAMILLES_MODIFIABLES = ["murs", "portes", "fenetres", "dalles", "pieces", "mobilier", "luminaires", "escaliers", "gardeCorps", "rampes", "niveaux"] as const;
 

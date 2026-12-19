@@ -50,7 +50,19 @@ export function decrirePieces(projet: Projet): string {
         }
       }
       if (!Number.isFinite(t0) || t1 - t0 < 0.3) continue;
-      const texte = `${m.id}${exterieur ? ` (${orientation(-nx * cote, -ny * cote)})` : ""} de ${f2(t0)} à ${f2(t1)}`;
+      // ouvertures déjà présentes sur cette portion, et parties encore libres (10 cm de marge)
+      const deja = [...projet.portes, ...projet.fenetres]
+        .filter((o) => o.murId === m.id && o.position + o.largeur / 2 > t0 && o.position - o.largeur / 2 < t1)
+        .map((o) => [o.position - o.largeur / 2, o.position + o.largeur / 2] as [number, number])
+        .sort((a, b) => a[0] - b[0]);
+      const libres: string[] = [];
+      let x = t0 + 0.1;
+      for (const [a, b] of [...deja, [t1 + 0.1, t1 + 0.1] as [number, number]]) {
+        if (a - 0.1 - x >= 0.4) libres.push(`${f2(x)}–${f2(a - 0.1)}`);
+        x = Math.max(x, b + 0.1);
+      }
+      const occupe = deja.length ? `, occupé ${deja.map(([a, b]) => `${f2(a)}–${f2(b)}`).join(" ")}, libre ${libres.join(" ") || "aucun"}` : "";
+      const texte = `${m.id}${exterieur ? ` (${orientation(-nx * cote, -ny * cote)})` : ""} de ${f2(t0)} à ${f2(t1)}${occupe}`;
       (exterieur ? ext : int).push(texte);
     }
     lignes.push(`« ${piece.nom} » (${piece.id}, ${nomNiveau(piece.niveauId)}) : murs extérieurs ${ext.join(", ") || "aucun"} ; cloisons ${int.join(", ") || "aucune"}`);

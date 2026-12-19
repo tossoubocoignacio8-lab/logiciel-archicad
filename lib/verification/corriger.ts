@@ -212,6 +212,30 @@ function nbFenetres(projet: Projet, piece: Piece, sauf?: string): number {
 }
 
 /** Ouverture dans un angle, hors du mur ou sur une autre : décalée dans une partie libre du mur */
+/** Portion(s) du mur bordée(s) par les mêmes pièces qu'à la position d (null si aucune pièce n'y touche) */
+function portionMemesPieces(projet: Projet, mur: Mur, d: number): Intervalle[] | null {
+  const L = longueurMur(mur);
+  const cle = (x: number) => {
+    const c = piecesDeChaqueCote(projet, mur, Math.min(Math.max(x, 0.01), L - 0.01));
+    return `${c.gauche?.id ?? "-"}|${c.droite?.id ?? "-"}`;
+  };
+  const ref = cle(d);
+  if (ref === "-|-") return null;
+  const res: Intervalle[] = [];
+  let debut: number | null = null;
+  const pas = 0.05;
+  for (let x = 0; x <= L + 1e-9; x += pas) {
+    const ok = cle(x) === ref;
+    if (ok && debut === null) debut = x;
+    if (!ok && debut !== null) {
+      res.push([debut, x - pas]);
+      debut = null;
+    }
+  }
+  if (debut !== null) res.push([debut, L]);
+  return res;
+}
+
 function recalerOuvertures(projet: Projet, corrections: string[]) {
   const murs = new Map(projet.murs.map((m) => [m.id, m]));
   // les portes d'abord (elles sont prioritaires sur les fenêtres)
@@ -225,8 +249,11 @@ function recalerOuvertures(projet: Projet, corrections: string[]) {
     if (!mur) continue;
     // n'interdire que les ouvertures déjà validées (les autres bougeront après)
     const ignorer = new Set(liste.map((x) => x.o.id).filter((id) => !placees.has(id)));
-    const libres = intervallesLibres(projet, mur, ignorer, 0.1);
-    const dedans = libres.some(([a, b]) => o.position - o.largeur / 2 >= a - 0.011 && o.position + o.largeur / 2 <= b + 0.011);
+    const tousLibres = intervallesLibres(projet, mur, ignorer, 0.1);
+    // on reste dans la portion du mur qui borde les MÊMES pièces (sinon une fenêtre décalée change de pièce)
+    const memes = portionMemesPieces(projet, mur, o.position);
+    const libres = memes ? intersecter(tousLibres, memes) : tousLibres;
+    const dedans = tousLibres.some(([a, b]) => o.position - o.largeur / 2 >= a - 0.011 && o.position + o.largeur / 2 <= b + 0.011);
     const nom = famille === "portes" ? "Porte" : "Fenêtre";
     if (!dedans) {
       const pos = placerDansIntervalles(libres, o.largeur, o.position);

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 // v2.ts — tests de la V2 : niveaux, escaliers, garde-corps, toitures par parties, structure, pentes,
 // et les trois exemples de la demande générés sans erreur.
 // Lancement : npm test (ou npx tsx tests/v2.ts)
@@ -15,6 +16,8 @@ import { verifierV2 } from "../lib/verification/niveaux";
 import { calculerRampe, terrassement } from "../lib/pentes";
 import { genererIFC } from "../lib/export/ifc";
 import { decrirePieces } from "../lib/ia/aide-retouche";
+import { corrigerPlan } from "../lib/verification";
+import { piecesDeChaqueCote } from "../lib/verification/outils";
 
 let echecs = 0;
 const ok = (condition: boolean, nom: string) => {
@@ -157,6 +160,19 @@ ok((ifc.match(/IFCBUILDINGSTOREY\(/g) ?? []).length >= 2 && ifc.includes("IFCSTA
 console.log("\n— Repères joints aux retouches de l'IA");
 const reperes = decrirePieces(r1).split("\n");
 ok(reperes.length === r1.pieces.length && reperes.filter((l) => /« Chambre/.test(l)).every((l) => /murs extérieurs [\w-]+ \((nord|sud|est|ouest)\) de \d/.test(l)), `chaque chambre : murs extérieurs avec orientation et portion (${reperes.find((l) => /Chambre/.test(l))?.slice(0, 90)}…)`);
+
+{
+  // cas réel (essai en ligne du 19/12/2026) : l'IA ajoute une fenêtre de 1,20 m par-dessus celle de la Chambre 2 ;
+  // le correcteur doit la recaler DANS la Chambre 2 (avant : elle partait dans la Chambre 1)
+  const pr = JSON.parse(readFileSync(new URL("./donnees/r1-120m2-ia.json", import.meta.url), "utf8")) as Projet;
+  const ajout = { id: "fenetre-test", murId: "n1-mur-10", position: 5.4, largeur: 1.2, hauteur: 1.25, allege: 0.9, materiau: "aluminium", protection: "aucune" as const };
+  const res = corrigerPlan({ ...pr, fenetres: [...pr.fenetres, ajout] }).projet;
+  const g = res.fenetres.find((x) => x.id === "fenetre-test");
+  const mur = res.murs.find((m) => m.id === "n1-mur-10")!;
+  const c = g ? piecesDeChaqueCote(res, mur, g.position) : null;
+  const nom = (c?.gauche ?? c?.droite)?.nom;
+  ok(!g || nom === "Chambre 2", `fenêtre en conflit recalée dans sa propre pièce (${g ? `${nom}, position ${g.position}` : "retirée"})`);
+}
 
 console.log(echecs ? `\n${echecs} test(s) V2 en échec` : "\nTous les tests V2 passent");
 process.exit(echecs ? 1 : 0);
