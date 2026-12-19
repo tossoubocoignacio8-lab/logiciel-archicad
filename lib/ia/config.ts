@@ -50,6 +50,8 @@ export type Modele = {
   json?: boolean;
   /** Délai propre à ce modèle (ms), s'il est plus court que le délai général */
   delaiMs?: number;
+  /** Après UN échec (surcharge, délai, quota…), mis de côté pendant cette durée (Z.ai : réessayé une fois par heure) */
+  pauseApresEchecMs?: number;
 };
 
 // ============================================================================
@@ -103,7 +105,7 @@ export const FOURNISSEURS: Fournisseur[] = [
     base: "https://generativelanguage.googleapis.com/v1beta",
     cle: "GEMINI_API_KEY",
     renouvellementUTC: 8, // minuit en Californie (≈ 9 h à Paris en hiver)
-    remarque: "Flash (≈ 250 requêtes/jour) et Flash-Lite (≈ 1 000 requêtes/jour), souvent surchargés aux heures de pointe.",
+    remarque: "Flash (≈ 20 requêtes/jour) et Flash-Lite (≈ 500 requêtes/jour) en offre gratuite ; le quota réel du compte est relevé dans les réponses 429 de Google. Flash souvent surchargé.",
   },
 ];
 
@@ -122,6 +124,7 @@ export const MODELES: Modele[] = [
     simultanees: 1,
     extra: { thinking: { type: "disabled" } },
     json: true,
+    pauseApresEchecMs: 60 * 60_000, // saturé en permanence : essayé au plus une fois par heure tant qu'il échoue
   },
   {
     cle: "nvidia-nemotron",
@@ -195,8 +198,9 @@ export const MODELES: Modele[] = [
     fournisseur: "gemini",
     nom: "Gemini Flash",
     ids: [process.env.GEMINI_MODEL || "gemini-flash-latest", "gemini-3.5-flash"], // 2.5 : retiré pour les nouveaux comptes
-    requetesParMinute: 10,
-    requetesParJour: 250,
+    // offre gratuite (fin 2026, relevés publiés) : 5 requêtes/minute, 20 par jour ; remplacé par le quota réel s'il est annoncé
+    requetesParMinute: 5,
+    requetesParJour: 20,
     json: true,
   },
   {
@@ -204,8 +208,10 @@ export const MODELES: Modele[] = [
     fournisseur: "gemini",
     nom: "Gemini Flash-Lite",
     ids: ["gemini-flash-lite-latest", "gemini-3.5-flash-lite"], // 2.5 : retiré pour les nouveaux comptes
+    // offre gratuite (fin 2026) : 15 requêtes/minute et 500 par jour (Google ne publie pas de chiffre fixe : la valeur
+    // réelle du compte, lue dans la réponse 429 « quotaValue », remplace automatiquement celle-ci)
     requetesParMinute: 15,
-    requetesParJour: 1000,
+    requetesParJour: 500,
     json: true,
   },
 ];
@@ -258,6 +264,16 @@ export const REGLAGES = {
   limiteParJour: { conception: 40, retouche: 60, discussion: 80, meuble: 30, notice: 20 } as Record<Tache, number>,
   /** Taille maximale des réponses (tokens) */
   tokensMax: { conception: 4000, retouche: 12000, discussion: 2500, meuble: 2000, notice: 4000 } as Record<Tache, number>,
+  /**
+   * Budget du jour : au-delà de cette part du quota (requêtes ou tokens), un modèle passe en fin de liste pour les
+   * tâches courantes (discussion, retouche, meuble, notice), pour garder Groq gpt-oss-120b et les autres pour la conception.
+   */
+  seuilBudget: 0.8,
+  tachesEconomes: ["discussion", "retouche", "meuble", "notice"] as Tache[],
+  /** Tokens d'une demande type (entrée + réponse), pour estimer la « capacité restante aujourd'hui » */
+  tokensParDemande: { conception: 3500, retouche: 6000, discussion: 2500, meuble: 2500, notice: 5000 } as Record<Tache, number>,
+  /** Journal de l'usage réel : nombre de jours gardés */
+  joursJournal: 30,
   /** Méthode du mode « L'IA conçoit » : « programme » (l'IA programme, le code dessine) ou « directe » (ancienne méthode) */
   methodeConception: (process.env.IA_METHODE_CONCEPTION === "directe" ? "directe" : "programme") as "programme" | "directe",
 };

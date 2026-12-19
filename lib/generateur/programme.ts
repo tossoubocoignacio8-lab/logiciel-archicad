@@ -13,6 +13,8 @@
 
 import { z } from "zod";
 import { objetCatalogue, typeMur } from "../catalogue";
+import { regles } from "../regles";
+import type { Projet } from "../modele/schema";
 
 export const TYPES_PIECE = ["sejour", "sejour-cuisine", "cuisine", "chambre", "salle-eau", "wc", "bureau", "buanderie", "cellier", "entree", "dressing"] as const;
 export type TypePiece = (typeof TYPES_PIECE)[number];
@@ -119,6 +121,9 @@ export const ProgrammeSchema = z.object({
   forme: z.enum(["rectangle", "L"]).optional().catch(undefined),
   eclairage: z.boolean().optional().catch(undefined),
   penteTerrain: z.coerce.number().min(0).max(40).optional().catch(undefined), // %
+  // surface habitable demandée : au total (tous niveaux) sauf si « par niveau » est précisé
+  surfaceHabitable: z.coerce.number().min(10).max(3000).optional().catch(undefined),
+  surfaceParNiveau: z.boolean().optional().catch(undefined),
 });
 export type Programme = z.infer<typeof ProgrammeSchema>;
 
@@ -143,6 +148,8 @@ export type ProgrammeNormalise = {
   forme: "rectangle" | "L";
   eclairage: boolean;
   penteTerrain: number;
+  /** Surface habitable demandée (le générateur la vise, tolérance dans les règles) */
+  cible?: { valeur: number; parNiveau: boolean };
 };
 
 /** Surfaces habituelles (m²) : [cible, minimum] */
@@ -221,6 +228,8 @@ export function normaliserProgramme(p: Programme): ProgrammeNormalise {
     const [cibleDefaut, minDefaut] = SURFACES[type];
     let cible = x.surface ?? (x.surfaceMin && x.surfaceMax ? (x.surfaceMin + x.surfaceMax) / 2 : x.surfaceMin ?? x.surfaceMax ?? cibleDefaut);
     cible = Math.min(Math.max(cible, minDefaut * 0.8), cibleDefaut * 3.5);
+    // pièces trop grandes ramenées à la surface de référence maximale (règles « surfaces.* »)
+    cible = Math.min(cible, surfaceMaxRef(type));
     const rang = compte.get(type) ?? 0;
     compte.set(type, rang + 1);
     const nomLibre = x.nom?.trim();
@@ -260,7 +269,60 @@ export function normaliserProgramme(p: Programme): ProgrammeNormalise {
     murExterieur: p.murExterieur && typeMur(p.murExterieur)?.ifc.exterieur ? p.murExterieur : undefined,
     surfaceTotale: pieces.reduce((s, x) => s + x.cible, 0),
     ...extrasV2(p),
+    cible: p.surfaceHabitable ? { valeur: p.surfaceHabitable, parNiveau: !!p.surfaceParNiveau } : undefined,
   };
+}
+
+/**
+ * Surfaces de référence (m²) : [minimum, maximum] par type de pièce. Les valeurs principales viennent des
+ * règles modifiables (« surfaces.chambreMax »…), les autres sont fixées ici.
+ */
+export function surfacesReference(type: TypePiece, projet?: Pick<Projet, "regles"> | null): [number, number] {
+  const R = regles(projet).surfaces;
+  switch (type) {
+    case "chambre":
+      return [R.chambreMin, R.chambreMax];
+    case "sejour":
+      return [R.sejourMin, R.sejourMax];
+    case "sejour-cuisine":
+      return [R.sejourMin + R.cuisineMin * 0.5, R.sejourMax + R.cuisineMax];
+    case "cuisine":
+      return [R.cuisineMin, R.cuisineMax];
+    case "salle-eau":
+      return [R.salleEauMin, R.salleEauMax];
+    case "wc":
+      return [R.wcMin, R.wcMax];
+    case "bureau":
+      return [7, 14];
+    case "buanderie":
+      return [3, 7];
+    case "cellier":
+      return [1.5, 5];
+    case "entree":
+      return [3, 8];
+    case "dressing":
+      return [2.5, 7];
+  }
+}
+export const surfaceMaxRef = (type: TypePiece, projet?: Pick<Projet, "regles"> | null) => surfacesReference(type, projet)[1];
+
+/**
+ * Surface demandée dans un texte : « 120 m² » → total ; « 120 m² par niveau / par étage » → par niveau.
+ * Les surfaces de pièces (« chambre de 12 m² ») sont ignorées : on prend la première surface qui n'est pas
+ * précédée d'un nom de pièce.
+ */
+export function surfaceDemandee(texte: string): { valeur: number; parNiveau: boolean } | null {
+  const t = sansAccent(texte);
+  const re = /(\d{2,4}(?:[.,]\d+)?)\s*(?:m2|m²|m\b|metres? carres)(\s*(?:habitables?|au total|de surface)?\s*(par (?:niveau|etage|plateau)|chacun|a chaque (?:niveau|etage))?)?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(t))) {
+    const avant = t.slice(Math.max(0, m.index - 30), m.index);
+    if (/(chambre|sejour|salon|cuisine|salle|bureau|wc|terrasse|balcon|garage|terrain|parcelle|jardin)[^,.;\d]{0,15}$/.test(avant)) continue;
+    const v = Number(m[1].replace(",", "."));
+    if (v < 10 || v > 3000) continue;
+    return { valeur: v, parNiveau: !!m[3] || /par (niveau|etage)/.test(t.slice(m.index, m.index + 60)) };
+  }
+  return null;
 }
 
 /** Champs V2 du programme, avec leurs valeurs par défaut */
@@ -315,14 +377,17 @@ export function fusionnerCuisineOuverte(p: Programme, demande: string): { progra
 
 export function programmeDepuisTexte(texte: string): Programme {
   const t = sansAccent(texte);
-  const surface = Number(t.match(/(\d{2,3})\s*(?:m2|m²|m\b|metres? carres)/)?.[1] ?? NaN);
+  const demandee = surfaceDemandee(texte);
+  const nbNiv = 1 + (Number(t.match(/\br\s*\+\s*(\d)/)?.[1]) || 0);
+  // surface totale (pour estimer le nombre de chambres) et surface du séjour en plain-pied
+  const surface = demandee ? (demandee.parNiveau ? demandee.valeur * nbNiv : demandee.valeur) : NaN;
   const tN = Number(t.match(/\b[tf]\s?(\d)\b/)?.[1] ?? NaN);
   let chambres = nombreDe(t.match(/(\d|un|une|deux|trois|quatre|cinq|six)\s+chambres?/)?.[1]);
   const studio = /studio/.test(t) || tN === 1;
   const rPlus0 = Number(t.match(/\br\s*\+\s*(\d)/)?.[1] ?? NaN);
-  if (!Number.isFinite(chambres) && rPlus0 >= 2) chambres = Math.min(6, 2 * rPlus0);
-  if (!Number.isFinite(chambres)) chambres = studio ? 0 : Number.isFinite(tN) ? Math.max(1, tN - 1) : surface ? Math.max(1, Math.min(5, Math.round((surface - 35) / 22))) : 2;
-  const sde = nombreDe(t.match(/(\d|un|une|deux|trois)\s+salles? d.?eau|(\d|deux|trois)\s+salles? de bains?/)?.slice(1).find(Boolean)) || (chambres >= 4 ? 2 : 1);
+  if (!Number.isFinite(chambres) && rPlus0 >= 2 && !Number.isFinite(surface)) chambres = Math.min(6, 2 * rPlus0);
+  if (!Number.isFinite(chambres)) chambres = studio ? 0 : Number.isFinite(tN) ? Math.max(1, tN - 1) : surface ? Math.max(1, Math.min(6, Math.round((surface - 35) / 22))) : 2;
+  const sde = nombreDe(t.match(/(\d|un|une|deux|trois)\s+salles? d.?eau|(\d|deux|trois)\s+salles? de bains?/)?.slice(1).find(Boolean)) || (chambres >= 5 ? 3 : chambres >= 4 ? 2 : 1);
   const ouverte = studio || cuisineOuverteDemandee(texte);
   const pieces: Programme["pieces"] = [];
   pieces.push(ouverte ? { type: "sejour-cuisine" } : { type: "sejour" });
@@ -330,11 +395,14 @@ export function programmeDepuisTexte(texte: string): Programme {
   for (let i = 0; i < chambres; i++) pieces.push({ type: "chambre", surface: i === 0 && chambres > 1 ? 13 : 11 });
   for (let i = 0; i < sde; i++) pieces.push({ type: "salle-eau" });
   if (chambres >= 2 || /\bwc\b|toilette/.test(t)) pieces.push({ type: "wc" });
-  if (/bureau/.test(t)) pieces.push({ type: "bureau" });
-  if (/buanderie/.test(t)) pieces.push({ type: "buanderie" });
+  // grande surface : bureau et buanderie, plutôt que des pièces démesurées
+  if (/bureau/.test(t) || (surface || 0) >= 180) pieces.push({ type: "bureau" });
+  if (/buanderie/.test(t) || (surface || 0) >= 200) pieces.push({ type: "buanderie" });
   if (/entree|hall/.test(t) || (surface || 0) >= 100) pieces.push({ type: "entree" });
-  // surface demandée : le séjour absorbe la différence (circulations ≈ 10 %)
-  if (Number.isFinite(surface)) {
+  // surface demandée (plain-pied) : le séjour absorbe la différence (circulations ≈ 10 %), sans dépasser
+  // sa surface de référence. À étages, le générateur répartit lui-même la surface sur les niveaux.
+  const aEtages = /\br\s*\+\s*[1-9]|etages?\b|duplex/.test(t);
+  if (Number.isFinite(surface) && !aEtages) {
     const autres = pieces.slice(1).reduce((s, x) => s + (x.surface ?? SURFACES[typeDePiece(x.type)!][0]), 0);
     const vie = surface * (studio ? 0.97 : 0.9) - autres;
     pieces[0].surface = Math.max(studio ? 14 : 18.5, Math.round(vie));
@@ -363,5 +431,7 @@ export function programmeDepuisTexte(texte: string): Programme {
     balcons: balcons || undefined,
     forme: /\ben l\b|plan en l|forme de l|en forme d.l/.test(t) ? "L" : undefined,
     penteTerrain: Number.isFinite(pente) ? pente : /terrain en pente|en pente/.test(t) ? 8 : undefined,
+    surfaceHabitable: demandee?.valeur,
+    surfaceParNiveau: demandee ? demandee.parNiveau : undefined,
   };
 }

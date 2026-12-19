@@ -74,6 +74,24 @@ const ReglesSchema = z.object({
     lumieresReellesHaute: N,
   }),
   structure: z.object({ toleranceAlignement: N, porteAFauxMax: N }),
+  // surfaces de référence (m²), tolérance sur la surface demandée (%), part maximale des circulations (%)
+  surfaces: z.object({
+    chambreMin: N,
+    chambreMax: N,
+    sejourMin: N,
+    sejourMax: N,
+    cuisineMin: N,
+    cuisineMax: N,
+    salleEauMin: N,
+    salleEauMax: N,
+    wcMin: N,
+    wcMax: N,
+    toleranceMoins: N,
+    tolerancePlus: N,
+    circulationsMax: N,
+    couloirLargeurMin: N,
+    couloirLargeurMax: N,
+  }),
 });
 export type Regles = z.infer<typeof ReglesSchema>;
 
@@ -108,6 +126,19 @@ export const REGLES_MODIFIABLES: { cle: string; nom: string; unite: string }[] =
   { cle: "pentes.rampePMRLongueurMaxSansPalier", nom: "Longueur de rampe PMR sans palier", unite: "m" },
   { cle: "pentes.rampeGarageMax", nom: "Pente maximale d'une rampe de garage", unite: "%" },
   { cle: "pentes.ecoulementSolsExterieurs", nom: "Pente d'écoulement des sols extérieurs", unite: "%" },
+  { cle: "surfaces.chambreMin", nom: "Surface de chambre minimale", unite: "m²" },
+  { cle: "surfaces.chambreMax", nom: "Surface de chambre maximale (générateur)", unite: "m²" },
+  { cle: "surfaces.sejourMin", nom: "Surface de séjour minimale", unite: "m²" },
+  { cle: "surfaces.sejourMax", nom: "Surface de séjour maximale (générateur)", unite: "m²" },
+  { cle: "surfaces.cuisineMin", nom: "Surface de cuisine minimale", unite: "m²" },
+  { cle: "surfaces.cuisineMax", nom: "Surface de cuisine maximale (générateur)", unite: "m²" },
+  { cle: "surfaces.salleEauMin", nom: "Surface de salle d'eau minimale", unite: "m²" },
+  { cle: "surfaces.salleEauMax", nom: "Surface de salle d'eau maximale (générateur)", unite: "m²" },
+  { cle: "surfaces.wcMin", nom: "Surface de WC minimale", unite: "m²" },
+  { cle: "surfaces.wcMax", nom: "Surface de WC maximale (générateur)", unite: "m²" },
+  { cle: "surfaces.toleranceMoins", nom: "Surface habitable : écart toléré en moins", unite: "%" },
+  { cle: "surfaces.tolerancePlus", nom: "Surface habitable : écart toléré en plus", unite: "%" },
+  { cle: "surfaces.circulationsMax", nom: "Part maximale des circulations", unite: "%" },
 ];
 
 /** Les règles d'un projet : valeurs par défaut, remplacées par celles du projet */

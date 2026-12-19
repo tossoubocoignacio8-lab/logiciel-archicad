@@ -10,7 +10,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "tsc --noEmit",
-    "test": "tsx tests/unitaires.ts && tsx tests/v2.ts && tsx tests/dossier.ts && NODE_OPTIONS=--conditions=react-server tsx tests/relais.ts",
+    "test": "tsx tests/unitaires.ts && tsx tests/v2.ts && tsx tests/surfaces.ts && tsx tests/dossier.ts && NODE_OPTIONS=--conditions=react-server tsx tests/relais.ts",
     "test:relais": "NODE_OPTIONS=--conditions=react-server tsx tests/relais.ts"
   },
   "dependencies": {

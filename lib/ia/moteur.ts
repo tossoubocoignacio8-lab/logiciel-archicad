@@ -85,7 +85,7 @@ FORMAT :
 {"message":"1 à 2 phrases en français","nom":"Maison T3","pieces":[{"type":"sejour","surface":28},{"type":"cuisine","surface":10},{"type":"chambre","surface":12,"meubles":["lit-160","chevet","chevet","armoire-2-portes"]},{"type":"salle-eau","surface":5},{"type":"wc"}],"voisinages":[["cuisine","sejour"]],"sejour":"sud","entree":"sud","terrain":{"largeur":15,"profondeur":20},"meuble":true,"murExterieur":"mur-parpaing-20-enduit"}
 RÈGLES :
 - "type" parmi : ${TYPES_PIECE.join(", ")}. Un studio = une "sejour-cuisine" + une "salle-eau". Cuisine ouverte (« salon ouvert sur la cuisine », « cuisine américaine ») = UNE seule pièce "sejour-cuisine" (surface du séjour + de la cuisine).
-- "surface" en m² (ou "surfaceMin"/"surfaceMax"). La somme des pièces ≈ la surface demandée (sans couloir, ajouté automatiquement). Chambre ≥ 9.6, séjour ≥ 18.5.
+- "surface" en m² (ou "surfaceMin"/"surfaceMax"). Chambre 9 à 14, séjour 18 à 30, cuisine 8 à 12, salle d'eau 4 à 6, WC 1.2 à 2. "surfaceHabitable" : surface demandée en m², TOTALE (tous niveaux) sauf si l'utilisateur écrit « par niveau » ou « par étage » ("surfaceParNiveau": true). Le code ajuste les pièces et les circulations pour la respecter.
 - "sejour" et "entree" : façade (sud, nord, est, ouest). "terrain" seulement s'il est donné.
 - "meuble": true seulement si l'utilisateur veut un plan meublé ; "meubles" facultatif, identifiants parmi : ${MEUBLES_COURANTS}.
 - "murExterieur" facultatif parmi : ${TYPES_MURS.filter((t) => t.ifc.exterieur).map((t) => t.id).join(", ")}.
@@ -112,6 +112,11 @@ function validerProgramme(texte: string, demande = ""): { programme: ProgrammeNo
     d.forme ??= t.forme;
     d.penteTerrain ??= t.penteTerrain;
     d.escalier ??= t.escalier;
+    // surface demandée : lue dans le texte (total sauf « par niveau »), elle prime sur celle de l'IA
+    if (t.surfaceHabitable) {
+      d.surfaceHabitable = t.surfaceHabitable;
+      d.surfaceParNiveau = t.surfaceParNiveau;
+    }
   }
   // « salon ouvert sur la cuisine » : une seule pièce, sans cloison, même si l'IA les a séparés
   const { programme: brutProg, fusion } = fusionnerCuisineOuverte(lu.data, demande);

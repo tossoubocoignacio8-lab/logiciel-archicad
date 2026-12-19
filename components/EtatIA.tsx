@@ -21,6 +21,8 @@ type ModeleEtat = {
   exclusJusqua: number | null;
   raison: string | null;
   limites: { requetesParJour?: number; tokensParJour?: number; tokensParMinute?: number; simultanees?: number };
+  quotaReel?: number;
+  partBudget?: number;
 };
 type FournisseurEtat = { id: string; nom: string; cle: boolean; remarque?: string; requetesParJour?: number; requetesParMinute?: number; modeles: ModeleEtat[] };
 type Etat = {
@@ -32,6 +34,9 @@ type Etat = {
   routes: Record<string, string[]>;
   methodeConception: string;
   limiteParJour: Record<string, number>;
+  capacite?: Record<string, { estime: number; sansLimite: string[]; detail: { modele: string; reste: number }[] }>;
+  seuilBudget?: number;
+  journal?: { jour: string; parFournisseur: Record<string, Record<string, number>>; total: number }[];
 };
 
 type ResultatEssai = {
@@ -53,7 +58,7 @@ const secondes = (ms?: number) => (ms === undefined || ms < 0 ? "—" : `${(ms /
 
 const heure = (t: number | string) => new Date(t).toLocaleString("fr-FR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
 const nombre = (n: number) => n.toLocaleString("fr-FR");
-const TACHES: Record<string, string> = { conception: "Conception", retouche: "Retouches", discussion: "Génie civil", meuble: "Meuble sur mesure" };
+const TACHES: Record<string, string> = { conception: "Conception", retouche: "Retouches", discussion: "Génie civil", meuble: "Meuble sur mesure", notice: "Notice" };
 
 export default function EtatIA() {
   useEspace(); // applique le thème choisi
@@ -170,6 +175,8 @@ export default function EtatIA() {
                             <td>
                               {nombre(m.requetes)}
                               {(m.limites.requetesParJour ?? f.requetesParJour) ? ` / ${nombre((m.limites.requetesParJour ?? f.requetesParJour)!)}` : ""}
+                              {m.quotaReel && <div className="note">quota relevé chez le fournisseur</div>}
+                              {!!m.partBudget && etat.seuilBudget !== undefined && m.partBudget > etat.seuilBudget && <div className="note">{m.partBudget} % du quota : en fin de liste pour les retouches et la discussion</div>}
                             </td>
                             <td>
                               {nombre(m.tokens)}
@@ -253,6 +260,60 @@ export default function EtatIA() {
                     </tbody>
                   </table>
                 </div>
+              </section>
+            )}
+
+            {etat.capacite && (
+              <section className="carte" data-testid="capacite-ia">
+                <h2>Capacité restante aujourd&apos;hui</h2>
+                <p>
+                  Environ <strong data-testid="capacite-conception">{nombre(etat.capacite.conception.estime)}</strong> conceptions et{" "}
+                  <strong data-testid="capacite-messages">{nombre(etat.capacite.discussion.estime + etat.capacite.retouche.estime)}</strong> messages (retouches et génie civil) encore possibles.
+                </p>
+                <p className="note">
+                  Estimation d&apos;après les quotas gratuits connus et les compteurs du jour (une conception ≈ 3 500 tokens, une retouche ≈ 6 000, un message ≈ 2 500). Les fournisseurs
+                  partagent leurs quotas entre les tâches : ces chiffres ne s&apos;additionnent pas.
+                  {etat.capacite.conception.sansLimite.length + etat.capacite.discussion.sansLimite.length > 0 &&
+                    ` En plus, sans limite du jour connue : ${[...new Set([...etat.capacite.conception.sansLimite, ...etat.capacite.discussion.sansLimite])].join(", ")}.`}
+                  {etat.seuilBudget !== undefined && ` Au-delà de ${etat.seuilBudget} % de son quota du jour, un modèle passe en fin de liste pour les retouches et la discussion.`}
+                </p>
+              </section>
+            )}
+
+            {etat.journal && (
+              <section className="carte" data-testid="journal-ia">
+                <h2>Journal des 30 derniers jours</h2>
+                {etat.journal.some((l) => l.total || Object.keys(l.parFournisseur).length) ? (
+                  <div className="table-defile">
+                    <table className="table-etat">
+                      <thead>
+                        <tr>
+                          <th>Jour</th>
+                          <th>Total</th>
+                          <th>Détail (fournisseur : tâche × requêtes)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {etat.journal
+                          .filter((l) => l.total || Object.keys(l.parFournisseur).length)
+                          .map((l) => (
+                            <tr key={l.jour}>
+                              <td>{new Date(l.jour).toLocaleDateString("fr-FR")}</td>
+                              <td>{nombre(l.total)}</td>
+                              <td>
+                                {Object.entries(l.parFournisseur)
+                                  .map(([fo, t]) => `${fo === "cache" ? "cache" : (etat.fournisseurs.find((x) => x.id === fo)?.nom ?? fo)} : ${Object.entries(t).map(([k, n]) => `${(TACHES[k] ?? k).toLowerCase()} ${n}`).join(", ")}`)
+                                  .join(" · ")}
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p>Aucune requête enregistrée pour l&apos;instant.</p>
+                )}
+                <p className="note">Requêtes réellement envoyées à chaque fournisseur, par jour (UTC) et par type de tâche ; « cache » = réponses déjà connues, sans appel.</p>
               </section>
             )}
 

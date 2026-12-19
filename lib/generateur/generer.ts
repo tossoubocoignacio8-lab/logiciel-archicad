@@ -27,6 +27,7 @@ import { corrigerPlan } from "../verification/corriger";
 import { verifierPlan, type OptionsVerification, type Rapport } from "../verification/verifier";
 import { meubler } from "./meubler";
 import { finaliserV2, genererEtages } from "./etages";
+import { regles } from "../regles";
 import { normaliserProgramme, type Orientation, type PieceNormalisee, type Programme, type ProgrammeNormalise, type TypePiece } from "./programme";
 
 export const NB_VARIANTES = 3;
@@ -49,6 +50,12 @@ export type ResultatPlan = {
   variante: number;
   nbVariantes: number;
   avertissements: string[];
+  /** options de vérification utilisées (pour revérifier après un changement) */
+  options?: OptionsVerification;
+  /** (interne) largeur × profondeur d'un niveau à l'axe des murs */
+  aireAxe?: number;
+  /** (interne) rang de la disposition essayée qui a été gardée (0 = celle de la variante demandée) */
+  repli?: number;
 };
 
 type Salle = PieceNormalisee & { id: string; x0: number; x1: number; y0: number; y1: number };
@@ -61,7 +68,7 @@ const COTE_MIN: Record<TypePiece, number> = {
   "sejour-cuisine": 3.6,
   cuisine: 2.4,
   "salle-eau": 1.9,
-  wc: 1.0,
+  wc: 1.1, // porte de 73 cm + 15 cm de mur plein de chaque côté
   bureau: 2.4,
   buanderie: 1.6,
   cellier: 1.2,
@@ -97,6 +104,40 @@ export function genererPlan(programme: Programme | ProgrammeNormalise, variante 
   const options = optionsProgramme(p);
   // V2 : bâtiment à étages (R+1, R+2…)
   if (p.niveaux > 0) return genererEtages(p, v, options);
+  const cible = p.cible;
+  if (!cible) return genererPlainPied(p, v, options);
+  // surface demandée : les pièces sont agrandies ou réduites ensemble jusqu'à tomber dans la tolérance (sans IA)
+  const R = regles(null).surfaces;
+  const milieu = (R.tolerancePlus - R.toleranceMoins) / 2;
+  const avecCible = (r: ResultatPlan): ResultatPlan => {
+    const projet = { ...r.projet, cibleSurface: { valeur: cible.valeur, parNiveau: cible.parNiveau } };
+    return { ...r, projet, rapport: verifierPlan(projet, options) };
+  };
+  const ecartDe = (r: ResultatPlan) => r.rapport.surfaces?.cible?.ecart ?? 0;
+  // une disposition de repli (identique à une autre variante) n'est gardée que si elle est nettement meilleure
+  const note = (r: ResultatPlan) => r.rapport.nbErreurs * 1000 + (r.rapport.surfaces?.cible?.dansTolerance ? 0 : 200) + (r.repli ? 50 : 0) + Math.abs(ecartDe(r) - milieu);
+  let r = avecCible(genererPlainPied(p, v, options));
+  let meilleur = r;
+  let k = 1;
+  for (let essai = 0; essai < 5 && (Math.abs(ecartDe(r) - milieu) > 3 || r.repli); essai++) {
+    const sh = r.rapport.surfaces?.habitable ?? 0;
+    if (sh <= 0) break;
+    k *= (cible.valeur * (1 + milieu / 100) + 3) / (sh + 3);
+    const p2: ProgrammeNormalise = { ...p, pieces: p.pieces.map((x) => ({ ...x, cible: Math.max(x.min, x.cible * k) })) };
+    try {
+      r = avecCible(genererPlainPied(p2, v, optionsProgramme(p2)));
+    } catch (e) {
+      if (e instanceof ProgrammeImpossible) break;
+      throw e;
+    }
+    if (note(r) < note(meilleur)) meilleur = r;
+  }
+  if (!meilleur.rapport.surfaces?.cible?.dansTolerance) meilleur.avertissements.push(`Surface habitable hors tolérance (écart ${ecartDe(meilleur) > 0 ? "+" : ""}${ecartDe(meilleur).toFixed(1).replace(".", ",")} %) : le programme ne remplit pas bien la surface demandée.`);
+  return meilleur;
+}
+
+/** Plan de plain-pied (essaie plusieurs dispositions jusqu'à un plan sans erreur) */
+function genererPlainPied(p: ProgrammeNormalise, v: number, options: OptionsVerification): ResultatPlan {
   const bases: Config[] = [
     { inverser: false, eauAuMilieu: true, dn: 3.7, wcBoite: true },
     { inverser: true, eauAuMilieu: true, dn: 3.7, wcBoite: true },
@@ -106,10 +147,11 @@ export function genererPlan(programme: Programme | ProgrammeNormalise, variante 
   const essais: Config[] = [bases[v], { ...bases[v], wcBoite: false }, ...bases.filter((_, i) => i !== v), { ...bases[v], dn: 3.3 }, { ...bases[v], dn: 4.5, wcBoite: false }];
   let meilleur: ResultatPlan | null = null;
   let impossible: ProgrammeImpossible | null = null;
-  for (const cfg of essais) {
+  for (const [rang, cfg] of essais.entries()) {
     let r: ResultatPlan | null;
     try {
       r = construire(p, cfg, options, v);
+      if (r) r.repli = rang > 1 ? rang : 0;
     } catch (e) {
       if (e instanceof ProgrammeImpossible) {
         impossible = e;

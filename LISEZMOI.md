@@ -263,6 +263,38 @@ En mode **Je dessine**, la vérification tourne en continu : les éléments en e
 sur le plan (survolez-les pour lire l'explication) et une pastille sur l'onglet Vérification en donne le nombre.
 Les surfaces minimales n'y sont qu'un avertissement (un studio peut avoir moins de 18 m²).
 
+### Respect de la surface demandée
+
+Quand vous demandez une surface (« maison R+1 de 120 m² »), le générateur la respecte :
+
+- **Interprétation** : sauf précision, c'est la **surface habitable totale, tous niveaux confondus**. Si vous
+  écrivez « par niveau », « par étage » ou « chacun », c'est par niveau. Le rapport affiche l'interprétation
+  retenue (« 120 m² habitables au total, soit environ 60 m² par niveau ») avec un bouton pour **basculer**
+  sur l'autre interprétation (le plan est redessiné).
+- **Mesure** : surface habitable = surface intérieure des pièces, entre les faces des murs. Elle ne compte pas
+  l'emprise des escaliers (ni la trémie à l'étage), le garage, les terrasses et balcons.
+- **Tolérance** : de −5 % à +10 % de la cible. Sinon, le générateur réessaie en code avec une autre emprise ou
+  disposition (sans rappeler l'IA) et, en dernier recours, signale l'écart dans le rapport.
+- **Circulations** (couloirs, paliers, dégagements) : couloir de 1,00 m entre cloisons, arrêté à la dernière
+  pièce desservie (jamais sur toute la largeur du bâtiment) ; objectif sous 12 à 15 % de la surface habitable.
+- Les pièces sont bornées par des **surfaces de référence** : chambre 9 à 14 m², séjour 18 à 30 m², cuisine 8 à
+  12 m², salle d'eau 4 à 6 m², WC 1,2 à 2 m². Une « pièce polyvalente » n'est ajoutée que s'il reste vraiment
+  de la place (au moins 7 m²) une fois les pièces à leur maximum.
+- Le rapport (bloc **Surfaces**) donne la surface habitable par niveau et totale, l'écart à la cible en %, et la
+  part des circulations en %.
+- Ces valeurs se changent dans `catalogue/regles-construction.json` (section `surfaces`) ou pour un seul projet
+  (règles du projet : `surfaces.chambreMax`, `surfaces.toleranceMoins`, `surfaces.circulationsMax`…).
+
+Résultats de référence (tests automatiques `tests/surfaces.ts`, variante 1) :
+
+| Demande | Cible | Obtenu par niveau | Total | Écart | Circulations | Erreurs |
+|---|---|---|---|---|---|---|
+| Studio de 30 m² | 30 m² | 30,3 | 30,3 m² | +1,0 % | 0 % | 0 |
+| T3 de 70 m² | 70 m² | 71,8 | 71,8 m² | +2,6 % | 10,4 % | 0 |
+| R+1 de 120 m² (au total) | 120 m² | 61,8 + 61,2 | 123,0 m² | +2,5 % | 12,9 % | 0 |
+| R+1 de 120 m² par niveau | 240 m² | 124,0 + 123,8 | 247,8 m² | +3,3 % | 11,0 % | 0 |
+| R+2 de 200 m² | 200 m² | 68,7 + 68,9 + 68,9 | 206,5 m² | +3,3 % | 14,2 % | 0 |
+
 ### La discussion génie civil
 
 4e onglet du panneau de droite. Un assistant expert (même IA que pour les plans), qui **connaît votre projet**
@@ -596,7 +628,7 @@ et `qwen/qwen3.8-27b` ; Gemini `gemini-flash-latest`, `gemini-flash-lite-latest`
 | **Groq** | ≈ 8 000 tokens par minute et 200 000 par jour, **pour chaque modèle** | Le plus rapide aux essais (0,1 à 0,3 s). Qwen : 7 000 tokens d'entrée par minute seulement ; une retouche d'un grand projet le dépasse, Groq Qwen est alors sauté. |
 | **Z.ai** | GLM-4.7-Flash gratuit, **une seule requête à la fois** | Une file d'attente (15 s au plus) évite les refus ; au-delà, l'IA suivante prend le relais. |
 | **OpenRouter** | **50 requêtes par jour** au total, 20 par minute, modèles « :free » uniquement | Dernier recours. |
-| **Gemini** | Flash ≈ 250 requêtes par jour, Flash-Lite ≈ 1 000 | Souvent surchargé aux heures de pointe ; quota renouvelé vers 9 h (heure de Paris). |
+| **Gemini** | Flash ≈ 5 requêtes par minute et **20 par jour** ; Flash-Lite ≈ 15 par minute et **500 par jour** (chiffres publiés fin 2026, Google ne fixe pas de valeur officielle) | Le **quota réel** du compte est lu dans la réponse 429 de Gemini (« quotaValue ») et remplace automatiquement la valeur de `config.ts` (gardé 30 jours, visible sur « État des IA »). Quota renouvelé vers 9 h (heure de Paris). |
 
 ### Économies
 
@@ -606,6 +638,12 @@ et `qwen/qwen3.8-27b` ; Gemini `gemini-flash-latest`, `gemini-flash-lite-latest`
 - **Cache serveur** (24 h) : une demande identique ne rappelle pas l'IA.
 - **Limite douce par utilisateur** (adresse IP, anonymisée) : 40 conceptions, 60 retouches, 80 questions et
   30 meubles par jour. Changez ces nombres dans `REGLAGES.limiteParJour` (`lib/ia/config.ts`).
+- **Budget du jour** : pour les retouches, la discussion, les meubles et les notices, un modèle qui a consommé
+  **plus de 80 %** de son quota du jour (requêtes ou tokens, d'après les compteurs Upstash) passe **en fin de
+  liste** ; la conception garde son ordre (Groq gpt-oss-120b reste disponible pour elle). Réglages :
+  `REGLAGES.seuilBudget` et `REGLAGES.tachesEconomes`.
+- **Z.ai**, saturé la plupart du temps : au premier échec il est **laissé de côté une heure**, puis retenté une
+  seule fois (`pauseApresEchecMs` dans `config.ts`).
 - Quand tout est épuisé : message clair avec l'**heure de retour** ; « Je dessine », « L'IA conçoit » (sans IA)
   et « Autre variante » continuent de fonctionner.
 
@@ -613,7 +651,11 @@ et `qwen/qwen3.8-27b` ; Gemini `gemini-flash-latest`, `gemini-flash-lite-latest`
 
 Lien **« IA : prête »** en bas à droite de l'atelier, ou bouton **État des IA** dans *Personnaliser mon espace*
 (adresse `/etat-ia`). Elle montre les fournisseurs actifs, épuisés (et jusqu'à quand) ou sans clé, la dernière IA
-qui a répondu, les requêtes et tokens du jour et les erreurs récentes. Sous chaque réponse de l'IA, l'atelier
+qui a répondu, les requêtes et tokens du jour et les erreurs récentes. Elle donne aussi la **capacité restante
+aujourd'hui** (nombre approximatif de conceptions et de messages encore possibles, d'après les quotas connus et
+les compteurs ; NVIDIA et Z.ai, sans limite du jour connue, sont cités à part) et le **journal des 30 derniers
+jours** : requêtes réellement envoyées par fournisseur et par type de tâche (clés Upstash `oss:jr:<jour>:<fournisseur>:<tâche>`,
+gardées 31 jours ; « cache » = réponses servies sans appel). Sous chaque réponse de l'IA, l'atelier
 indique discrètement laquelle l'a produite.
 
 Les compteurs sont gardés **en mémoire du serveur** (remis à zéro à chaque redémarrage). Pour des compteurs

@@ -97,3 +97,22 @@ bouton **« Tester »** de la page « État des IA » (capture `2026-12-19-etat-
 Résultat de la conception (0 erreur, 1 conseil) : `2026-12-19-r1-120m2-plan2d.png` (rez-de-chaussée, 9,83 × 9,33 m)
 et `2026-12-19-r1-120m2-3d.png` (toiture 4 versants). La fenêtre de la retouche est bien posée dans la Chambre 2
 (mur sud, à 3,68 m).
+
+## Respect des surfaces — 19 décembre 2026
+
+Avant : « maison R+1 de 120 m² » donnait environ 183 m² (couloir et palier sur toute la largeur, environ 20 m² chacun).
+Après (surface habitable entre faces des murs, hors escaliers ; tests `tests/surfaces.ts`, variante 1) :
+
+| Demande | Cible | Par niveau | Total | Écart | Circulations | Erreurs |
+|---|---|---|---|---|---|---|
+| Studio de 30 m² | 30 m² | 30,3 | 30,3 m² | +1,0 % | 0 % | 0 |
+| T3 de 70 m² | 70 m² | 71,8 | 71,8 m² | +2,6 % | 10,4 % | 0 |
+| R+1 de 120 m² (au total) | 120 m² | 61,8 + 61,2 | 123,0 m² | +2,5 % | 12,9 % | 0 |
+| R+1 de 120 m² par niveau | 240 m² | 124,0 + 123,8 | 247,8 m² | +3,3 % | 11,0 % | 0 |
+| R+2 de 200 m² | 200 m² | 68,7 + 68,9 + 68,9 | 206,5 m² | +3,3 % | 14,2 % | 0 |
+
+Les trois variantes de chaque cas sont dans la tolérance (−5 % à +10 %), avec des circulations sous 15 %.
+
+![Bloc Surfaces du rapport pour une maison R+1 de 120 m²](2026-12-19-bilan-surfaces-r1-120m2.png)
+
+![Capacité restante aujourd'hui (page État des IA, serveur de test)](2026-12-19-capacite-restante.png)

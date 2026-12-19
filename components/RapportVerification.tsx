@@ -17,9 +17,13 @@ type Props = {
   lectureSeule: boolean;
   onAller: (p: Probleme) => void; // zoom + sélection
   onCorriger: () => void;
+  onBasculerSurface?: () => void; // surface demandée : « au total » ↔ « par niveau »
 };
 
-export default function RapportVerification({ rapport, corrections, toursIA, lectureSeule, onAller, onCorriger }: Props) {
+const f1 = (v: number) => v.toFixed(1).replace(".", ",");
+
+export default function RapportVerification({ rapport, corrections, toursIA, lectureSeule, onAller, onCorriger, onBasculerSurface }: Props) {
+  const S = rapport.surfaces;
   const [voirCorrections, setVoirCorrections] = useState(false);
   const erreurs = rapport.problemes.filter((p) => p.gravite === "erreur");
   const avertissements = rapport.problemes.filter((p) => p.gravite === "avertissement");
@@ -61,6 +65,52 @@ export default function RapportVerification({ rapport, corrections, toursIA, lec
         <button type="button" className="bouton principal" onClick={onCorriger} data-testid="corriger-auto">
           Corriger automatiquement
         </button>
+      )}
+      {S && S.habitable > 0 && (
+        <div className="bilan-surfaces" data-testid="bilan-surfaces">
+          <h3>Surfaces</h3>
+          {S.cible && (
+            <p className="interpretation" data-testid="interpretation-surface">
+              Surface demandée : <strong>{S.cible.interpretation}</strong>.
+              {S.niveaux.length > 1 && onBasculerSurface && !lectureSeule && (
+                <button type="button" className="lien" onClick={onBasculerSurface} data-testid="basculer-surface" title="Régénère le plan avec l'autre interprétation (sans IA)">
+                  {S.cible.parNiveau ? "Comprendre « au total »" : "Comprendre « par niveau »"}
+                </button>
+              )}
+            </p>
+          )}
+          <table className="tableau-surfaces">
+            <tbody>
+              {S.niveaux.length > 1 &&
+                S.niveaux.map((n) => (
+                  <tr key={n.id}>
+                    <td>{n.nom}</td>
+                    <td>{f1(n.habitable)} m²</td>
+                  </tr>
+                ))}
+              <tr className="total">
+                <td>Surface habitable{S.niveaux.length > 1 ? " totale" : ""}</td>
+                <td data-testid="surface-habitable">{f1(S.habitable)} m²</td>
+              </tr>
+              {S.cible && (
+                <tr className={S.cible.dansTolerance ? "ok" : "ko"}>
+                  <td>Écart à la demande ({f1(S.cible.attendu)} m²)</td>
+                  <td data-testid="ecart-surface">
+                    {S.cible.ecart > 0 ? "+" : ""}
+                    {f1(S.cible.ecart)} % {S.cible.dansTolerance ? "✓" : "⚠"}
+                  </td>
+                </tr>
+              )}
+              <tr className={S.partCirculations <= S.circulationsMax ? "ok" : "moyen"}>
+                <td>Circulations (couloirs, paliers)</td>
+                <td data-testid="part-circulations">
+                  {f1(S.circulations)} m² · {f1(S.partCirculations)} %
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="astuce">Mesurée entre les faces des murs, sans les escaliers. Tolérance : −{S.cible?.toleranceMoins ?? 5} % à +{S.cible?.tolerancePlus ?? 10} %.</p>
+        </div>
       )}
       <h3>Contrôles</h3>
       <ul className="controles">

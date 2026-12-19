@@ -10,7 +10,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { reinitialiserStockage, stockage } from "./stockage";
-import { FOURNISSEURS, fournisseurDe, MODELES, REGLAGES, type Fournisseur, type Modele, type Tache } from "./config";
+import { FOURNISSEURS, fournisseurDe, MODELES, REGLAGES, ROUTES, type Fournisseur, type Modele, type Tache } from "./config";
 
 const P = "oss:"; // préfixe de toutes les clés
 const JOUR_S = 3 * 24 * 3600;
@@ -43,6 +43,8 @@ export type EtatModele = {
   erreurs: number;
   requetesFournisseur: number;
   idsIntrouvables: string[];
+  /** quota du jour réel annoncé par le fournisseur (réponse 429), s'il a été relevé */
+  quotaReel?: number;
 };
 
 /** État de plusieurs modèles en une seule lecture */
@@ -51,7 +53,7 @@ export async function etatsModeles(liste: Modele[]): Promise<Map<string, EtatMod
   for (const m of liste) {
     const f = fournisseurDe(m);
     const j = jourDe(f);
-    cles.push(`${P}ex:${cleExclusion(m, "fournisseur")}`, `${P}ex:${cleExclusion(m, "modele")}`, `${P}j:${j}:${m.cle}:req`, `${P}j:${j}:${m.cle}:tok`, `${P}j:${j}:${m.cle}:err`, `${P}jf:${j}:${f.id}:req`, ...m.ids.map((id) => `${P}nf:${m.cle}:${id}`));
+    cles.push(`${P}ex:${cleExclusion(m, "fournisseur")}`, `${P}ex:${cleExclusion(m, "modele")}`, `${P}j:${j}:${m.cle}:req`, `${P}j:${j}:${m.cle}:tok`, `${P}j:${j}:${m.cle}:err`, `${P}jf:${j}:${f.id}:req`, `${P}q:${m.cle}:rpd`, ...m.ids.map((id) => `${P}nf:${m.cle}:${id}`));
   }
   const valeurs = await stockage().mget(cles);
   const res = new Map<string, EtatModele>();
@@ -59,6 +61,8 @@ export async function etatsModeles(liste: Modele[]): Promise<Map<string, EtatMod
   for (const m of liste) {
     const exclusions = [valeurs[i++], valeurs[i++]];
     const e: EtatModele = { requetes: Number(valeurs[i++] ?? 0), tokens: Number(valeurs[i++] ?? 0), erreurs: Number(valeurs[i++] ?? 0), requetesFournisseur: Number(valeurs[i++] ?? 0), idsIntrouvables: [] };
+    const q = Number(valeurs[i++] ?? 0);
+    if (q > 0) e.quotaReel = q;
     for (const id of m.ids) if (valeurs[i++]) e.idsIntrouvables.push(id);
     for (const ex of exclusions) {
       if (!ex) continue;
@@ -122,13 +126,101 @@ export function placeDansLaMinute(m: Modele, tokens: number): string | null {
   return null;
 }
 
+/** Requêtes par jour du modèle : quota réel relevé chez le fournisseur, sinon celui de config.ts */
+export const requetesParJourDe = (m: Modele, e?: Pick<EtatModele, "quotaReel">) => e?.quotaReel ?? m.requetesParJour;
+
 /** Quota du jour déjà atteint d'après nos compteurs ? */
 export function quotaJourAtteint(m: Modele, e: EtatModele, tokens: number): boolean {
   const f = fournisseurDe(m);
   if (f.requetesParJour && e.requetesFournisseur >= f.requetesParJour) return true;
-  if (m.requetesParJour && e.requetes >= m.requetesParJour) return true;
+  const rpd = requetesParJourDe(m, e);
+  if (rpd && e.requetes >= rpd) return true;
   if (m.tokensParJour && e.tokens + tokens > m.tokensParJour) return true;
   return false;
+}
+
+/**
+ * Part du quota du jour déjà consommée (0 à 1 ; la plus forte entre requêtes du modèle, tokens du modèle et
+ * requêtes du fournisseur). 0 si aucune limite du jour n'est connue (NVIDIA, Z.ai).
+ */
+export function partBudget(m: Modele, e: EtatModele): number {
+  const f = fournisseurDe(m);
+  const rpd = requetesParJourDe(m, e);
+  return Math.max(rpd ? e.requetes / rpd : 0, m.tokensParJour ? e.tokens / m.tokensParJour : 0, f.requetesParJour ? e.requetesFournisseur / f.requetesParJour : 0);
+}
+
+/** Quota du jour réel annoncé par le fournisseur (Gemini : « quotaValue » d'une réponse 429), gardé 30 jours */
+export async function noterQuotaAnnonce(m: Modele, valeur: number) {
+  if (valeur > 0 && valeur < 1_000_000) await stockage().set(`${P}q:${m.cle}:rpd`, String(valeur), 30 * 24 * 3600);
+}
+
+// --- journal quotidien de l'usage réel : requêtes par fournisseur et par tâche (30 jours)
+const jourUTC = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
+const TACHES: Tache[] = ["conception", "retouche", "discussion", "meuble", "notice"];
+/** Compte une requête envoyée à un fournisseur (ou servie par le cache : fournisseur « cache ») */
+export async function noterJournal(fournisseur: string, tache: Tache) {
+  await stockage().incrby(`${P}jr:${jourUTC()}:${fournisseur}:${tache}`, 1, (REGLAGES.joursJournal + 1) * 24 * 3600);
+}
+export type LigneJournal = { jour: string; parFournisseur: Record<string, Partial<Record<Tache, number>>>; total: number };
+/** Les `jours` derniers jours (le plus récent d'abord) */
+export async function lireJournal(jours = REGLAGES.joursJournal): Promise<LigneJournal[]> {
+  const fournisseurs = [...FOURNISSEURS.map((f) => f.id), "cache"];
+  const dates = Array.from({ length: jours }, (_, k) => jourUTC(Date.now() - k * 24 * 3600_000));
+  const cles: string[] = [];
+  for (const d of dates) for (const f of fournisseurs) for (const t of TACHES) cles.push(`${P}jr:${d}:${f}:${t}`);
+  const v = await stockage().mget(cles);
+  let i = 0;
+  return dates.map((jour) => {
+    const parFournisseur: LigneJournal["parFournisseur"] = {};
+    let total = 0;
+    for (const f of fournisseurs)
+      for (const t of TACHES) {
+        const n = Number(v[i++] ?? 0);
+        if (!n) continue;
+        (parFournisseur[f] ??= {})[t] = n;
+        if (f !== "cache") total += n;
+      }
+    return { jour, parFournisseur, total };
+  });
+}
+
+/**
+ * Capacité restante aujourd'hui (approximative) : pour une tâche, somme des demandes encore possibles chez chaque
+ * modèle de son relais (quota de requêtes et de tokens restants). Les modèles sans limite du jour connue (NVIDIA,
+ * Z.ai) sont listés à part : ils ajoutent de la capacité, sans chiffre fiable.
+ */
+export function capaciteRestante(tache: Tache, etats: Map<string, EtatModele>, routes: string[]): { estime: number; sansLimite: string[]; detail: { modele: string; reste: number }[] } {
+  let estime = 0;
+  const sansLimite: string[] = [];
+  const detail: { modele: string; reste: number }[] = [];
+  const vusFournisseur = new Set<string>();
+  for (const cle of routes) {
+    const m = MODELES.find((x) => x.cle === cle);
+    if (!m) continue;
+    const f = fournisseurDe(m);
+    if (!process.env[f.cle]) continue;
+    const e = etats.get(m.cle);
+    if (!e) continue;
+    // exclu jusqu'au renouvellement du quota : rien aujourd'hui
+    if (e.exclusJusqua && e.exclusJusqua >= prochainRenouvellement(f) - 60_000) continue;
+    const restes: number[] = [];
+    const rpd = requetesParJourDe(m, e);
+    if (rpd) restes.push(rpd - e.requetes);
+    if (m.tokensParJour) restes.push((m.tokensParJour - e.tokens) / REGLAGES.tokensParDemande[tache]);
+    if (f.requetesParJour) {
+      if (vusFournisseur.has(f.id)) continue; // quota partagé : compté une fois
+      vusFournisseur.add(f.id);
+      restes.push(f.requetesParJour - e.requetesFournisseur);
+    }
+    if (!restes.length) {
+      sansLimite.push(`${f.nom} ${m.nom}`);
+      continue;
+    }
+    const reste = Math.max(0, Math.floor(Math.min(...restes)));
+    estime += reste;
+    detail.push({ modele: `${f.nom} ${m.nom}`, reste });
+  }
+  return { estime, sansLimite, detail };
 }
 
 /** Une requête part : on la compte tout de suite (fenêtre d'une minute) */
@@ -231,11 +323,20 @@ export async function rapportEtat() {
           erreurs: e.erreurs,
           exclusJusqua: e.exclusJusqua,
           raison: e.raison,
-          limites: { requetesParJour: m.requetesParJour, tokensParJour: m.tokensParJour, tokensParMinute: m.tokensParMinute, simultanees: m.simultanees },
+          limites: { requetesParJour: requetesParJourDe(m, e), tokensParJour: m.tokensParJour, tokensParMinute: m.tokensParMinute, simultanees: m.simultanees },
+          quotaReel: e.quotaReel,
+          partBudget: Math.round(partBudget(m, e) * 100),
         };
       }),
     })),
     derniere: der ? JSON.parse(der) : null,
     erreurs,
+    capacite: {
+      conception: capaciteRestante("conception", etats, ROUTES.conception),
+      retouche: capaciteRestante("retouche", etats, ROUTES.retouche),
+      discussion: capaciteRestante("discussion", etats, ROUTES.discussion),
+    },
+    seuilBudget: Math.round(REGLAGES.seuilBudget * 100),
+    journal: await lireJournal(),
   };
 }

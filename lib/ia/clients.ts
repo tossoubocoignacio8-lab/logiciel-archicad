@@ -35,7 +35,7 @@ export function nettoyerTexte(t: string): string {
 }
 
 /** Classe une réponse HTTP en erreur claire */
-function erreurHTTP(f: Fournisseur, id: string, statut: number, corps: string): ErreurIA {
+export function erreurHTTP(f: Fournisseur, id: string, statut: number, corps: string): ErreurIA {
   const t = corps.toLowerCase();
   let detail = corps.slice(0, 240);
   try {
@@ -46,15 +46,27 @@ function erreurHTTP(f: Fournisseur, id: string, statut: number, corps: string): 
   }
   const quoi = `${f.nom} ${statut} (${id}) : ${detail}`;
   if (statut === 429) {
-    // OpenRouter : modèle gratuit saturé chez son hébergeur (pas notre quota) → autre modèle gratuit
-    if (f.id === "openrouter" && /provider returned error|rate-limited upstream/.test(t)) return new ErreurIA("surcharge", `${quoi} (hébergeur du modèle saturé)`, undefined, true);
-    // Z.ai : modèle payant sans crédit (« insufficient balance ») ou serveur surchargé (« overloaded »)
-    if (/insufficient balance|no resource package|recharge/.test(t)) return new ErreurIA("credit", `${quoi} (modèle payant)`);
-    if (/overloaded/.test(t)) return new ErreurIA("surcharge", `${quoi} (serveur surchargé)`, undefined, true);
-    if (/per ?day|daily|perday|per-day|tokens per day|requests per day|tpd|rpd|free-models-per-day|quota exceeded for today/.test(t)) return new ErreurIA("quota_jour", quoi);
-    const attente = corps.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/) ?? corps.match(/try again in (\d+(?:\.\d+)?)s/i);
-    return new ErreurIA("limite_minute", quoi, attente ? Math.ceil(Number(attente[1])) : 60, true);
+    const e = erreur429(f, quoi, corps, t);
+    // Gemini indique le quota réel du compte : « quotaId »: « GenerateRequestsPerDayPerProjectPerModel-FreeTier », « quotaValue »: « 500 »
+    const q = corps.match(/"quotaId"\s*:\s*"([^"]+)"[\s\S]{0,400}?"quotaValue"\s*:\s*"?(\d+)/);
+    if (q) e.quotaAnnonce = { parJour: /PerDay/i.test(q[1]), valeur: Number(q[2]) };
+    return e;
   }
+  return erreurAutre(f, quoi, statut, t);
+}
+
+function erreur429(f: Fournisseur, quoi: string, corps: string, t: string): ErreurIA {
+  // OpenRouter : modèle gratuit saturé chez son hébergeur (pas notre quota) → autre modèle gratuit
+  if (f.id === "openrouter" && /provider returned error|rate-limited upstream/.test(t)) return new ErreurIA("surcharge", `${quoi} (hébergeur du modèle saturé)`, undefined, true);
+  // Z.ai : modèle payant sans crédit (« insufficient balance ») ou serveur surchargé (« overloaded »)
+  if (/insufficient balance|no resource package|recharge/.test(t)) return new ErreurIA("credit", `${quoi} (modèle payant)`);
+  if (/overloaded/.test(t)) return new ErreurIA("surcharge", `${quoi} (serveur surchargé)`, undefined, true);
+  if (/per ?day|daily|perday|per-day|tokens per day|requests per day|tpd|rpd|free-models-per-day|quota exceeded for today/.test(t)) return new ErreurIA("quota_jour", quoi);
+  const attente = corps.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/) ?? corps.match(/try again in (\d+(?:\.\d+)?)s/i);
+  return new ErreurIA("limite_minute", quoi, attente ? Math.ceil(Number(attente[1])) : 60, true);
+}
+
+function erreurAutre(f: Fournisseur, quoi: string, statut: number, t: string): ErreurIA {
   if (statut === 402) return new ErreurIA("credit", quoi);
   if (statut === 401 || statut === 403 || (statut === 400 && /api key|api_key|unauthorized|invalid key/.test(t))) return new ErreurIA("cle_invalide", quoi);
   // 410 : modèle arrivé en fin de vie chez le fournisseur → identifiant suivant

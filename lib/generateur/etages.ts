@@ -28,7 +28,7 @@ import { intervallesLibres, intersecter, placerDansIntervalles } from "../verifi
 import { corrigerPlan } from "../verification/corriger";
 import { verifierPlan, type OptionsVerification } from "../verification/verifier";
 import { meubler } from "./meubler";
-import type { PieceNormalisee, ProgrammeNormalise, TypePiece } from "./programme";
+import { surfaceMaxRef, surfacesReference, type PieceNormalisee, type ProgrammeNormalise, type TypePiece } from "./programme";
 import { geometrieEscalier } from "../escaliers";
 import { typeEscalier } from "../catalogue/v2";
 import { nomNiveau, recalculerNiveaux, niveauRDC } from "../niveaux";
@@ -39,7 +39,7 @@ import { altitudeTerrain, altitudesPourPente, longueurRampePMR, terrainComplet }
 import type { ResultatPlan } from "./generer";
 
 const PAS = 0.05;
-const COULOIR = 1.2;
+const COULOIR = 1.1; // couloir et palier : 1,10 m à l’axe, soit 1,00 m entre cloisons
 const CLOISON = "cloison-parpaing-10";
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const auDessus = (v: number) => Math.ceil(v / PAS - 1e-9) * PAS;
@@ -51,7 +51,7 @@ const COTE_MIN: Record<TypePiece, number> = {
   "sejour-cuisine": 3.6,
   cuisine: 2.4,
   "salle-eau": 1.9,
-  wc: 1.0,
+  wc: 1.1, // porte de 73 cm + 15 cm de mur plein de chaque côté
   bureau: 2.4,
   buanderie: 1.6,
   cellier: 1.2,
@@ -89,7 +89,7 @@ function repartirNiveaux(p: ProgrammeNormalise, avertissements: string[]): Piece
   const sde = libres.filter((x) => x.type === "salle-eau");
   const wcs = libres.filter((x) => x.type === "wc");
   for (const x of libres) {
-    if (JOUR.includes(x.type) || x.type === "buanderie" || x.type === "cellier" || x.type === "bureau") niveaux[0].push(x);
+    if (JOUR.includes(x.type) || x.type === "buanderie" || x.type === "cellier") niveaux[0].push(x);
   }
   // chambres : réparties sur les étages, du bas vers le haut
   const parEtage = Math.ceil(chambres.length / Math.max(1, N));
@@ -100,6 +100,12 @@ function repartirNiveaux(p: ProgrammeNormalise, avertissements: string[]): Piece
   // WC : un au rez-de-chaussée, les autres aux étages
   wcs.forEach((w, i) => niveaux[i === 0 ? 0 : (etagesChambres[i - 1] ?? 0)].push(w));
   for (const x of libres) if (x.type === "dressing") niveaux[etagesChambres[0] ?? 0].push(x);
+  // bureau(x) : au niveau le moins chargé (surfaces des pièces), pour équilibrer les niveaux
+  for (const x of libres)
+    if (x.type === "bureau") {
+      const charges = niveaux.map((l) => l.reduce((t, y) => t + y.cible, 0));
+      niveaux[charges.indexOf(Math.min(...charges))].push(x);
+    }
   // étage de chambres sans salle d'eau : on en ajoute une
   for (const i of etagesChambres)
     if (!niveaux[i].some((x) => x.type === "salle-eau")) {
@@ -273,7 +279,15 @@ const FENETRES: Partial<Record<TypePiece, string[][]>> = {
 // Point d'entrée
 // ---------------------------------------------------------------------------
 
-type ConfigEtages = { cageEst: boolean; Ds: number; inverser: boolean };
+type ConfigEtages = {
+  cageEst: boolean;
+  Ds: number;
+  inverser: boolean;
+  /** surface visée d'un niveau (largeur × profondeur, à l'axe des murs) ; absente : d'après les pièces */
+  aire?: number;
+  /** couloir arrêté à la dernière pièce desservie (sinon : sur toute la largeur) */
+  raccourcir?: boolean;
+};
 
 export function genererEtages(p: ProgrammeNormalise, variante: number, options: OptionsVerification): ResultatPlan {
   const configs: ConfigEtages[] = [
@@ -282,14 +296,81 @@ export function genererEtages(p: ProgrammeNormalise, variante: number, options: 
     { cageEst: false, Ds: 4.6, inverser: true },
   ];
   const v = ((variante % 3) + 3) % 3;
-  const essais = [configs[v], ...configs.filter((_, i) => i !== v)];
+  const base = [configs[v], ...configs.filter((_, i) => i !== v)];
+  // repli : couloir sur toute la largeur
+  const essais = [...base, ...base.map((c) => ({ ...c, raccourcir: false }))];
+  return chercherSurface(p, (cfg) => construireEtages(p, cfg, options, v), essais);
+}
+
+/**
+ * Essaie les dispositions l'une après l'autre ; avec une surface demandée, chacune est recalée (2 à 3 essais,
+ * en code, sans IA) jusqu'à tomber dans la tolérance (−5 % / +10 % par défaut). Le premier plan sans erreur
+ * et dans la tolérance est gardé ; sinon le meilleur, et l'écart est signalé dans le rapport.
+ */
+function chercherSurface(p: ProgrammeNormalise, construire: (cfg: ConfigEtages) => ResultatPlan, essais: ConfigEtages[]): ResultatPlan {
+  const R = regles(null).surfaces;
+  const cible = p.cible;
+  const niveauxHab = p.niveaux + 1;
+  const viseNiveau = cible ? (cible.parNiveau ? cible.valeur : cible.valeur / niveauxHab) : 0;
+  const avecCible = (r: ResultatPlan): ResultatPlan => {
+    if (!cible) return r;
+    const projet = { ...r.projet, cibleSurface: { valeur: cible.valeur, parNiveau: cible.parNiveau } };
+    return { ...r, projet, rapport: verifierPlan(projet, optionsDe(r)) };
+  };
+  const ecartDe = (r: ResultatPlan) => r.rapport.surfaces?.cible?.ecart ?? 0;
+  const dansTol = (e: number) => e >= -R.toleranceMoins && e <= R.tolerancePlus;
+  const milieu = (R.tolerancePlus - R.toleranceMoins) / 2; // +2,5 % par défaut
+  const circOk = (r: ResultatPlan) => (r.rapport.surfaces?.partCirculations ?? 0) <= R.circulationsMax;
+  // meilleur = moins d'erreurs, puis dans la tolérance, puis circulations limitées, puis le plus proche du milieu
+  // une autre disposition que celle de la variante demandée (elle ressemblerait à une autre variante) : pénalité
+  const note = (r: ResultatPlan) =>
+    (r.repli ? 30 : 0) +
+    r.rapport.nbErreurs * 1000 + (cible && !dansTol(ecartDe(r)) ? 200 : 0) + (circOk(r) ? 0 : 20 + (r.rapport.surfaces?.partCirculations ?? 0)) + (cible ? Math.abs(ecartDe(r) - milieu) : 0);
   let meilleur: ResultatPlan | null = null;
-  for (const cfg of essais) {
-    const r = construireEtages(p, cfg, options, v);
-    if (r.rapport.nbErreurs === 0) return r;
-    if (!meilleur || r.rapport.nbErreurs < meilleur.rapport.nbErreurs) meilleur = r;
+  const garder = (r: ResultatPlan) => {
+    if (!meilleur || note(r) < note(meilleur)) meilleur = r;
+  };
+  for (const [rang, cfg] of essais.entries()) {
+    const repli = rang % 3 !== 0 ? rang : 0; // essais = 3 dispositions, puis les mêmes avec couloir plein
+    const construireR = (c: ConfigEtages) => ({ ...construire(c), repli });
+    let r = avecCible(construireR(cfg));
+    garder(r);
+    if (cible) {
+      let c = cfg;
+      // recalage : on vise le milieu de la tolérance (écart de ±3 % accepté)
+      for (let k = 0; k < 4 && Math.abs(ecartDe(r) - milieu) > 3; k++) {
+        const b = r.rapport.surfaces;
+        if (!b || !b.niveaux.length) break;
+        const moy = b.habitable / b.niveaux.length;
+        const aire = r.aireAxe ?? emprise(r.projet);
+        // la surface habitable croît à peu près comme l'emprise (murs et escalier retirés)
+        const vise = viseNiveau * (1 + milieu / 100);
+        const nouvelle = (aire * (vise + 4)) / (moy + 4);
+        if (!Number.isFinite(nouvelle) || nouvelle <= 10 || Math.abs(nouvelle - aire) < 0.5) break;
+        c = { ...c, aire: nouvelle };
+        r = avecCible(construireR(c));
+        garder(r);
+      }
+    }
+    const best = meilleur as ResultatPlan | null;
+    if (best && best.rapport.nbErreurs === 0 && (!cible || dansTol(ecartDe(best))) && circOk(best)) return best;
   }
-  return meilleur!;
+  const m = meilleur as ResultatPlan | null;
+  if (m && cible && !dansTol(ecartDe(m))) m.avertissements.push(`Surface habitable hors tolérance malgré plusieurs dispositions (écart ${ecartDe(m) > 0 ? "+" : ""}${ecartDe(m).toFixed(1).replace(".", ",")} %) : le programme demandé ne remplit pas bien cette surface.`);
+  return m!;
+}
+
+/** Options de vérification gardées par le résultat (surfaces minimales en erreur ou en conseil) */
+function optionsDe(r: ResultatPlan): OptionsVerification {
+  return r.options ?? {};
+}
+
+/** Aire moyenne d'un niveau à l'axe des murs extérieurs (largeur × profondeur, hors aile du plan en L) */
+function emprise(projet: Projet): number {
+  const rdc = projet.niveaux[0]?.id;
+  const murs = projet.murs.filter((m) => m.niveauId === rdc);
+  const xs = murs.flatMap((m) => [m.debut.x, m.fin.x]), ys = murs.flatMap((m) => [m.debut.y, m.fin.y]);
+  return (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
 }
 
 function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: OptionsVerification, variante: number): ResultatPlan {
@@ -318,7 +399,7 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
   // cage (axes des murs) : escalier + jeu de 5 cm de chaque côté ; un escalier droit longe le couloir et garde un palier d'arrivée
   const cw = auDessus(larg + eExt / 2 + eCl / 2 + 0.1 + (droit ? 1.0 : 0));
   const DnMin = auDessus((droit ? 0 : prof) + eExt / 2 + 0.1);
-  const Ds = cfg.Ds;
+  const Ds0 = cfg.Ds;
 
   // --- bandes de chaque niveau : nord = cage + pièces d'eau + autres, sud = séjour / chambres
   type Bandes = { sud: Salle[]; nord: Salle[] };
@@ -327,39 +408,49 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
     const salles: Salle[] = liste.map((x) => ({ ...x, meubles: [...x.meubles], id: `n${i}-piece-${++n}`, rect: { x0: 0, x1: 0, y0: 0, y1: 0 } }));
     const sud: Salle[] = [];
     const nord: Salle[] = [];
-    const jour = salles.filter((s) => JOUR.includes(s.type)).sort((a, b) => (a.type === "entree" ? 0 : a.type === "cuisine" ? 2 : 1) - (b.type === "entree" ? 0 : b.type === "cuisine" ? 2 : 1));
+    // l'entrée va au nord, contre la cage d'escalier (hall) : le séjour garde toute la façade sud
+    const jour = salles.filter((s) => JOUR.includes(s.type) && s.type !== "entree").sort((a, b) => (a.type === "cuisine" ? 2 : 1) - (b.type === "cuisine" ? 2 : 1));
     sud.push(...jour);
+    nord.push(...salles.filter((s) => s.type === "entree"));
     nord.push(...salles.filter((s) => EAU.includes(s.type)).sort((a, b) => EAU.indexOf(a.type) - EAU.indexOf(b.type)));
     const reste = salles.filter((s) => !JOUR.includes(s.type) && !EAU.includes(s.type)).sort((a, b) => b.cible - a.cible);
     const largeur = (l: Salle[], D: number) => somme(l.map((s) => Math.max(COTE_MIN[s.type], s.cible / D)));
     for (const s of reste) {
       // la pièce va dans la bande la moins large (la cage compte dans la bande nord)
-      if (largeur(sud, Ds) <= largeur(nord, 3.7) + cw) sud.push(s);
+      if (largeur(sud, Ds0) <= largeur(nord, 3.7) + cw) sud.push(s);
       else nord.push(s);
     }
     return { sud, nord };
   });
-  const Dn = Math.max(3.7, DnMin);
   // largeur commune à tous les niveaux
   const largeurBande = (l: Salle[], D: number) => somme(l.map((s) => Math.max(COTE_MIN[s.type], s.cible / D)));
-  // Équilibre des niveaux : un séjour très grand au rez-de-chaussée élargirait toute la maison
-  // (les étages suivraient et chaque niveau dépasserait la surface demandée). On le ramène à la
-  // largeur nécessaire aux autres niveaux, sans descendre sous son minimum.
-  if (bandes.length > 1) {
-    const largeurNiveau = (b: Bandes) => Math.max(largeurBande(b.sud, Ds), cw + largeurBande(b.nord, Math.max(3.7, DnMin)));
-    bandes.forEach((b, i) => {
-      const autres = Math.max(7, ...bandes.filter((_, j) => j !== i).map(largeurNiveau));
-      const trop = largeurBande(b.sud, Ds) - autres * 1.1;
-      const vies = b.sud.filter((s) => s.type === "sejour" || s.type === "sejour-cuisine");
-      if (trop <= 0.3 || !vies.length) return;
-      for (const s of vies) {
-        const avant = s.cible;
-        s.cible = r2(Math.max(s.min * 1.3, s.cible - (trop * Ds) / vies.length));
-        if (s.cible < avant - 1) avertissements.push(`${s.nom} ramené de ${Math.round(avant)} à ${Math.round(s.cible)} m² pour équilibrer les niveaux (surface totale respectée).`);
-      }
-    });
-  }
+  const minBande = (l: Salle[]) => somme(l.map((s) => COTE_MIN[s.type]));
+  let Dn = Math.max(3.7, DnMin);
+  let Ds = Ds0;
   let W = Math.max(7, ...bandes.map((b) => Math.max(largeurBande(b.sud, Ds), cw + largeurBande(b.nord, Dn))));
+  // surface visée (cfg.aire = largeur × profondeur à l'axe des murs) : on ajuste la largeur, puis au besoin les profondeurs
+  if (cfg.aire) {
+    const Wmin = Math.max(6, ...bandes.map((b) => Math.max(minBande(b.sud), cw + minBande(b.nord))));
+    const DsMin = Math.max(3.0, ...bandes.flatMap((b) => b.sud.map((s) => (s.type === "chambre" || s.type === "bureau" ? 3.0 : COTE_MIN[s.type]))));
+    const DnBas = Math.max(DnMin, ...bandes.flatMap((b) => b.nord.map((s) => (s.type === "chambre" || s.type === "bureau" ? 3.0 : 2.4))));
+    W = cfg.aire / (Ds + COULOIR + Dn);
+    if (W < Wmin) {
+      W = Wmin;
+      const D = cfg.aire / W - COULOIR;
+      // on réduit les deux bandes dans la même proportion, sans passer sous leurs minimums
+      const k = D / (Ds + Dn);
+      Ds = Math.max(DsMin, auDessus(Ds * k));
+      Dn = Math.max(DnBas, auDessus(Dn * k));
+    }
+    // bâtiment trop long et étroit : on approfondit plutôt
+    if (W > 2.2 * (Ds + COULOIR + Dn)) {
+      const D = Math.sqrt(cfg.aire / 2.0);
+      const k = (D - COULOIR) / (Ds + Dn);
+      Ds = auDessus(Ds * k);
+      Dn = auDessus(Dn * k);
+      W = Math.max(Wmin, cfg.aire / (Ds + COULOIR + Dn));
+    }
+  }
   W = auDessus(W);
   const aile = p.forme === "L" ? 3.0 : 0;
   const largeurAile = 3.6;
@@ -368,7 +459,12 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
   // cage : à l'ouest (ou à l'est)
   const cage: Rect = cfg.cageEst ? { x0: r2(W - cw), x1: W, y0: yN0, y1: D } : { x0: 0, x1: cw, y0: yN0, y1: D };
 
-  /** Répartit des pièces sur [x0, x1] (profondeur D) : largeur ∝ surface, au moins le côté minimal */
+  /** Largeur au-delà de laquelle une pièce dépasserait sa surface de référence maximale */
+  const largeurMax = (x: Salle, D: number) => Math.max(COTE_MIN[x.type], (x.nom === "Pièce polyvalente" ? 1e9 : surfaceMaxRef(x.type)) / D);
+  /**
+   * Répartit des pièces sur [x0, x1] (profondeur D) : largeur ∝ surface, au moins le côté minimal.
+   * La place en trop va d'abord aux pièces encore sous leur surface maximale de référence.
+   */
   const etaler = (salles: Salle[], x0: number, x1: number, D: number, y0: number, y1: number) => {
     if (!salles.length) return;
     const L = x1 - x0;
@@ -380,8 +476,22 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
       w = w.map((x, i) => x - (marge > 0 ? ((x - mins[i]) * (total - L)) / marge : (total - L) / salles.length));
     } else {
       const poids = salles.map((s) => (s.type === "wc" || s.type === "cellier" ? 0.1 : ["salle-eau", "dressing", "buanderie", "entree"].includes(s.type) ? 0.35 : 1));
-      const ps = somme(poids.map((q, i) => q * w[i]));
-      w = w.map((x, i) => x + ((L - total) * poids[i] * x) / ps);
+      const maxi = salles.map((s) => largeurMax(s, D));
+      // remplissage par étapes : les pièces arrivées à leur maximum ne grandissent plus
+      for (let tour = 0; tour < 6; tour++) {
+        const reste = L - somme(w);
+        if (reste < 1e-3) break;
+        const libres = salles.map((_, i) => w[i] < maxi[i] - 1e-6);
+        const ps = somme(poids.map((q, i) => (libres[i] ? q * w[i] : 0)));
+        if (ps <= 0) break;
+        w = w.map((x, i) => (libres[i] ? Math.min(maxi[i], x + (reste * poids[i] * x) / ps) : x));
+      }
+      // tout le monde au maximum et encore de la place (pas de pièce polyvalente possible) : on répartit quand même
+      const reste = L - somme(w);
+      if (reste > 1e-3) {
+        const ps = somme(poids.map((q, i) => q * w[i]));
+        w = w.map((x, i) => x + (reste * poids[i] * x) / ps);
+      }
     }
     let x = x0;
     salles.forEach((s, i) => {
@@ -415,6 +525,19 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
     const niveauId = idsNiveaux[i];
     const prefixe = `n${i}-`;
     // bande sud (avec l'aile du plan en L sur la dernière pièce, côté opposé à la cage)
+    // Place en trop : les pièces grandissent jusqu'à leur surface de référence maximale ; s'il reste au moins
+    // une pièce de 7 m², on ajoute une « pièce polyvalente » (bureau, chambre d'amis…) plutôt que d'étirer un
+    // WC ou une salle d'eau (essai en ligne du 19/12/2026 : « WC 30,9 m² » au RDC d'un R+1).
+    const polyvalente = (bande: Salle[], L: number, D: number, cote: "sud" | "nord") => {
+      const place = L - somme(bande.map((s) => largeurMax(s, D)));
+      if (place * D < 7 || place < 2.4) return;
+      const poly = { id: `${prefixe}polyvalente-${cote}`, nom: "Pièce polyvalente", type: "bureau", cible: r2(place * D), min: 7, meubles: p.meuble ? ["bureau", "chaise"] : [], niveau: i, rect: { x0: 0, x1: 0, y0: 0, y1: 0 } } as Salle;
+      // à côté des pièces de vie ou des chambres, loin de la cage
+      bande.push(poly);
+      avertissements.push(`${niveaux[i].nom} : il reste de la place dans la bande ${cote} (surface demandée), pièce polyvalente d'environ ${Math.round(place * D)} m² ajoutée plutôt que d'agrandir les pièces de service.`);
+    };
+    polyvalente(sud, aile && sud.length >= 2 ? W - largeurAile : W, Ds, "sud");
+    polyvalente(nord, W - cw, Dn, "nord");
     const ordreSud = cfg.inverser ? [...sud].reverse() : sud;
     if (aile && ordreSud.length >= 2) {
       // plan en L : l'aile (même largeur à tous les niveaux) prolonge la pièce du bout vers le sud
@@ -431,20 +554,22 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
       etaler(ordreSud, 0, W, Ds, 0, Ds);
       if (aile && ordreSud[0]) avertissements.push(`${niveaux[i].nom} : une seule pièce au sud, plan en L non appliqué à ce niveau.`);
     }
-    // bande nord : pièces d'eau contre la cage. S'il n'y a que des pièces de service (WC, salle d'eau…) et
-    // beaucoup de place en trop, on ajoute une pièce polyvalente au lieu d'étirer le WC sur toute la largeur
-    // (essai en ligne du 19/12/2026 : « WC 30,9 m² » au RDC d'un R+1).
-    const SERVICE = ["wc", "cellier", "salle-eau", "dressing", "buanderie", "entree"];
-    const placeNord = W - cw - largeurBande(nord, Dn);
-    if (placeNord > 2.5 && nord.every((s) => SERVICE.includes(s.type))) {
-      nord.push({ id: `${prefixe}polyvalente`, nom: "Pièce polyvalente", type: "bureau", cible: r2(placeNord * Dn), min: 7, meubles: p.meuble ? ["bureau", "chaise"] : [], niveau: i, rect: { x0: 0, x1: 0, y0: 0, y1: 0 } } as Salle);
-      avertissements.push(`${niveaux[i].nom} : place libre au nord, pièce polyvalente de ${Math.round(placeNord * Dn)} m² ajoutée.`);
-    }
     const ordreNord = cfg.cageEst ? [...nord].reverse() : nord;
     if (cfg.cageEst) etaler(ordreNord, 0, cage.x0, Dn, yN0, D);
     else etaler(ordreNord, cage.x1, W, Dn, yN0, D);
-    const degagement: Local = { id: `${prefixe}degagement`, nom: i === 0 ? "Dégagement" : "Palier", type: "degagement", rects: [{ x0: 0, x1: W, y0: Ds, y1: yN0 }, cage] };
-    const locaux: Local[] = [...ordreSud, ...ordreNord].map((s) => ({ id: s.id, nom: s.nom, type: s.type, rects: [s.rect], salle: s }));
+    // couloir : il s'arrête à la dernière pièce du nord, qui prend la bande restante (porte en bout de couloir) ;
+    // les pièces du sud doivent toutes garder au moins 1,15 m le long du couloir pour leur porte
+    const couloir = raccourcirCouloir(ordreSud, ordreNord, cfg, W, Ds, yN0, cfg.raccourcir !== false);
+    // WC dans une bande profonde : il garde 1,60 m de profondeur, un rangement prend le fond (WC de 1,5 m² au lieu de 3,5)
+    const annexes: Salle[] = [];
+    for (const x of ordreNord)
+      if (x.type === "wc" && Math.abs(x.rect.y0 - yN0) < 1e-6 && D - yN0 > 2.9) {
+        const yc = r2(yN0 + 1.6);
+        annexes.push({ ...x, id: `${x.id}-rangement`, nom: "Rangement", type: "cellier", cible: r2((x.rect.x1 - x.rect.x0) * (D - yc)), min: 1, meubles: [], rect: { x0: x.rect.x0, x1: x.rect.x1, y0: yc, y1: D } });
+        x.rect = { ...x.rect, y1: yc };
+      }
+    const degagement: Local = { id: `${prefixe}degagement`, nom: i === 0 ? "Dégagement" : "Palier", type: "degagement", rects: [couloir, cage] };
+    const locaux: Local[] = [...ordreSud, ...ordreNord, ...annexes].map((s) => ({ id: s.id, nom: s.nom, type: s.type, rects: [s.rect], salle: s }));
     locaux.push(degagement);
     const typeDe = (id: string) => locaux.find((l) => l.id === id)?.type;
     // la pièce desservie par une cloison (côté d'ouverture de la porte)
@@ -466,7 +591,7 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
     const INT = ["porte-battante-83", "porte-battante-73"];
     const relies = new Set<string>([degagement.id]);
     if (i === 0) {
-      const hub = ordreSud.find((s) => s.type === "entree") ?? ordreSud.find((s) => s.type.startsWith("sejour")) ?? ordreSud[0];
+      const hub = [...ordreNord, ...ordreSud].find((s) => s.type === "entree") ?? ordreSud.find((s) => s.type.startsWith("sejour")) ?? ordreSud[0];
       const f = plan.facades.find((x) => x.local === hub.id && Math.abs(x.mur.debut.y - x.mur.fin.y) < 1e-6 && x.mur.debut.y <= hub.rect.y0 + 1e-6);
       const fa = f ?? plan.facades.find((x) => x.local === hub.id);
       if (fa) ajouterOuverture(local, "portes", fa.mur, fa.span, ["porte-entree-pleine-90", "porte-entree-pleine-100"], hub.type === "entree" ? "centre" : fa.span[0] + Math.min(1.2, (fa.span[1] - fa.span[0]) / 3), he, prefixe);
@@ -562,7 +687,74 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
   final = tournerProjetV2(final, angle);
   const fin = finaliserV2(final, p, avertissements);
   const rapport = verifierPlan(fin, options);
-  return { projet: fin, rapport, corrections: c.corrections, variante, nbVariantes: 3, avertissements };
+  return { projet: fin, rapport, corrections: c.corrections, variante, nbVariantes: 3, avertissements, options, aireAxe: W * D };
+}
+
+/**
+ * Couloir au plus court : il part de la cage d'escalier et s'arrête dès que toutes les pièces sont desservies.
+ * La bande de couloir restante est donnée à la pièce du bout (au nord ou au sud), dont la porte s'ouvre alors
+ * en bout de couloir. Pour cela, l'autre pièce du bout doit garder 1,15 m le long du couloir (place de sa
+ * porte) ; au besoin on déplace d'un peu la cloison entre deux pièces voisines, sans dépasser les surfaces de
+ * référence. Repère : distance à la cage (la cage est à l'ouest, ou à l'est si cfg.cageEst).
+ */
+function raccourcirCouloir(sud: Salle[], nord: Salle[], cfg: ConfigEtages, W: number, Ds: number, yN0: number, actif: boolean): Rect {
+  const plein: Rect = { x0: 0, x1: W, y0: Ds, y1: yN0 };
+  if (!actif || !sud.length || !nord.length) return plein;
+  const PORTE = 1.15;
+  // repère « distance à la cage »
+  const d0 = (s: Salle) => (cfg.cageEst ? W - s.rect.x1 : s.rect.x0);
+  const parDistance = (l: Salle[]) => [...l].sort((a, b) => d0(a) - d0(b));
+  const S = parDistance(sud), Nn = parDistance(nord);
+  const sBout = S[S.length - 1], nBout = Nn[Nn.length - 1];
+  const regle = (x: Salle, largeur: number, D: number) => {
+    const [mi, ma] = surfacesReference(x.type);
+    const aire = largeur * D;
+    return largeur >= COTE_MIN[x.type] - 1e-6 && aire >= mi * 0.95 && (x.nom === "Pièce polyvalente" || aire <= ma * 1.3);
+  };
+  /** Déplace la limite (repère cage) entre une pièce et sa voisine côté cage ; false si une règle serait violée */
+  const deplacer = (l: Salle[], x: Salle, nouvelle: number, D: number): boolean => {
+    const i = l.indexOf(x);
+    const voisin = l[i - 1];
+    if (!voisin) return false;
+    const fin = cfg.cageEst ? W - x.rect.x0 : x.rect.x1; // bout de la pièce (repère cage)
+    const debutVoisin = d0(voisin);
+    if (!regle(x, fin - nouvelle, D) || !regle(voisin, nouvelle - debutVoisin, D)) return false;
+    const xr = r2(cfg.cageEst ? W - nouvelle : nouvelle);
+    if (cfg.cageEst) {
+      x.rect = { ...x.rect, x1: xr };
+      voisin.rect = { ...voisin.rect, x0: xr };
+    } else {
+      x.rect = { ...x.rect, x0: xr };
+      voisin.rect = { ...voisin.rect, x1: xr };
+    }
+    return true;
+  };
+  const Dsud = sBout.rect.y1 - Math.max(0, sBout.rect.y0);
+  const Dnord = nBout.rect.y1 - nBout.rect.y0;
+  const vers = (fin: number): Rect => (cfg.cageEst ? { x0: r2(W - fin), x1: W, y0: Ds, y1: yN0 } : { x0: 0, x1: r2(fin), y0: Ds, y1: yN0 });
+  const gainMin = 1.0;
+  // A) la pièce du bout au nord prend la bande ; B) celle du sud
+  for (const cote of ["nord", "sud"] as const) {
+    const [bout, autre, lb, la, Db, Da] = cote === "nord" ? [nBout, sBout, Nn, S, Dnord, Dsud] : [sBout, nBout, S, Nn, Dsud, Dnord];
+    if (bout.type === "wc" || bout.type === "cellier") continue;
+    if (W - d0(bout) < gainMin) continue;
+    // l'autre pièce du bout doit longer le couloir sur 1,15 m : sinon on essaie de déplacer une cloison
+    if (d0(bout) - d0(autre) < PORTE - 1e-6) {
+      const ok = deplacer(la, autre, r2(d0(bout) - PORTE), Da) || deplacer(lb, bout, r2(d0(autre) + PORTE), Db);
+      if (!ok) continue;
+    }
+    // toutes les autres pièces doivent aussi longer le couloir
+    const fin = d0(bout);
+    const tous = [...S, ...Nn].filter((x) => x !== bout);
+    const finDe = (x: Salle) => (cfg.cageEst ? W - x.rect.x0 : x.rect.x1);
+    // (une pièce étroite entièrement le long du couloir, comme un WC, garde toute sa longueur)
+    if (!tous.every((x) => Math.min(fin, finDe(x)) - d0(x) >= Math.min(PORTE, finDe(x) - d0(x)) - 1e-6)) continue;
+    if (W - fin < gainMin) continue;
+    if (cote === "nord") bout.rect = { ...bout.rect, y0: Ds };
+    else bout.rect = { ...bout.rect, y1: yN0 };
+    return vers(fin);
+  }
+  return plein;
 }
 
 const rectPts = (r: Rect): Point[] => [

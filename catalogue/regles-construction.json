@@ -83,5 +83,22 @@
   "structure": {
     "toleranceAlignement": 0.05,
     "porteAFauxMax": 0.3
+  },
+  "surfaces": {
+    "chambreMin": 9,
+    "chambreMax": 14,
+    "sejourMin": 18,
+    "sejourMax": 30,
+    "cuisineMin": 8,
+    "cuisineMax": 12,
+    "salleEauMin": 4,
+    "salleEauMax": 6,
+    "wcMin": 1.2,
+    "wcMax": 2,
+    "toleranceMoins": 5,
+    "tolerancePlus": 10,
+    "circulationsMax": 15,
+    "couloirLargeurMin": 0.9,
+    "couloirLargeurMax": 1.2
   }
 }

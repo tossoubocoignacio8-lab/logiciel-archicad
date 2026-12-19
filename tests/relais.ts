@@ -206,6 +206,69 @@ async function main() {
     const c = await genererProjet({ mode: "concevoir", demande: "T3 de 70 m² meublé" });
     ok(c.ia?.fournisseur === "Groq" && c.verification!.rapport.nbErreurs === 0 && c.programme!.pieces.length === 6 && c.nbVariantes === 3, `programme de l'IA → plan dessiné en code, 0 erreur (${c.ia?.fournisseur}, ${c.projet.murs.length} murs, ${c.projet.mobilier.length} meubles)`);
 
+    console.log("— Budget du jour, Z.ai une fois par heure, journal, quota Gemini");
+    {
+      const { stockage } = await import("../lib/ia/stockage");
+      const { jourDe, lireJournal, capaciteRestante, etatsModeles } = await import("../lib/ia/suivi");
+      const { MODELES } = await import("../lib/ia/config");
+      const { erreurHTTP } = await import("../lib/ia/clients");
+      const groq = FOURNISSEURS.find((f) => f.id === "groq")!;
+      const gonfler = (cle: string, n: number) => stockage().incrby(`oss:j:${jourDe(groq)}:${cle}:req`, n, 3600);
+      // Groq Qwen à 85 % de ses requêtes du jour : passé en fin de liste pour la discussion
+      await regler({ ...TOUS_OK, zai: "panne" });
+      reinitialiserSuivi();
+      await gonfler("groq-qwen", 850);
+      let d = await appelerAvecRelais("discussion", "Consigne", `QUESTION ${Math.random()}`, { valider, cache: false });
+      ok(d.ia.fournisseur === "OpenRouter" && d.essais.some((x) => /85 % du quota du jour/.test(x)), `discussion : Groq Qwen à 85 % de son quota → fin de liste, OpenRouter répond (${d.ia.fournisseur})`);
+      // à 50 % : ordre normal
+      reinitialiserSuivi();
+      await gonfler("groq-qwen", 500);
+      d = await appelerAvecRelais("discussion", "Consigne", `QUESTION ${Math.random()}`, { valider, cache: false });
+      ok(d.ia.fournisseur === "Groq", `discussion : Groq Qwen à 50 % → reste à sa place (${d.ia.fournisseur})`);
+      // conception : l'ordre ne change pas même au-delà de 80 %
+      await regler({ ...TOUS_OK, nvidia: "panne" });
+      reinitialiserSuivi();
+      await gonfler("groq-gpt-oss", 900);
+      const c = await conception();
+      ok(c.ia.fournisseur === "Groq" && /gpt-oss/i.test(c.ia.id), `conception : Groq gpt-oss garde sa place malgré 90 % du quota (${c.ia.id})`);
+
+      // Z.ai : mis de côté une heure dès le premier échec
+      await regler({ ...TOUS_OK, zai: "panne" });
+      reinitialiserSuivi();
+      await viderJournal();
+      await appelerAvecRelais("discussion", "Consigne", `QUESTION ${Math.random()}`, { valider, cache: false });
+      const zai = (await rapportEtat()).fournisseurs.find((f) => f.id === "zai")!.modeles[0];
+      ok(!!zai.exclusJusqua && zai.exclusJusqua - Date.now() > 55 * 60_000 && zai.exclusJusqua - Date.now() <= 60 * 60_000 + 1000, "Z.ai saturé : laissé de côté une heure dès le 1er échec");
+      await appelerAvecRelais("discussion", "Consigne", `QUESTION ${Math.random()}`, { valider, cache: false });
+      ok((await journal()).journal.filter((x) => x.fournisseur === "zai").length === 1, "Z.ai : pas de nouvel essai pendant l'heure");
+
+      // journal quotidien
+      await regler(TOUS_OK);
+      reinitialiserSuivi();
+      await appelerAvecRelais("discussion", "Consigne", `Q ${Math.random()}`, { valider, cache: false });
+      await appelerAvecRelais("discussion", "Consigne", `Q ${Math.random()}`, { valider, cache: false });
+      await conception();
+      await appelerAvecRelais("discussion", "Consigne", "même", { valider });
+      await appelerAvecRelais("discussion", "Consigne", "même", { valider });
+      const jr = await lireJournal();
+      ok(jr.length === 30 && jr[0].parFournisseur.zai?.discussion === 3 && jr[0].parFournisseur.nvidia?.conception === 1 && jr[0].parFournisseur.cache?.discussion === 1 && jr[0].total === 4, `journal du jour : ${JSON.stringify(jr[0].parFournisseur)}`);
+      const r = await rapportEtat();
+      ok(Array.isArray(r.journal) && r.capacite.conception.estime > 0 && r.capacite.discussion.estime > 0, `capacité restante : ≈ ${r.capacite.conception.estime} conceptions, ${r.capacite.discussion.estime} messages`);
+
+      // capacité : le quota déjà consommé est retiré
+      const route = ["groq-qwen"];
+      const avant = capaciteRestante("discussion", await etatsModeles(MODELES.filter((m) => route.includes(m.cle))), route).estime;
+      await stockage().incrby(`oss:j:${jourDe(groq)}:groq-qwen:tok`, 25_000, 3600); // 25 000 tokens = 10 messages de 2 500
+      const apres = capaciteRestante("discussion", await etatsModeles(MODELES.filter((m) => route.includes(m.cle))), route).estime;
+      ok(avant - apres === 10, `capacité : 25 000 tokens consommés → ${avant} puis ${apres} messages possibles chez Groq Qwen`);
+
+      // Gemini : quota réel lu dans la réponse 429
+      const gemini = FOURNISSEURS.find((f) => f.id === "gemini")!;
+      const corps = JSON.stringify({ error: { code: 429, message: "You exceeded your current quota", details: [{ "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaMetric: "generativelanguage.googleapis.com/generate_content_free_tier_requests", quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier", quotaDimensions: { model: "gemini-2.5-flash-lite" }, quotaValue: "1000" }] }] } });
+      const eg = erreurHTTP(gemini, "gemini-2.5-flash-lite", 429, corps);
+      ok(eg.quotaAnnonce?.parJour === true && eg.quotaAnnonce.valeur === 1000, `Gemini 429 : quota du jour réel relevé (${JSON.stringify(eg.quotaAnnonce)})`);
+    }
+
     console.log("— Relais au hasard : il trouve toujours un fournisseur disponible");
     const modes = ["ok", "epuise", "minute", "credit", "panne", "lent", "bavard", "invalide", "introuvable", "refuse-json", "reflexion"];
     let trouves = 0;

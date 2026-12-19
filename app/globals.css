@@ -1700,6 +1700,39 @@ textarea {
 .rapport .controles li.moyen span {
   color: #d97706;
 }
+.bilan-surfaces .interpretation {
+  font-size: 0.88em;
+  margin: var(--e1) 0;
+}
+.bilan-surfaces .interpretation .lien {
+  margin-left: 6px;
+}
+.tableau-surfaces {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88em;
+}
+.tableau-surfaces td {
+  padding: 3px 0;
+  border-bottom: var(--bordure-largeur) solid var(--bordure);
+}
+.tableau-surfaces td:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tableau-surfaces tr.total td {
+  font-weight: 600;
+}
+.tableau-surfaces tr.ok td:last-child {
+  color: var(--succes);
+}
+.tableau-surfaces tr.ko td:last-child {
+  color: var(--danger);
+}
+.tableau-surfaces tr.moyen td:last-child {
+  color: #d97706;
+}
 .corrections-ia ul {
   font-size: 0.85em;
   list-style: disc !important;

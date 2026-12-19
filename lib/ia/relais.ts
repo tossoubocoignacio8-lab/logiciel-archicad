@@ -32,6 +32,9 @@ import {
   noterErreur,
   noterIntrouvable,
   noterSucces,
+  noterJournal,
+  noterQuotaAnnonce,
+  partBudget,
   placeDansLaMinute,
   prochainRenouvellement,
   QUOTA_PARTAGE,
@@ -104,7 +107,9 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
     const c = await lireCache(cle);
     if (c) {
       try {
-        return { resultat: o.valider(c.texte), ia: c.ia, depuisCache: true, essais: [], appels: 0 };
+        const resultat = o.valider(c.texte);
+        await noterJournal("cache", tache).catch(() => undefined);
+        return { resultat, ia: c.ia, depuisCache: true, essais: [], appels: 0 };
       } catch {
         /* réponse en cache devenue invalide : on rappelle l'IA */
       }
@@ -121,6 +126,18 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
   const avecCle = liste.filter((m) => aUneCle(fournisseurDe(m)));
   if (!avecCle.length) throw new ErreurIA("cle_absente", "Aucune clé d'IA configurée sur le serveur");
   const etats = await etatsModeles(avecCle);
+  const essais: string[] = [];
+  // Budget du jour : pour les tâches courantes, un modèle qui a consommé plus de 80 % de son quota passe en fin de
+  // liste (Groq gpt-oss-120b reste ainsi disponible pour la conception)
+  if (REGLAGES.tachesEconomes.includes(tache)) {
+    const charge = (m: Modele) => partBudget(m, etats.get(m.cle)!);
+    const tard = avecCle.filter((m) => charge(m) > REGLAGES.seuilBudget);
+    if (tard.length && tard.length < avecCle.length) {
+      const tot = avecCle.filter((m) => !tard.includes(m));
+      avecCle.splice(0, avecCle.length, ...tot, ...tard);
+      for (const m of tard) essais.push(`${m.nom} : ${Math.round(charge(m) * 100)} % du quota du jour, passé en fin de liste`);
+    }
+  }
   // Taille de réponse prévue : une retouche ne renvoie que les changements (quelques centaines de tokens), pas le plafond.
   // (Réserver le plafond de 12 000 tokens écartait Groq et ses 8 000 tokens par minute pour chaque retouche.)
   const entree = Math.ceil(estimerTokens(consigne + message) * 1.25); // marge : le JSON (chiffres) compte plus de tokens que du texte
@@ -128,13 +145,19 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
   const tokensPrevus = entree + sortiePrevue;
   /** Plafond de réponse envoyé au modèle : ce qui tient dans sa limite par minute (sans descendre sous la sortie prévue) */
   const plafond = (m: Modele) => (m.tokensParMinute ? Math.min(REGLAGES.tokensMax[tache], Math.max(sortiePrevue, m.tokensParMinute - entree - 200)) : REGLAGES.tokensMax[tache]);
-  const essais: string[] = [];
   let retour = Infinity; // heure de retour la plus proche (si tout est épuisé)
   let derniere: ErreurIA | null = null;
   let appels = 0;
 
+  /** Modèle saturé en permanence (Z.ai) : mis de côté dès le 1er échec, réessayé une fois par heure */
+  const pause = async (m: Modele, code: string): Promise<number> => {
+    const jusqua = Date.now() + (m.pauseApresEchecMs ?? REGLAGES.exclusionMs);
+    await exclure(m, jusqua, `${code} — réessai dans ${Math.round((m.pauseApresEchecMs ?? 0) / 60_000)} min`, "modele");
+    return jusqua;
+  };
   /** Échec passager : exclusion seulement au 2e d'affilée */
   const echecPassager = async (m: Modele, code: string): Promise<number | null> => {
+    if (m.pauseApresEchecMs) return pause(m, code);
     const n = await noterEchecPassager(m);
     if (n < REGLAGES.echecsAvantExclusion) return null;
     const jusqua = Date.now() + REGLAGES.exclusionMs;
@@ -181,6 +204,7 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
       try {
         const appel = f.format === "gemini" ? appelerGemini : appelerOpenAI;
         noterDepart(m, tokensPrevus);
+        await noterJournal(f.id, tache).catch(() => undefined);
         const r = await dansLaFile(m, () => {
           appels++;
           return appel(f, m, id, consigne, message, { json, tokensMax: plafond(m), delaiMs });
@@ -192,6 +216,7 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
         derniere = ex;
         essais.push(`${m.nom} (${id}) : ${ex.code}${ex.code === "delai" ? ` — ${ex.message.replace(/^[^:]*: /, "")}` : ""}`);
         console.warn(`[IA] ${tache} — ${f.nom} ${id} : ${ex.code} — ${ex.message.slice(0, 160)}`);
+        if (ex.quotaAnnonce?.parJour) await noterQuotaAnnonce(m, ex.quotaAnnonce.valeur).catch(() => undefined);
         if (ex.code === "modele_introuvable") {
           await Promise.all([noterIntrouvable(m, id), noterErreur(m, id, ex.code, ex.message, false)]);
           continue; // identifiant suivant du même modèle
@@ -214,6 +239,8 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
         } else if (PASSAGERS.includes(ex.code)) {
           jusqua = await echecPassager(m, ex.code);
         }
+        // Z.ai : au moindre échec (même un 429 de 10 min), pas de nouvel essai avant une heure
+        if (m.pauseApresEchecMs && !(ex.code === "limite_minute" && ex.message.includes("file d'attente")) && ex.code !== "cle_invalide") jusqua = Math.max(jusqua ?? 0, await pause(m, ex.code));
         if (jusqua) retour = Math.min(retour, jusqua);
         await noterErreur(m, id, ex.code, ex.message, ex.code !== "cle_invalide");
         break; // modèle suivant

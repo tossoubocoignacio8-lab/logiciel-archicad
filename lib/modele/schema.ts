@@ -436,6 +436,8 @@ export const ProjetSchema = z.object({
   toitures: z.array(ZoneToitureSchema).max(20).default([]), // zones de toiture différentes
   niveauActif: z.string().max(60).optional(), // niveau affiché dans le plan 2D
   regles: z.record(z.string(), z.coerce.number()).optional(), // règles modifiées (« escaliers.echappeeMin » → 2,1)
+  // surface habitable demandée (m²) : au total (tous niveaux) ou par niveau
+  cibleSurface: z.object({ valeur: z.coerce.number().min(5).max(5000), parNiveau: z.boolean().default(false) }).optional(),
 });
 
 // Les « types » TypeScript, déduits automatiquement des schémas

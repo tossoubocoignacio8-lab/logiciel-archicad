@@ -382,6 +382,29 @@ export default function Editeur() {
     }
   };
 
+  // --- Surface demandée : bascule « au total » ↔ « par niveau » (plan régénéré ici, sans IA)
+  const basculerSurface = () => {
+    const c = present.cibleSurface;
+    if (!c) return;
+    const parNiveau = !c.parNiveau;
+    if (variantes) {
+      try {
+        const programme = { ...variantes.programme, cible: { valeur: c.valeur, parNiveau } };
+        const r = genererPlan(programme, variantes.variante);
+        appliquer({ ...r.projet, nom: programme.nom, statut: "brouillon" }, true, parNiveau ? "Surface par niveau" : "Surface au total");
+        setInfosIA({ corrections: r.corrections, tours: 0 });
+        setVariantes({ ...variantes, programme });
+        setCadrage((x) => x + 1);
+        message(`Plan régénéré (sans IA) : ${c.valeur} m² ${parNiveau ? "par niveau" : "au total"}.`);
+      } catch (e) {
+        message(`Impossible de régénérer : ${(e as Error).message}`, true);
+      }
+    } else {
+      // plan sans programme (dessiné ou ouvert) : seule l'interprétation du rapport change
+      appliquer({ ...present, cibleSurface: { ...c, parNiveau } }, true, "Interprétation de la surface");
+    }
+  };
+
   // --- « Autre variante » : même programme, autre disposition, générée ici sans IA
   const autreVariante = () => {
     if (!variantes) return;
@@ -888,6 +911,7 @@ export default function Editeur() {
                   corrections={infosIA?.corrections}
                   toursIA={infosIA?.tours}
                   lectureSeule={lectureSeule}
+                  onBasculerSurface={basculerSurface}
                   onAller={allerAuProbleme}
                   onCorriger={() => {
                     const r = corrigerPlan(present, {

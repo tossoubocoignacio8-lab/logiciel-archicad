@@ -36,6 +36,8 @@ import {
 import { regleMeuble, superpositionPermise, type RegleMeuble } from "./regles";
 import { niveauRDC, vueNiveau } from "../niveaux";
 import { departsNiveau, verifierV2 } from "./niveaux";
+import { bilanSurfaces, type BilanSurfaces } from "../surfaces";
+import { regles } from "../regles";
 
 export type Gravite = "erreur" | "avertissement";
 export type RefElement = { famille: Famille; id: string };
@@ -70,6 +72,8 @@ export const CONTROLES = [
   { code: "pieces-eau", libelle: "Pièces d'eau superposées" },
   { code: "pentes", libelle: "Pentes : toiture, rampes, terrasses" },
   { code: "eclairage", libelle: "Un point lumineux par pièce" },
+  { code: "surface-cible", libelle: "Surface habitable conforme à la demande" },
+  { code: "circulations", libelle: "Circulations limitées (couloirs, paliers)" },
 ] as const;
 export type CodeControle = (typeof CONTROLES)[number]["code"];
 
@@ -79,6 +83,8 @@ export type Rapport = {
   controles: LigneControle[];
   nbErreurs: number;
   nbAvertissements: number;
+  /** Surface habitable par niveau et totale, écart à la demande, part des circulations */
+  surfaces?: BilanSurfaces;
 };
 
 export type OptionsVerification = {
@@ -207,6 +213,23 @@ export function verifierPlan(projet: Projet, options: OptionsVerification = {}):
     }
   } else pb.push(...verifierNiveau(projet, options));
   pb.push(...verifierV2(projet));
+  // surfaces : écart à la surface demandée, part des circulations (conseils)
+  let surfaces: BilanSurfaces | undefined;
+  try {
+    surfaces = bilanSurfaces(projet);
+  } catch {
+    surfaces = undefined;
+  }
+  if (surfaces && surfaces.habitable > 0) {
+    const c = surfaces.cible;
+    const f = (v: number) => v.toFixed(1).replace(".", ",");
+    if (c && !c.dansTolerance)
+      pb.push({ code: "surface-cible", gravite: "avertissement", message: `Surface habitable de ${f(surfaces.habitable)} m² pour ${f(c.attendu)} m² demandés (écart ${c.ecart > 0 ? "+" : ""}${f(c.ecart)} %, toléré de −${c.toleranceMoins} % à +${c.tolerancePlus} %).`, elements: [] });
+    const nbNiv = surfaces.niveaux.length;
+    // petits logements : un dégagement de 3 à 4 m² reste raisonnable même s'il dépasse la part conseillée
+    if (surfaces.partCirculations > surfaces.circulationsMax + 1e-9 && surfaces.circulations > 4 * nbNiv)
+      pb.push({ code: "circulations", gravite: "avertissement", message: `Circulations : ${f(surfaces.circulations)} m², soit ${f(surfaces.partCirculations)} % de la surface habitable (conseillé : ${surfaces.circulationsMax} % au plus).`, elements: [] });
+  }
   const controles = CONTROLES.map((c) => ({
     code: c.code,
     libelle: c.libelle,
@@ -218,6 +241,7 @@ export function verifierPlan(projet: Projet, options: OptionsVerification = {}):
     controles,
     nbErreurs: pb.filter((p) => p.gravite === "erreur").length,
     nbAvertissements: pb.filter((p) => p.gravite === "avertissement").length,
+    surfaces,
   };
 }
 
@@ -517,7 +541,8 @@ function verifierPieces(projet: Projet, ajout: Ajout, options: OptionsVerificati
           if (p2 && ["cuisine", "sejour"].includes(genrePiece(p2.nom))) s += surfacePolygone(p2.contour);
         }
       }
-      const min = genre === "chambre" ? 9 : 18;
+      const Rs = regles(projet).surfaces;
+      const min = genre === "chambre" ? Rs.chambreMin : Rs.sejourMin;
       if (s < min - 0.05) {
         ajout("surfaces", surfaces, `« ${piece.nom} » fait ${s.toFixed(1)} m² (minimum conseillé : ${min} m²).`, ref(piece), c);
       }

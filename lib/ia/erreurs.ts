@@ -26,4 +26,6 @@ export class ErreurIA extends Error {
   ) {
     super(message);
   }
+  /** Quota réel annoncé par le fournisseur dans sa réponse 429 (Gemini : « quotaValue ») */
+  quotaAnnonce?: { parJour: boolean; valeur: number };
 }
