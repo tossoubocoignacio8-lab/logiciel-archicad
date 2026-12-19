@@ -547,7 +547,8 @@ export function verifierIdsCatalogue(projet: Projet): string[] {
 
 const f2 = (v: number) => Number(v.toFixed(3)).toString();
 
-export function resumeCataloguePourIA(): string {
+export function resumeCataloguePourIA(compact = false): string {
+  if (compact) return resumeCompact();
   const lignes: string[] = [];
   lignes.push("TYPES DE MURS (champ \"typeId\" du mur ; l'épaisseur du mur = épaisseur du type) :");
   for (const t of TYPES_MURS) lignes.push(`- ${t.id} : ${t.nom}, ${t.categorie}, épaisseur ${f2(epaisseurType(t))}`);
@@ -567,4 +568,17 @@ export function resumeCataloguePourIA(): string {
     }
   }
   return lignes.join("\n");
+}
+
+/** Version courte pour les retouches (identifiants et dimensions seulement : la consigne reste sous ~2 000 tokens) */
+function resumeCompact(): string {
+  const c = (n: number) => Math.round(n * 100);
+  return [
+    `MURS (typeId épaisseur cm) : ${TYPES_MURS.map((t) => `${t.id} ${c(epaisseurType(t))}`).join(", ")}`,
+    `PORTES (typeId l×h cm) : ${TYPES_PORTES.map((t) => `${t.id} ${c(t.largeur)}×${c(t.hauteur)}`).join(", ")}`,
+    `FENÊTRES (typeId l×h allège cm) : ${TYPES_FENETRES.map((t) => `${t.id} ${c(t.largeur)}×${c(t.hauteur)}/${c(t.allege)}`).join(", ")}`,
+    `SOLS (materiauSol) : ${SOLS.map((x) => x.id).join(", ")}`,
+    `REVÊTEMENTS MURAUX : ${REVETEMENTS_MURAUX.map((x) => x.id).join(", ")}`,
+    `MOBILIER (catalogueId l×p cm) : ${[...MOBILIER, ...DECORATION].map((o) => `${o.id} ${c(o.largeur)}×${c(o.profondeur)}`).join(", ")}`,
+  ].join("\n");
 }

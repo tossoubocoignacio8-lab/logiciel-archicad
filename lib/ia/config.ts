@@ -220,8 +220,9 @@ export const ROUTES: Record<Tache, string[]> = {
   // OpenRouter 3,6 s · Gemini Flash : surchargé · Z.ai : surchargé · NVIDIA Kimi et GLM-5 : muets (retirés).
   // le programme du plan (court, demande du raisonnement)
   conception: ["groq-gpt-oss", "nvidia-nemotron", "groq-qwen", "nvidia-qwen", "gemini-flash", "gemini-lite", "openrouter-free", "zai-glm-flash"],
-  // retouches d'un plan existant (le plan entier est envoyé : on évite Groq et ses 8 000 tokens par minute en tête)
-  retouche: ["gemini-lite", "nvidia-nemotron", "nvidia-qwen", "groq-qwen", "gemini-flash", "openrouter-free", "zai-glm-flash"],
+  // retouches d'un plan existant (le plan entier est envoyé puis renvoyé)
+  // Groq est sauté automatiquement si le plan dépasse sa limite de tokens par minute (Gemini Flash-Lite prend alors le relais)
+  retouche: ["groq-qwen", "gemini-lite", "groq-gpt-oss", "nvidia-nemotron", "nvidia-qwen", "gemini-flash", "openrouter-free", "zai-glm-flash"],
   // discussion génie civil
   discussion: ["groq-qwen", "gemini-lite", "groq-gpt-oss", "nvidia-qwen", "nvidia-nemotron", "openrouter-free", "zai-glm-flash"],
   // meuble sur mesure

@@ -121,7 +121,13 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
   const avecCle = liste.filter((m) => aUneCle(fournisseurDe(m)));
   if (!avecCle.length) throw new ErreurIA("cle_absente", "Aucune clé d'IA configurée sur le serveur");
   const etats = await etatsModeles(avecCle);
-  const tokensPrevus = estimerTokens(consigne + message) + REGLAGES.tokensMax[tache];
+  // Taille de réponse prévue : une retouche ne renvoie que les changements (quelques centaines de tokens), pas le plafond.
+  // (Réserver le plafond de 12 000 tokens écartait Groq et ses 8 000 tokens par minute pour chaque retouche.)
+  const entree = estimerTokens(consigne + message);
+  const sortiePrevue = tache === "retouche" ? 2500 : REGLAGES.tokensMax[tache]; // retouche : seulement les changements
+  const tokensPrevus = entree + sortiePrevue;
+  /** Plafond de réponse envoyé au modèle : ce qui tient dans sa limite par minute (sans descendre sous la sortie prévue) */
+  const plafond = (m: Modele) => (m.tokensParMinute ? Math.min(REGLAGES.tokensMax[tache], Math.max(sortiePrevue, m.tokensParMinute - entree - 200)) : REGLAGES.tokensMax[tache]);
   const essais: string[] = [];
   let retour = Infinity; // heure de retour la plus proche (si tout est épuisé)
   let derniere: ErreurIA | null = null;
@@ -177,7 +183,7 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
         noterDepart(m, tokensPrevus);
         const r = await dansLaFile(m, () => {
           appels++;
-          return appel(f, m, id, consigne, message, { json, tokensMax: REGLAGES.tokensMax[tache], delaiMs });
+          return appel(f, m, id, consigne, message, { json, tokensMax: plafond(m), delaiMs });
         });
         ({ texte, tokens } = r);
         mesures = r;

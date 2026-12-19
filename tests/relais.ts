@@ -2,6 +2,7 @@
 // Lancement : npm run test:relais   (démarre lui-même le faux serveur)
 
 import { spawn } from "node:child_process";
+import type { Projet } from "../lib/modele/schema";
 
 const PORT = 4020;
 const base = `http://localhost:${PORT}`;
@@ -156,6 +157,32 @@ async function main() {
     const j = await journal();
     ok(rep.every((x) => x.ia?.fournisseur === "Z.ai"), "génie civil : Z.ai répond aux 3 questions");
     ok(j.maxSimultanesZai === 1, `file d'attente Z.ai respectée (au plus ${j.maxSimultanesZai} requête à la fois)`);
+
+    console.log("— Retouche : l'IA ne renvoie que les changements");
+    {
+      const { appliquerChangements } = await import("../lib/ia/moteur");
+      const { verifierProjet } = await import("../lib/modele/schema");
+      const base = projetExemple();
+      const mur = base.murs[0];
+      const piece = base.pieces[0];
+      const fen = base.fenetres[0];
+      const brut = {
+        message: "Fenêtre ajoutée.",
+        changements: {
+          ajouter: { fenetres: [{ id: "fenetre-neuve", murId: mur.id, position: 0.8, largeur: 0.6, hauteur: 0.6, allege: 1.5 }] },
+          modifier: { pieces: [{ id: piece.id, nom: "Salon" }] },
+          supprimer: fen ? [fen.id] : [],
+        },
+      };
+      const res = appliquerChangements(brut, base) as { message: string; projet: Projet };
+      const v = verifierProjet(res.projet);
+      ok(
+        v.ok && res.projet.fenetres.some((f) => f.id === "fenetre-neuve") && res.projet.pieces.find((x) => x.id === piece.id)?.nom === "Salon" && (!fen || !res.projet.fenetres.some((f) => f.id === fen.id)) && res.projet.murs.length === base.murs.length && base.pieces[0].nom === piece.nom,
+        "changements appliqués au projet complet (ajouter, modifier, supprimer), original intact",
+      );
+      const complet = appliquerChangements({ message: "ok", projet: { ...base, nom: "Autre" } }, base) as { projet: Projet };
+      ok(complet.projet.nom === "Autre", "ancien format (projet complet) toujours accepté");
+    }
 
     console.log("— Cache et limite par utilisateur");
     reinitialiserSuivi();

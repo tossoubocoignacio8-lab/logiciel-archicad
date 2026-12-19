@@ -256,6 +256,78 @@ Réponds uniquement avec le JSON, sans texte autour et sans bloc de code.`;
 const CONSIGNE = `${CONSIGNE_BASE}\n\nCATALOGUE DISPONIBLE :\n${resumeCataloguePourIA()}`;
 
 /**
+ * Consigne des RETOUCHES : l'IA voit le projet actuel et ne renvoie QUE les changements.
+ * Avant : le projet complet était renvoyé (≈ 5 000 tokens à écrire, 15 000 au total) → trop lent pour
+ * le délai de 20 s et au-delà de la limite de Groq (8 000 tokens par minute). Maintenant : quelques centaines.
+ */
+const CONSIGNE_RETOUCHE = `Tu modifies le plan d'un logiciel d'architecture francophone. Tu reçois une DEMANDE et le PROJET ACTUEL (JSON, mètres, X vers l'est, Y vers le nord).
+Renvoie UNIQUEMENT un objet JSON contenant SEULEMENT LES CHANGEMENTS :
+{ "message": "<1 à 3 phrases en français>",
+  "changements": {
+    "ajouter": { "<famille>": [ <éléments complets avec un nouvel "id"> ] },
+    "modifier": { "<famille>": [ { "id": "<id existant>", <seulement les champs qui changent> } ] },
+    "supprimer": [ "<id>", ... ]
+  } }
+Familles : murs, portes, fenetres, dalles, pieces, mobilier, luminaires, escaliers, gardeCorps, rampes. Omets ce qui ne sert pas. Ne renvoie JAMAIS le projet complet.
+
+RÈGLES :
+- Garde les identifiants existants ; un nouvel élément prend un id unique (ex. "fenetre-12") et le "niveauId" des éléments de la même pièce (portes et fenêtres : pas de niveauId, seulement "murId").
+- Mur : segment de son AXE ("debut", "fin"), "epaisseur" = celle de son "typeId". Porte/fenêtre : "murId", "position" = distance du début du mur au CENTRE de l'ouverture, "largeur", "hauteur", "allege" (0 pour une porte), "typeId" du catalogue (reprends ses dimensions). L'ouverture tient dans le mur avec 10 cm de mur plein à chaque bout et 10 cm entre deux ouvertures ; jamais dans un angle.
+- Fenêtres UNIQUEMENT dans les murs extérieurs de la pièce concernée (largeur 1,0 à 2,4, hauteur 1,25, allège 0,9 ; salle d'eau : allège 1,5, hauteur 0,6). Chaque pièce reste accessible et fermée.
+- Pièce : polygone "contour" sur l'axe des murs, sans chevauchement. Mobilier : "x","y" = centre, "rotation" en degrés (0 = dos au nord), dans la pièce, sans chevauchement, hors débattement des portes.
+- N'invente JAMAIS un identifiant de catalogue : utilise ceux ci-dessous. Coordonnées au centimètre.
+- Si un élément sélectionné est indiqué, « ce mur », « cette pièce », « ici » le désignent.
+Réponds uniquement avec le JSON, sans texte autour.
+
+CATALOGUE :
+${resumeCataloguePourIA(true)}`;
+
+const FAMILLES_MODIFIABLES = ["murs", "portes", "fenetres", "dalles", "pieces", "mobilier", "luminaires", "escaliers", "gardeCorps", "rampes", "niveaux"] as const;
+
+/**
+ * Applique une réponse « changements » au projet d'origine (complet) et renvoie { message, projet }
+ * au format attendu par normaliser(). Une réponse « projet complet » (ancien format) passe telle quelle.
+ */
+export function appliquerChangements(brut: unknown, original: Projet): unknown {
+  if (!brut || typeof brut !== "object") return brut;
+  const b = brut as Record<string, unknown>;
+  const ch = (b.changements ?? (b.ajouter || b.modifier || b.supprimer ? b : null)) as Record<string, unknown> | null;
+  if (!ch || typeof ch !== "object") return restaurer(brut, original);
+  const projet = JSON.parse(JSON.stringify(original)) as Record<string, unknown>;
+  const liste = (f: string) => (Array.isArray(projet[f]) ? (projet[f] as Record<string, unknown>[]) : ((projet[f] = []) as Record<string, unknown>[]));
+  const famille = (f: string) => (FAMILLES_MODIFIABLES as readonly string[]).includes(f);
+  // supprimer (un mur supprimé emporte ses ouvertures)
+  const sup = new Set((Array.isArray(ch.supprimer) ? ch.supprimer : []).filter((x): x is string => typeof x === "string"));
+  if (sup.size) {
+    for (const f of FAMILLES_MODIFIABLES) projet[f] = liste(f).filter((e) => !sup.has(String(e.id)));
+    for (const f of ["portes", "fenetres"]) projet[f] = liste(f).filter((e) => !sup.has(String(e.murId)));
+  }
+  // modifier (fusion champ par champ ; si la famille est fausse, on cherche l'id partout)
+  const mod = (ch.modifier && typeof ch.modifier === "object" ? ch.modifier : {}) as Record<string, unknown>;
+  for (const [f, els] of Object.entries(mod)) {
+    if (!Array.isArray(els)) continue;
+    for (const e of els as Record<string, unknown>[]) {
+      if (!e || typeof e.id !== "string") continue;
+      const cible = (famille(f) ? liste(f) : []).find((x) => x.id === e.id) ?? FAMILLES_MODIFIABLES.flatMap((g) => liste(g)).find((x) => x.id === e.id);
+      if (cible) Object.assign(cible, e);
+    }
+  }
+  // ajouter
+  const ajo = (ch.ajouter && typeof ch.ajouter === "object" ? ch.ajouter : {}) as Record<string, unknown>;
+  for (const [f, els] of Object.entries(ajo)) {
+    if (!famille(f) || !Array.isArray(els)) continue;
+    const l = liste(f);
+    for (const e of els as Record<string, unknown>[]) {
+      if (!e || typeof e !== "object") continue;
+      if (typeof e.id !== "string" || l.some((x) => x.id === e.id)) e.id = `${f.replace(/s$/, "")}-ia-${Math.random().toString(36).slice(2, 7)}`;
+      if (f !== "portes" && f !== "fenetres" && f !== "niveaux" && !e.niveauId) e.niveauId = original.niveauActif ?? original.niveaux[0]?.id;
+      l.push(e);
+    }
+  }
+  return { message: typeof b.message === "string" ? b.message : "Plan mis à jour.", projet };
+}
+
+/**
  * Petites corrections automatiques sans risque, AVANT la vérification :
  * identifiants ou niveau manquants, statut forcé à « brouillon ».
  */
@@ -338,16 +410,18 @@ function nettoyerCatalogue(projet: Record<string, unknown>) {
 }
 
 /** Projet allégé envoyé à l'IA : on n'envoie jamais ce dont elle n'a pas besoin */
-function compacter(p: Projet) {
-  const { discussion: _d, cotes: _c, textes: _t, meublesPerso, etudeSol: _e, structure: _s, repere: _r, terrain: _te, toiture: _to, dossier: _do, ...reste } = p;
-  return { ...reste, meublesPerso: meublesPerso.map((m) => ({ id: m.id, nom: m.nom, largeur: m.largeur, profondeur: m.profondeur, hauteur: m.hauteur })) };
+function compacter(p: Projet, demande = "") {
+  const { discussion: _d, cotes: _c, textes: _t, meublesPerso, etudeSol: _e, structure: _s, repere: _r, terrain: _te, toiture: _to, dossier: _do, luminaires, ...reste } = p;
+  // les luminaires (souvent 20 à 40, posés automatiquement) ne sont envoyés que si la demande parle d'éclairage
+  const lumiere = /lumi|[ée]clair|lampe|spot|applique|plafonnier|suspension|lustre|led\b/i.test(demande);
+  return { ...reste, ...(lumiere ? { luminaires } : {}), meublesPerso: meublesPerso.map((m) => ({ id: m.id, nom: m.nom, largeur: m.largeur, profondeur: m.profondeur, hauteur: m.hauteur })) };
 }
 
 /** Remet dans le projet modifié ce qui n'a pas été envoyé à l'IA */
 function restaurer(brut: unknown, original?: Projet): unknown {
   if (!original || !brut || typeof brut !== "object") return brut;
   const p = brut as Record<string, unknown>;
-  return { ...p, discussion: original.discussion, cotes: original.cotes, textes: original.textes, meublesPerso: original.meublesPerso, etudeSol: original.etudeSol, structure: original.structure, repere: original.repere, terrain: original.terrain, toiture: original.toiture, dossier: original.dossier };
+  return { ...p, discussion: original.discussion, cotes: original.cotes, textes: original.textes, meublesPerso: original.meublesPerso, etudeSol: original.etudeSol, structure: original.structure, repere: original.repere, terrain: original.terrain, toiture: original.toiture, dossier: original.dossier, luminaires: p.luminaires ?? original.luminaires };
 }
 
 export async function genererProjet(d: DemandeIA, utilisateur?: string): Promise<ReponseIA> {
@@ -357,7 +431,7 @@ export async function genererProjet(d: DemandeIA, utilisateur?: string): Promise
   const tache = d.mode === "modifier" ? "retouche" : "conception";
   let message = `DEMANDE DE L'UTILISATEUR :\n${d.demande.trim()}\n`;
   if (d.mode === "modifier" && d.projet) {
-    message += `\nPROJET ACTUEL (à modifier) :\n${JSON.stringify(compacter(d.projet))}\n`;
+    message += `\nPROJET ACTUEL (à modifier) :\n${JSON.stringify(compacter(d.projet, d.demande))}\n`;
     if (d.selection) message += `\nÉLÉMENT SÉLECTIONNÉ : ${d.selection.famille} « ${d.selection.id} »\n`;
   } else {
     message += `\nConçois un nouveau projet complet à partir de zéro.\n`;
@@ -369,7 +443,8 @@ export async function genererProjet(d: DemandeIA, utilisateur?: string): Promise
   // La validation (JSON + Zod + cohérence) fait partie du relais : réponse invalide = fournisseur suivant
   let dernierProjet: unknown = null;
   const valider = (texte: string) => {
-    const { message: explication, projet } = normaliser(restaurer(lireJSON(texte), d.projet));
+    const brut = lireJSON(texte);
+    const { message: explication, projet } = normaliser(d.mode === "modifier" && d.projet ? appliquerChangements(brut, d.projet) : restaurer(brut, d.projet));
     dernierProjet = projet;
     const v = verifierProjet(projet);
     if (v.ok) return { explication, projet: migrerProjet(v.projet) };
@@ -384,7 +459,7 @@ export async function genererProjet(d: DemandeIA, utilisateur?: string): Promise
   };
   let r;
   try {
-    r = await appelerAvecRelais(tache, CONSIGNE, message, { valider, finAvant, utilisateur });
+    r = await appelerAvecRelais(tache, tache === "retouche" ? CONSIGNE_RETOUCHE : CONSIGNE, message, { valider, finAvant, utilisateur });
   } catch (e) {
     if (dernierProjet) console.error("[IA] dernier projet invalide reçu");
     throw e;
@@ -443,11 +518,11 @@ export async function peaufiner(projet: Projet, d: DemandeIA, debut: number): Pr
     const message =
       `PROJET ACTUEL (à corriger) :\n${JSON.stringify(compacter(c.projet))}\n\n` +
       `ERREURS DU VÉRIFICATEUR À CORRIGER :\n- ${erreurs.slice(0, 15).join("\n- ")}\n` +
-      `Corrige UNIQUEMENT ces erreurs en changeant le moins de choses possible (garde les identifiants), puis renvoie le JSON complet { "message", "projet" }.`;
+      `Corrige UNIQUEMENT ces erreurs en changeant le moins de choses possible (garde les identifiants) : renvoie seulement les changements.`;
     try {
-      const r = await appelerAvecRelais("retouche", CONSIGNE, message, {
+      const r = await appelerAvecRelais("retouche", CONSIGNE_RETOUCHE, message, {
         valider: (texte) => {
-          const v = verifierProjet(normaliser(restaurer(lireJSON(texte), c.projet)).projet);
+          const v = verifierProjet(normaliser(appliquerChangements(lireJSON(texte), c.projet)).projet);
           if (!v.ok) throw new ErreurIA("reponse_invalide", v.erreurs[0] ?? "projet invalide");
           return migrerProjet(v.projet);
         },
