@@ -8,6 +8,10 @@
  *                                 temps du premier morceau, temps total, modèle utilisé
  *   /api/etat-ia?essai=zai     → idem pour un seul fournisseur (bouton « Tester ») ou un seul modèle
  *                                 (compte dans la limite quotidienne de l'utilisateur)
+ *   /api/etat-ia?essai=zai-glm-flash&id=glm-5.3-flash&premier=30000
+ *                              → diagnostic : essaie un autre identifiant chez le même fournisseur
+ *                                 et/ou attend plus longtemps le premier morceau (au plus 45 s) ;
+ *                                 &extras=0 : sans les paramètres en plus (pour voir la réflexion par défaut)
  *
  * Aucune clé n'est jamais renvoyée : seulement « clé présente : oui / non ».
  */
@@ -54,7 +58,12 @@ export async function GET(requete: Request) {
     // « 1 » ou « tous » : tous les modèles ; sinon un fournisseur (« zai ») ou un modèle (« groq-qwen »)
     const choisis = MODELES.filter((m) => ["1", "tous"].includes(essai) || m.fournisseur === essai || m.cle === essai);
     if (!choisis.length) return Response.json({ erreur: `Fournisseur ou modèle inconnu : ${essai}` }, { status: 400 });
-    res.essais = await Promise.all(choisis.map(essayerModele));
+    // diagnostic : autre identifiant (même fournisseur) et attente du premier morceau
+    const idForce = url.searchParams.get("id");
+    if (idForce && (!/^[\w.\/:~-]{1,100}$/.test(idForce) || choisis.length !== 1)) return Response.json({ erreur: "Paramètre id invalide (un seul modèle à la fois)." }, { status: 400 });
+    const premier = Math.min(45_000, Math.max(1000, Number(url.searchParams.get("premier")) || REGLAGES.premierMorceauMs));
+    const sansExtras = url.searchParams.get("extras") === "0"; // compare avec / sans « réflexion désactivée »
+    res.essais = await Promise.all(choisis.map((m) => essayerModele({ ...m, ...(idForce ? { ids: [idForce] } : {}), ...(sansExtras ? { extra: undefined } : {}) }, premier)));
   }
   return Response.json(res);
 }
@@ -64,7 +73,7 @@ export async function GET(requete: Request) {
  * et mesure le temps du premier morceau, le temps total, la « réflexion » éventuelle et le réglage accepté.
  * Les identifiants de secours sont essayés tant que le modèle est « introuvable ».
  */
-async function essayerModele(m: Modele) {
+async function essayerModele(m: Modele, premierMorceauMs = REGLAGES.premierMorceauMs) {
   const f = fournisseurDe(m);
   const base = { cle: m.cle, modele: m.nom, fournisseur: f.nom };
   if (!aUneCle(f)) return { ...base, ok: false, code: "cle_absente", erreur: `Clé ${f.cle} absente : fournisseur ignoré` };
@@ -76,7 +85,8 @@ async function essayerModele(m: Modele) {
       const r = await appel(f, m, id, "Réponds uniquement par un objet JSON.", 'Renvoie exactement {"ok":true}', {
         json: true,
         tokensMax: 300,
-        delaiMs: Math.min(m.delaiMs ?? Infinity, REGLAGES.delaiParTacheMs.conception),
+        delaiMs: Math.max(premierMorceauMs + 5000, Math.min(m.delaiMs ?? Infinity, REGLAGES.delaiParTacheMs.conception)),
+        premierMorceauMs,
       });
       return { ...base, ok: true, id, ms: r.totalMs, premierMorceauMs: r.premierMorceauMs, reflexion: r.reflexion, reglages: r.reglages, texte: r.texte.slice(0, 80), avant: tentatives };
     } catch (e) {
