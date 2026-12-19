@@ -66,3 +66,34 @@ même pour le R+2 dans ces conditions défavorables).
 | `v2-mode-nuit.png` | Mode **Nuit** : lumières intérieures, halos, appliques et bornes de jardin |
 | `v2-terrain-en-pente.png` | Terrain en pente de 8 % : plateforme, talus, rampe d'accès avec main courante |
 | `v2-plan-niveaux.png` | Plan 2D du R+1 avec le sélecteur de niveau et le niveau inférieur en transparence |
+
+## Essais des IA en ligne — 19 décembre 2026
+
+Tests faits **sur le site en ligne** (https://logiciel-archicad.vercel.app), avec les vraies clés de Vercel, par le
+bouton **« Tester »** de la page « État des IA » (capture `2026-12-19-etat-ia-tests.png`). Temps : premier morceau / total.
+
+| Fournisseur | Modèle | Résultat | Temps | Remarque |
+|---|---|---|---|---|
+| Groq | `qwen/qwen3.8-27b` | OK | 0,09 / 0,09 s | Le plus rapide ; 7 000 tokens d'entrée par minute |
+| Groq | `openai/gpt-oss-120b` | OK | 0,29 / 0,32 s | |
+| Gemini | Flash-Lite `gemini-flash-lite-latest` | OK | 0,41 / 0,44 s | `gemini-3.5-flash-lite` OK aussi (0,54 s) ; 2.5 : 404 |
+| NVIDIA | Nemotron 3 Ultra `nvidia/nemotron-3-ultra-550b-a55b` | OK | 0,57 / 0,68 s | **Remplace DeepSeek V4** |
+| NVIDIA | DeepSeek V4 (`deepseek-v4-pro`, `deepseek-v4.1-flash`) | Échec 410 | — | Fin de vie (08/2026 et 11/2026), plus au catalogue |
+| NVIDIA | Qwen `qwen/qwen4-35b-a3b` | OK | 0,60 / 2,29 s | |
+| NVIDIA | Kimi `moonshotai/kimi-k3.1-pro` | Délai | > 8 s (et > 40 s) | Retiré du relais |
+| NVIDIA | GLM-5 `z-ai/glm-5.3-flash` | Délai | > 8 s (et > 40 s) | Retiré du relais |
+| OpenRouter | `nvidia/nemotron-3-ultra-550b-a55b:free` | OK | 0,56 / 2,03 s | `z-ai/glm-5.3:free` : 429, hébergeur saturé |
+| Gemini | Flash `gemini-flash-latest` | Délai | > 8 s | Avant : 503 « forte demande » ; gardé en secours |
+| Z.ai | `glm-4.7-flash` | Échec 429 | — | « Rate limit reached » / « surchargé » ou muet, réflexion désactivée ; placé en dernier |
+
+### Trois vraies demandes
+
+| Demande | IA qui a répondu | Temps | Appels à l'IA |
+|---|---|---|---|
+| Conception « maison R+1 de 120 m², 3 chambres, salon ouvert sur la cuisine, 2 salles d'eau, toiture 4 versants en tôle » | Groq gpt-oss-120b | 2,5 s (1,7 s côté serveur) | 1 (les essais suivants : 0, servis par le cache) |
+| Retouche « ajoute une fenêtre dans la chambre 2 » | Gemini Flash-Lite (Groq Qwen sauté : limite de 7 000 tokens/min) | 2,0 s (1,7 s côté serveur) | 1 |
+| Discussion « quelles fondations pour un R+1 sur sol argileux ? » | Groq Qwen (qwen3.8-27b) | 3,4 à 4,3 s selon l'essai | 1 |
+
+Résultat de la conception (0 erreur, 1 conseil) : `2026-12-19-r1-120m2-plan2d.png` (rez-de-chaussée, 9,83 × 9,33 m)
+et `2026-12-19-r1-120m2-3d.png` (toiture 4 versants). La fenêtre de la retouche est bien posée dans la Chambre 2
+(mur sud, à 3,68 m).

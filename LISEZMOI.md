@@ -535,14 +535,32 @@ par les routes serveur `/api/ia`, `/api/discussion` et `/api/meuble`.
 
 ### L'ordre du relais
 
+Ordre fixé le **19 décembre 2026** d'après les essais en ligne (les plus rapides et fiables d'abord) :
+
 | Tâche | Ordre des IA essayées |
 |---|---|
-| **Conception** (programme du plan) | NVIDIA DeepSeek V4 → Groq gpt-oss-120b → Groq Qwen → Gemini Flash → OpenRouter (gratuit) → NVIDIA Qwen (dernier secours) |
-| **Retouches** (« Demander à l'IA ») | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA (DeepSeek, GLM-5, Qwen) |
-| **Discussion génie civil** | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA (DeepSeek, Kimi, Qwen) |
-| **Meuble sur mesure** | Z.ai GLM-4.7-Flash → Gemini Flash-Lite → Groq Qwen → OpenRouter → NVIDIA |
+| **Conception** (programme du plan) | Groq gpt-oss-120b → NVIDIA Nemotron 3 Ultra → Groq Qwen → NVIDIA Qwen → Gemini Flash → Gemini Flash-Lite → OpenRouter (gratuit) → Z.ai GLM-4.7-Flash |
+| **Retouches** (« Demander à l'IA ») | Groq Qwen → Gemini Flash-Lite → Groq gpt-oss-120b → NVIDIA Nemotron 3 Ultra → NVIDIA Qwen → Gemini Flash → OpenRouter → Z.ai |
+| **Discussion génie civil** | Groq Qwen → Gemini Flash-Lite → Groq gpt-oss-120b → NVIDIA Qwen → NVIDIA Nemotron 3 Ultra → OpenRouter → Z.ai |
+| **Meuble sur mesure** | Groq Qwen → Gemini Flash-Lite → NVIDIA Qwen → NVIDIA Nemotron 3 Ultra → OpenRouter → Z.ai |
+| **Notice du dossier** | Gemini Flash-Lite → NVIDIA Nemotron 3 Ultra → Groq Qwen → NVIDIA Qwen → OpenRouter → Z.ai |
 
-(NVIDIA Kimi a été retiré de la conception le 18 décembre 2026 : aucun morceau de réponse en 8 s à chaque essai. Il reste en secours pour la discussion.)
+Changements du 19 décembre 2026 :
+- **NVIDIA DeepSeek V4 remplacé par NVIDIA Nemotron 3 Ultra** (`nvidia/nemotron-3-ultra-550b-a55b`, secours
+  `nvidia/nemotron-3.5-lightning-30b-a3b`) : `deepseek-v4-pro` et `deepseek-v4.1-flash` renvoient « 410 fin de vie »
+  et aucun DeepSeek ne figure plus au catalogue NVIDIA.
+- **NVIDIA Kimi** (`moonshotai/kimi-k3.1-pro`) et **NVIDIA GLM-5** (`z-ai/glm-5.3-flash`) : retirés du relais (aucun
+  morceau de réponse en 8 s, ni même en 40 s). Ils restent décrits dans `config.ts` et testables.
+- **Z.ai GLM-4.7-Flash** passe en **dernier** : réflexion déjà désactivée, mais le serveur gratuit répondait
+  « surchargé » / « Rate limit reached » ou rien du tout à chaque essai. `glm-5.3-flash` chez Z.ai est payant.
+- **Gemini** : `gemini-flash-latest` / `gemini-flash-lite-latest`, secours `gemini-3.5-flash` / `gemini-3.5-flash-lite`
+  (les 2.5 renvoient 404 pour les nouveaux comptes). Flash restait muet aux heures de pointe ; Flash-Lite répond en < 1 s.
+- **Groq Qwen** : limite réelle de **7 000 tokens d'entrée par minute** (erreur 413) ; le relais le saute quand la
+  demande est plus grosse.
+- **Retouches en « changements »** : l'IA ne réécrit plus tout le plan, elle renvoie seulement ce qu'il faut
+  ajouter, modifier ou supprimer (réponse 5 à 10 fois plus courte). Elle reçoit une liste de **repères** par pièce
+  (murs extérieurs et orientation, portions de mur, zones déjà occupées et libres), et le correcteur automatique
+  ne déplace plus une fenêtre dans une autre pièce.
 
 Les réponses arrivent **en streaming** (morceau par morceau). On passe à l'IA suivante :
 - si **aucun morceau de réponse n'arrive en 8 s** (variable `IA_PREMIER_MORCEAU_MS`) ;
@@ -564,18 +582,18 @@ réessaie sans mode JSON en **gardant** la réflexion désactivée.
 Un quota ou un crédit épuisé chez NVIDIA ou OpenRouter met tout le fournisseur de côté (leurs quotas sont
 partagés entre modèles) ; une lenteur ou une surcharge ne met de côté que le modèle concerné.
 
-**Identifiants vérifiés le 18 décembre 2026** (avec `/api/etat-ia?catalogues=1`) : Groq `openai/gpt-oss-120b` et
-`qwen/qwen3.8-27b` ; Gemini `gemini-flash-latest` et `gemini-flash-lite-latest` ; NVIDIA `moonshotai/kimi-k3.1-pro`,
-`z-ai/glm-5.3-flash`, `qwen/qwen4-35b-a3b` ; OpenRouter `z-ai/glm-5.3:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`,
-`google/gemma-4-31b-it:free`. **Aucun DeepSeek n'est plus proposé par NVIDIA** (DeepSeek V4 Flash est en fin de vie) :
-le relais saute donc cette étape. Z.ai `glm-4.7-flash` existe mais répondait « surchargé » ce jour-là.
+**Identifiants vérifiés le 19 décembre 2026** (catalogues et bouton « Tester », en ligne) : Groq `openai/gpt-oss-120b`
+et `qwen/qwen3.8-27b` ; Gemini `gemini-flash-latest`, `gemini-flash-lite-latest` ; NVIDIA
+`nvidia/nemotron-3-ultra-550b-a55b`, `qwen/qwen4-35b-a3b` ; OpenRouter `nvidia/nemotron-3-ultra-550b-a55b:free`
+(`z-ai/glm-5.3:free` était saturé chez son hébergeur) ; Z.ai `glm-4.7-flash`. Résultats détaillés dans
+`docs/essais/LISEZMOI.md`.
 
 ### Les limites des offres gratuites (décembre 2026, à revérifier chez chaque fournisseur)
 
 | Fournisseur | Limites | Remarque |
 |---|---|---|
 | **NVIDIA** | 40 requêtes par minute | **Offre réservée aux tests et au développement** : à remplacer par une offre payante ou un autre fournisseur **avant un lancement public**. |
-| **Groq** | ≈ 8 000 tokens par minute et 200 000 par jour, **pour chaque modèle** | Très rapide. Les retouches (plan complet envoyé) dépassent souvent 8 000 tokens : Groq est alors sauté. |
+| **Groq** | ≈ 8 000 tokens par minute et 200 000 par jour, **pour chaque modèle** | Le plus rapide aux essais (0,1 à 0,3 s). Qwen : 7 000 tokens d'entrée par minute seulement ; une retouche d'un grand projet le dépasse, Groq Qwen est alors sauté. |
 | **Z.ai** | GLM-4.7-Flash gratuit, **une seule requête à la fois** | Une file d'attente (15 s au plus) évite les refus ; au-delà, l'IA suivante prend le relais. |
 | **OpenRouter** | **50 requêtes par jour** au total, 20 par minute, modèles « :free » uniquement | Dernier recours. |
 | **Gemini** | Flash ≈ 250 requêtes par jour, Flash-Lite ≈ 1 000 | Souvent surchargé aux heures de pointe ; quota renouvelé vers 9 h (heure de Paris). |
@@ -583,7 +601,7 @@ le relais saute donc cette étape. Z.ai `glm-4.7-flash` existe mais répondait �
 ### Économies
 
 - Prompts courts : en conception, l'IA ne renvoie que le programme (quelques centaines de tokens) ;
-  le plan entier n'est envoyé qu'en retouche, **allégé** (sans discussion, cotes, textes ni étude de sol).
+  en retouche, le plan est envoyé **allégé** (sans discussion, cotes, textes, étude de sol ni luminaires) et l'IA ne renvoie que les changements.
 - Génie civil : seulement les **6 derniers messages** et un **résumé du projet**.
 - **Cache serveur** (24 h) : une demande identique ne rappelle pas l'IA.
 - **Limite douce par utilisateur** (adresse IP, anonymisée) : 40 conceptions, 60 retouches, 80 questions et
@@ -604,7 +622,8 @@ variables `KV_REST_API_URL` / `KV_REST_API_TOKEN` (ou `UPSTASH_REDIS_REST_URL` /
 sont alors utilisées automatiquement, sans changer le code.
 
 Pour le diagnostic : `/api/etat-ia?catalogues=1` liste les modèles annoncés par chaque fournisseur (et dit si les
-identifiants de `config.ts` y figurent) ; `/api/etat-ia?essai=1` envoie un tout petit message à chaque modèle.
+identifiants de `config.ts` y figurent) ; `/api/etat-ia?essai=1` envoie un tout petit message à chaque modèle ; `?essai=nvidia&id=<identifiant>` teste un
+seul identifiant (même absent de `config.ts`), `&premier=30000` allonge l'attente du premier morceau.
 
 **Bouton « Tester »** (une colonne du tableau des fournisseurs) : envoie une petite requête à chaque modèle du
 fournisseur, hors relais (sans cache ni mise de côté), et affiche : réponse OK ou erreur précise, temps du
