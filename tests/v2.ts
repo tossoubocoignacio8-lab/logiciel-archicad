@@ -6,7 +6,7 @@ import { calculerMarches } from "../lib/escaliers";
 import { REGLES_DEFAUT, regles } from "../lib/regles";
 import { calculerPartie, controlerPente } from "../lib/toitures";
 import { intersection, aire, aireAnneau, type Poly } from "../lib/geo/polygones";
-import { ToitureSchema, type Projet } from "../lib/modele/schema";
+import { ToitureSchema, verifierProjet, type Projet } from "../lib/modele/schema";
 import { genererPlan } from "../lib/generateur/generer";
 import { programmeDepuisTexte } from "../lib/generateur/programme";
 import { ajouterNiveau, dupliquerNiveau, infosNiveau, niveauxTries, vueNiveau } from "../lib/niveaux";
@@ -95,6 +95,17 @@ const pente = exemples["maison sur terrain en pente de 8 %"];
 ok(!!pente.terrain?.altitudes, "terrain en pente : altitudes aux angles de la parcelle");
 const tr = terrassement(pente);
 ok(tr.deblai + tr.remblai > 1, `terrain en pente : terrassement estimé (déblai ${tr.deblai.toFixed(1)} m³, remblai ${tr.remblai.toFixed(1)} m³)`);
+
+// identifiants uniques et projet valide (le navigateur refait cette vérification), y compris meublé
+for (const texte of ["maison R+1 de 120 m², 3 chambres, salon ouvert sur la cuisine, 2 salles d'eau, toiture 4 versants en tôle, meublée", "R+2 en L de 5 chambres meublé", "R+1 de 4 chambres avec balcon et toiture-terrasse accessible, meublée"]) {
+  const prog = programmeDepuisTexte(texte);
+  prog.meuble = true;
+  for (let v = 0; v < 3; v++) {
+    const pr = genererPlan(prog, v).projet;
+    const vf = verifierProjet(pr);
+    ok(vf.ok && pr.mobilier.length > 0, `« ${texte} » (variante ${v + 1}) : projet valide, ${pr.mobilier.length} meubles${vf.ok ? "" : " — " + vf.erreurs.slice(0, 2).join(" / ")}`);
+  }
+}
 
 // ---------------------------------------------------------------------------
 console.log("\n— Garde-corps obligatoires détectés");

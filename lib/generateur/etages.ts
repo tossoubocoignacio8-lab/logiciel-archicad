@@ -500,7 +500,7 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
     if (p.meuble) {
       const demandes = locaux.filter((l) => l.salle).map((l) => ({ piece: local.pieces.find((x) => x.id === l.id)!, type: l.salle!.type, meubles: l.salle!.meubles }));
       const m = meubler(local, demandes);
-      local.mobilier = m.projet.mobilier;
+      local.mobilier = m.projet.mobilier.map((x) => ({ ...x, id: `${prefixe}${x.id}` })); // ids uniques entre niveaux
       if (m.nonPlaces.length) avertissements.push(`${niveaux[i].nom} : faute de place, non posé : ${m.nonPlaces.join(", ")}.`);
     }
     projet.murs.push(...local.murs);
