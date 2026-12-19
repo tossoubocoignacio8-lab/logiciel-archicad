@@ -136,6 +136,10 @@ createServer((req, res) => {
       }));
     }
 
+    // Notice descriptive du dossier (route /api/notice)
+    if (message.startsWith("DONNÉES DU PROJET")) {
+      return repondreTexte(res, "# 1. Présentation du projet\nMaison individuelle de plain-pied (notice rédigée par l'IA simulée).\n- Surfaces conformes au modèle validé.\n# 2. Gros œuvre\n- Fondations en semelles filantes en béton armé.\n- Murs en maçonnerie de blocs de ciment enduits.\n# 3. Toiture\n- Couverture en tôle bac acier sur charpente bois.\n# 4. Limites\nDocuments indicatifs, à faire valider par un architecte et un ingénieur qualifiés avant toute exécution. Texte de test suffisamment long pour être accepté par le serveur.");
+    }
     // Assistant génie civil (route /api/discussion)
     if (message.includes("QUESTION DE L'UTILISATEUR")) {
       return repondreTexte(res, JSON.stringify({

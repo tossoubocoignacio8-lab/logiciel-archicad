@@ -1,4 +1,4 @@
-# Ossature — atelier d'architecture piloté par l'IA (version 1.5)
+# Ossature — atelier d'architecture piloté par l'IA (version 1.6)
 
 **Ossature** est un logiciel d'architecture en ligne. On y conçoit un bâtiment
 en 2D et en 3D, **à la main** ou **en le décrivant à l'IA**, qui est le moteur
@@ -53,6 +53,17 @@ qu'on glisse sur le plan, et un **espace de travail personnalisable** (5 thèmes
 - des **mesures dans « Je dessine »** : règles graduées, guides, repère d'origine déplaçable, coordonnées du curseur,
   cotations automatiques (ensemble, chaînes, pièces), saisie au clavier de la longueur d'un mur, échelle et nord,
   menu **Affichage**, et export **PDF** du plan.
+
+**Nouveau en version 1.6 — le DOSSIER COMPLET DE PLANS** (voir « Le dossier de plans » plus bas) :
+- après **Valider le projet**, le bouton **Générer le dossier** produit **en code, sans IA** (donc gratuit et illimité)
+  une trentaine de planches avec cartouche : situation, masse, implantation, niveaux au 1/50 et au 1/100 (meublés
+  et non meublés), toiture, 4 façades, coupes, fondations, structure, électricité, plomberie, assainissement,
+  revêtements, menuiseries, détails constructifs, perspectives 3D, tableau des surfaces, métré et devis en FCFA ;
+- un **toit** simple au choix (terrasse, 1, 2 ou 4 pans, tôle ou dalle), visible aussi dans la 3D ;
+- exports **PDF** (dossier complet ou planche par planche, vectoriel), **DXF** par planche (calques séparés),
+  **XLSX / CSV** (tableaux) et **IFC enrichi** (toiture, structure indicative, canalisations, fosse) ;
+- une **vérification automatique** avant export (textes qui se chevauchent, cotes illisibles, planches vides,
+  éléments hors cadre) ; l'IA n'intervient que pour **rédiger la notice descriptive**, à la demande.
 
 Tout reste **léger** : le générateur dessine et meuble une maison de 150 m² en une demi-seconde environ
 (un peu plus sur un petit ordinateur type Core i3), sans bibliothèque supplémentaire.
@@ -336,6 +347,81 @@ pour toutes les chaises identiques). Le panneau Réglages affiche le nombre d'im
 Le bouton **Valider le projet** passe le projet en **lecture seule** et lance une animation de
 caméra autour du bâtiment (base de la future visite 3D). « Reprendre la modification » le déverrouille.
 
+### Le dossier de plans (nouveau en 1.6)
+
+**Principe.** L'IA a produit le programme, vous avez validé le modèle : **tous les plans et vues du dossier sont
+calculés en code à partir de ce modèle unique** (aucun appel à l'IA, gratuit et illimité). Modifier le modèle
+(un mur, une fenêtre, le toit, le terrain…) **régénère tout le dossier**. L'IA ne sert qu'à rédiger la notice
+descriptive, et seulement si vous cliquez sur « Rédiger avec l'IA » (une seule requête).
+
+**Utilisation.** Validez le projet, puis cliquez sur **Générer le dossier** (ou ouvrez l'onglet **Dossier**).
+À gauche : les pièces à inclure (toutes cochées par défaut), les réglages, la liste des planches, la vérification,
+les prix, la notice et les exports. À droite : l'aperçu de la planche ouverte (◀ ▶, zoom, Ctrl + molette).
+**Glissez une étiquette ou une cote** pour la déplacer si elle en gêne une autre : le déplacement est gardé dans
+le projet et réappliqué à chaque régénération. Une barre de progression s'affiche pendant la génération
+(environ 1 s pour les 31 planches, plus quelques secondes la première fois pour les perspectives 3D).
+
+**Les pièces du dossier** (chaque planche a son cartouche : projet, maître d'ouvrage, adresse, titre, numéro,
+échelle, date, indice, auteur, visas architecte et ingénieur ; l'index des planches est en première page) :
+
+| N° | Planche | Contenu |
+|---|---|---|
+| 00 | Page de garde et index | caractéristiques du projet, perspective, liste des planches |
+| A01 | Plan de situation | schéma de localisation : voie, terrain, adresse, repères saisis |
+| A02 | Plan de masse (1/200 ou 1/500) | parcelle, bâtiment, cotes aux limites et reculs, accès, portail, clôture, Nord, emprise et surfaces |
+| A03 | Plan d'implantation | coordonnées des angles (et des axes des murs) par rapport à la borne B1, diagonales de contrôle, pour le piquetage |
+| A04 à A07 | Plans de niveaux au 1/50 et au 1/100, non meublés et meublés | murs hachurés, ouvertures, sens d'ouverture des portes, cotes d'ensemble et chaînes de cotes, cotes intérieures, noms et surfaces des pièces, HSP, hauteurs d'allège, traits de coupe |
+| A08 | Plan de toiture | pans, pentes, sens d'écoulement, faîtage, gouttières, descentes d'eaux pluviales, acrotères (terrasse) |
+| A09 à A12 | Façades Nord, Sud, Est, Ouest (1/50) | niveaux (±0,00, TN, égout, acrotère, faîtage), hauteurs cotées, matériaux repérés |
+| A13, A14… | Coupes A-A (longitudinale) et B-B (transversale), placées automatiquement là où elles coupent le plus d'ouvertures, plus la coupe tracée dans l'onglet Coupe | murs coupés hachurés, dallage, hérisson, semelles, longrines, toiture, niveaux, HSP, épaisseurs |
+| T01 | Plan de fondations | semelles filantes (SF1…) et isolées, dimensions prédimensionnées selon le sol de l'« Étude de sol », coupe type |
+| T02 | Plan de structure | poteaux (P1…), chaînages (PO1…), longrines, linteaux (L1…), dalle, nomenclature avec armatures |
+| T03 | Plan électrique | points lumineux, interrupteurs, prises, prises spécialisées (cuisine, climatisation), tableau, légende, circuits |
+| T04 | Plan de plomberie | arrivée d'eau, EF / EC, évacuations EU / EV avec diamètres indicatifs, regards |
+| T05 | Plan d'assainissement | fosse septique dimensionnée selon le nombre d'occupants, puisard, épandage ou réseau, regards |
+| F01 | Plan des revêtements | sol et murs de chaque pièce (types du catalogue), légende |
+| F02, F03 | Plan et tableau des menuiseries | repères PO1, FE1…, type, dimensions, allège, matériau, quantité, pièces ; élévations types |
+| F04 | Détails constructifs types (1/20) | pied de mur et fondation, appui de fenêtre, égout de toiture ou acrotère, seuil de porte d'entrée |
+| D01 | Perspectives 3D | 3 vues extérieures et 2 intérieures (séjour, cuisine), capturées depuis la vue 3D |
+| D02 | Tableau des surfaces | surface habitable et surface de plancher par pièce, par niveau et au total |
+| D03… | Métré quantitatif | terrassements, fondations, maçonnerie (m², nombre d'agglos ou de BTC), béton (m³ par ouvrage), acier (kg), toiture, menuiseries, électricité, plomberie, enduits, revêtements, peinture |
+| D05… | Devis estimatif (FCFA) | prix unitaires, sous-totaux par lot (gros œuvre, toiture, menuiserie, électricité, plomberie, finitions), imprévus 10 %, total |
+| D07 | Notice descriptive | texte généré à partir du modèle, ou rédigé par l'IA à la demande, modifiable |
+
+**Mise en page.** Formats A4, A3 (par défaut) et A1, portrait, paysage ou automatique ; l'échelle la plus adaptée
+(1/20, 1/50, 1/100, 1/200 ou 1/500) est choisie pour chaque planche, et le format est agrandi (avec une remarque)
+si un plan ne tient pas. Traits normalisés (épais pour les murs coupés, fins pour les éléments vus, tirets pour
+les éléments cachés), hachures des matériaux coupés, symboles d'architecture, échelle graphique et Nord.
+
+**Terrain, toit, assainissement.** Dans « Terrain et implantation » : dimensions de la parcelle, côté de la rue,
+adresse, ville, repères, « implantation vérifiée par un géomètre » (sinon le plan de masse porte la mention
+indicative). Sans saisie, une parcelle par défaut est dessinée autour du bâtiment. Dans « Toiture,
+assainissement » : toit-terrasse, 1, 2 ou 4 pans, tôle bac acier ou dalle, pente ; fosse + puisard, fosse +
+épandage ou réseau ; nombre d'occupants (sinon 2 par chambre).
+
+**Modifier les prix du devis.**
+- **Pour ce projet seulement** : onglet Dossier → « Prix unitaires (devis) » ; les prix modifiés apparaissent en
+  couleur et sont enregistrés dans le projet ; « Revenir aux prix par défaut » les efface.
+- **Pour tous les projets** : modifiez le champ `prix` dans `catalogue/prix.json` (un élément par ouvrage : `code`,
+  `lot`, `designation`, `unite`, `prix` en FCFA). Ne changez pas le `code` : il relie le prix au métré.
+  Les valeurs fournies sont **prudentes et à mettre à jour** avec les prix du marché local.
+
+**Exports** (bloc « Exports ») : PDF du dossier complet ; PDF de la planche ouverte ; DXF de la planche (unités :
+millimètres réels, calques MURS, OUVERTURES, COTES, TEXTES, MOBILIER, RESEAUX, STRUCTURE, HACHURES, TERRAIN,
+TOITURE, AXES, CADRE, CARTOUCHE, à reprendre dans AutoCAD ou tout logiciel de DAO) ; tableaux en XLSX (une
+feuille par tableau) ou en CSV ; IFC enrichi (IfcRoof, IfcColumn, IfcBeam, IfcFooting, IfcPipeSegment, IfcTank).
+Avant chaque export, la **vérification automatique** signale les textes qui se chevauchent, les cotes illisibles,
+les planches vides et les éléments hors cadre (cliquez sur un problème pour ouvrir la planche et voir l'étiquette en rouge).
+
+**Limites : documents INDICATIFS.** Les planches techniques (fondations, structure, électricité, plomberie,
+assainissement), les détails, le métré et le devis portent la mention **« DOCUMENT INDICATIF — À FAIRE VALIDER PAR
+UN ARCHITECTE ET UN INGÉNIEUR QUALIFIÉS AVANT TOUTE EXÉCUTION »**, comme le plan de masse tant que l'implantation
+n'est pas vérifiée. Le prédimensionnement repose sur des charges forfaitaires et des ratios courants (béton,
+acier, agglos) ; les réseaux sont des tracés de principe ; les prix sont des estimations. Rien ne remplace l'étude
+d'un bureau d'études, un permis de construire et le contrôle d'un professionnel.
+
+Exemple : `docs/essais/dossier-T3-type.pdf` (dossier complet du T3 type, 31 planches A3).
+
 ### Exporter
 
 Bouton **Exporter** :
@@ -528,7 +614,11 @@ cas échéant. Même chose en ligne de commande : `/api/etat-ia?essai=zai` (ou `
 | `app/api/etat-ia/route.ts`, `components/EtatIA.tsx`, `app/etat-ia/page.tsx` | La page « État des IA ». |
 | `lib/vues/plan-svg.ts` | Dessin du plan 2D (écran et export). |
 | `lib/vues/elevations.ts` | Calcul des façades et de la coupe. |
-| `lib/export/ifc.ts` | Export IFC4 (écrit directement, fonctionne partout). |
+| `lib/export/ifc.ts` | Export IFC4 (écrit directement, fonctionne partout) ; « enrichi » avec la toiture, la structure et les réseaux du dossier. |
+| `components/OngletDossier.tsx` | L'onglet **Dossier** (pièces, réglages, liste des planches, aperçu, vérification, prix, notice, exports). |
+| `lib/dossier/` | **Le dossier de plans**, calculé en code : `index.ts` (génération par étapes), `analyse.ts` (pièces, murs porteurs, menuiseries), `toiture.ts`, `structure.ts` (prédimensionnement), `reseaux.ts` (électricité, plomberie, assainissement), `metre.ts` (surfaces, métré, devis), `planche.ts` (formats, échelles, cartouche), `dessin.ts` (traits, hachures, cotes, tableaux), `plan.ts`, `elevation.ts` (façades et coupes, lignes cachées), `planches-*.ts` (une fonction par planche), `verification.ts`, `notice.ts`, `perspectives.ts` (captures 3D), `svg.ts`, `export-pdf.ts`, `export-dxf.ts`, `export-tableaux.ts`. |
+| `catalogue/prix.json` | **Les prix unitaires du devis** (FCFA, à mettre à jour). |
+| `lib/ia/notice.ts`, `app/api/notice/route.ts` | La notice descriptive rédigée par l'IA (côté serveur, à la demande). |
 | `lib/navigateur.ts` | Sauvegarde automatique et téléchargements. |
 | `tests/` | Tests automatiques (voir plus bas). |
 | `outils/` | Petits outils Python (IfcOpenShell) : vérifier un fichier IFC, ancien prototype. |
@@ -670,14 +760,16 @@ git push
 npm test
 ```
 → Tests unitaires (modèle, catalogue, vues, IFC, **générateur** : studio de 30 m², T3 de 70 m², maison de
-4 chambres de 150 m², chaque variante sans erreur ; **graduations des règles** à plusieurs zooms, **cotes au
+4 chambres de 150 m², chaque variante sans erreur ; **dossier complet** des 3 programmes types : chaque planche
+existe, aucune erreur de vérification, cotes justes à l'échelle, métré cohérent avec le modèle, exports bien formés ; **graduations des règles** à plusieurs zooms, **cotes au
 centimètre** sur un plan connu de 10 × 8 m, position du **soleil**) puis **tests du relais** avec de faux fournisseurs
 (`tests/faux-ia.mjs` : épuisé, lent, en panne, JSON invalide, modèle introuvable, et 25 scénarios au hasard).
 
 Le dossier `tests/` contient aussi un **faux serveur Gemini** (`faux-gemini.mjs`) et un test complet dans un
 navigateur (`e2e.cjs`, nécessite Playwright) : il vérifie aussi les règles, les coordonnées du curseur, les
-guides, la saisie d'une longueur de mur, l'export PDF, les outils 3D, la visite et le nombre d'images par
-seconde en qualité Basse. Les instructions sont en tête de chaque fichier.
+guides, la saisie d'une longueur de mur, l'export PDF, les outils 3D, la visite, le nombre d'images par
+seconde en qualité Basse, et l'onglet **Dossier** (génération, perspectives, déplacement d'étiquette, exports
+PDF / DXF / XLSX / IFC, toit-terrasse, notice rédigée par l'IA simulée). Les instructions sont en tête de chaque fichier.
 
 Pour vérifier un fichier IFC exporté (après l'avoir glissé dans Codespaces) :
 
@@ -688,7 +780,7 @@ python outils/verifier_ifc.py mon-projet.ifc
 
 ---
 
-## 5. Ce qui est simplifié dans cette version 1.5
+## 5. Ce qui est simplifié dans cette version 1.6
 
 - **Un seul niveau** (plain-pied). Le format prévoit déjà plusieurs niveaux.
 - **Jonctions de murs** : chaque mur est prolongé d'une demi-épaisseur à ses extrémités pour fermer les angles (pas de calcul de jonction exact).
@@ -702,7 +794,7 @@ python outils/verifier_ifc.py mon-projet.ifc
   Les cotes posées à la main ne suivent pas les murs quand ceux-ci bougent. Les cotes d'une pièce non rectangulaire
   sont celles de son rectangle englobant (signalées par « ≈ »).
 - **3D** : matériaux par couleur et rugosité (pas de textures photo, sauf le motif des sols dessiné par le logiciel) ;
-  toit plat simple ; façades « N, S, E, O » nommées d'après le haut du plan (pas d'après le nord orienté) ;
+  toit simple calculé sur le rectangle englobant du bâtiment (toit plat par défaut si aucun toit n'est réglé) ; façades « N, S, E, O » nommées d'après le haut du plan (pas d'après le nord orienté) ;
   la visite ne monte pas les marches et traverse le mobilier ; la mesure 3D vise les surfaces (pas d'aimantation sur les angles).
 - **Historique** : gardé pendant la session (il repart de zéro au rechargement de la page) ; la discussion génie civil et l'étude de sol ne sont pas concernées par Annuler.
 - **Génie civil** : réponses indicatives de l'IA, PDF en texte simple (sans images ni tableaux), 6 types de propositions applicables.
@@ -711,11 +803,16 @@ python outils/verifier_ifc.py mon-projet.ifc
   d'étage. Quand une pièce est trop petite, certains meubles ne sont pas posés (le message les cite).
 - **Compteurs des IA** : en mémoire du serveur tant qu'Upstash Redis n'est pas ajouté (ils repartent de zéro à
   chaque redémarrage, et chaque instance de serveur a les siens). La limite par utilisateur repose sur l'adresse IP.
-- **Pas de toit en pente ni d'escalier** (un toit plat simple est affiché en 3D).
+- **Pas d'escalier** ; le toit (terrasse, 1, 2 ou 4 pans) couvre le rectangle englobant du bâtiment (pas de toit en L ni de noue).
+- **Dossier de plans** : plain-pied seulement ; prédimensionnement forfaitaire (pas de descente de charges ni de
+  calcul béton armé réglementaire) ; réseaux électriques et de plomberie tracés par règles simples (principe) ;
+  plan de situation schématique (pas de fond de carte) ; les façades sont nommées d'après le haut du plan ;
+  le placement automatique des étiquettes décale les textes de quelques millimètres au plus (le reste se règle
+  à la main dans l'aperçu) ; le DXF reprend les traits et textes (sans aplats de couleur ni images).
 - **Sauvegarde** uniquement dans le navigateur (et export .json manuel).
 
 ## 6. Feuille de route
 
 - **V2** : plusieurs étages, toits en pente, escaliers, cotes des murs en biais, sauvegarde en ligne (comptes utilisateurs), modèles 3D importés partagés entre ordinateurs.
-- **V3** : planches PDF mises en page, nomenclatures (portes, fenêtres, surfaces), métrés automatiques, rendus réalistes.
+- **V3** : (planches mises en page, nomenclatures, métrés et devis : faits en 1.6) dossier pour plusieurs niveaux, fond de carte du plan de situation, rendus réalistes.
 - **V4** : vérification réglementaire plus poussée (accessibilité PMR, réglementation thermique, sécurité incendie), descente de charges détaillée.

@@ -19,6 +19,9 @@
  */
 
 import type { Mur, Projet } from "../modele/schema";
+import type { GeoToiture } from "../dossier/toiture";
+import type { Structure } from "../dossier/structure";
+import type { Assainissement, Plomberie } from "../dossier/reseaux";
 import { coteExterieur, directionMur, longueurMur, pieceDuCote, surfacePolygone } from "../modele/geometrie";
 import {
   couchesDuMur,
@@ -73,7 +76,17 @@ function guid(): string {
 // Export
 // ---------------------------------------------------------------------------
 
-export function genererIFC(projet: Projet): string {
+/** Données calculées par le dossier de plans (toiture, structure indicative, réseaux) : IFC « enrichi » */
+export type EnrichissementIFC = {
+  toit: GeoToiture;
+  st: Structure;
+  plomb?: Plomberie;
+  ass?: Assainissement;
+  hautMurs: number;
+  tn: number;
+};
+
+export function genererIFC(projet: Projet, enrichi?: EnrichissementIFC): string {
   const lignes: string[] = [];
   let compteur = 0;
   /** Ajoute une entité et renvoie sa référence « #n » */
@@ -218,6 +231,101 @@ export function genererIFC(projet: Projet): string {
       jeuxCouches.set(cle, ajouter(`IFCMATERIALLAYERSET(${liste(refs)},${texte(t?.nom ?? `Mur ${couches[0].nom}`)},$)`));
     }
     return jeuxCouches.get(cle)!;
+  };
+
+  // --- Dossier de plans : toiture, structure indicative et réseaux (IFC enrichi)
+  /** Solide polyédrique (prisme entre deux polygones 3D convexes) en faces triangulées (IFC4) */
+  const prismeTriangule = (haut: { x: number; y: number; z: number }[], epaisseur: number, couleur: string) => {
+    const n = haut.length;
+    const pts = [...haut, ...haut.map((q) => ({ ...q, z: q.z - epaisseur }))];
+    const liste3 = ajouter(`IFCCARTESIANPOINTLIST3D((${pts.map((q) => `(${reel(q.x)},${reel(q.y)},${reel(q.z)})`).join(",")}))`);
+    const tri: number[][] = [];
+    for (let i = 1; i + 1 < n; i++) tri.push([1, i + 1, i + 2], [n + 1, n + i + 2, n + i + 1]);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      tri.push([i + 1, n + i + 1, n + j + 1], [i + 1, n + j + 1, j + 1]);
+    }
+    const faces = ajouter(`IFCTRIANGULATEDFACESET(${liste3},$,.T.,(${tri.map((t) => `(${t.join(",")})`).join(",")}),$)`);
+    ajouter(`IFCSTYLEDITEM(${faces},(${style(couleur, 0)}),$)`);
+    const rep = ajouter(`IFCSHAPEREPRESENTATION(${corps},'Body','Tessellation',(${faces}))`);
+    return ajouter(`IFCPRODUCTDEFINITIONSHAPE($,$,(${rep}))`);
+  };
+  /** Bande horizontale de largeur l le long du segment a-b (empreinte d'une poutre, semelle ou canalisation) */
+  const bandeProfil = (a: { x: number; y: number }, b: { x: number; y: number }, l: number, prolong = 0) => {
+    const L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
+    const nx = -uy * (l / 2), ny = ux * (l / 2);
+    const A = { x: a.x - ux * prolong, y: a.y - uy * prolong }, B = { x: b.x + ux * prolong, y: b.y + uy * prolong };
+    return polygone([{ x: A.x + nx, y: A.y + ny }, { x: B.x + nx, y: B.y + ny }, { x: B.x - nx, y: B.y - ny }, { x: A.x - nx, y: A.y - ny }]);
+  };
+  const ajouterEnrichissement = (e: EnrichissementIFC, niveau: string) => {
+    const el: string[] = [];
+    const pl = () => placement(null, repereOrigine);
+    const { toit, st } = e;
+    // Toiture : IfcRoof composé de pans (IfcSlab .ROOF.)
+    const parts: string[] = [];
+    if (toit.type === "terrasse") {
+      const b = toit.bord;
+      const forme = extrusion(polygone([{ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y0 }, { x: b.x1, y: b.y1 }, { x: b.x0, y: b.y1 }]), toit.epaisseur, toit.zArase, "#b9b9b4");
+      parts.push(ajouter(`IFCSLAB(${guid()},$,'Dalle de toiture',$,$,${pl()},${forme},$,.ROOF.)`));
+    } else {
+      for (const pan of toit.pans) {
+        if (pan.pts.length < 3) continue;
+        const forme = prismeTriangule(pan.pts, toit.epaisseur, toit.materiau === "tole" ? "#8c9aa6" : "#b9b9b4");
+        parts.push(ajouter(`IFCSLAB(${guid()},$,${texte(`Pan ${pan.nom}`)},$,$,${pl()},${forme},$,.ROOF.)`));
+      }
+    }
+    const toiture = ajouter(`IFCROOF(${guid()},$,'Toiture',$,${texte(toit.type)},${pl()},$,$,${enumeration(toit.type === "terrasse" ? "FLAT_ROOF" : toit.type === "2-pans" ? "GABLE_ROOF" : toit.type === "4-pans" ? "HIP_ROOF" : "SHED_ROOF")})`);
+    if (parts.length) ajouter(`IFCRELAGGREGATES(${guid()},$,$,$,${toiture},${liste(parts)})`);
+    proprietes(toiture, "Pset_RoofCommon", [["Reference", libelle(toit.type)], ["ProjectedArea", `IFCAREAMEASURE(${reel(toit.surfaceProjetee)})`], ["TotalArea", `IFCAREAMEASURE(${reel(toit.surfaceRampant)})`]]);
+    el.push(toiture);
+    // Structure indicative
+    const indicatif: [string, string][] = [["Statut", libelle("Indicatif - à faire valider par un ingénieur")]];
+    for (const p of st.poteaux) {
+      const forme = extrusion(rectangle(p.p.x, p.p.y, p.a, p.b), e.hautMurs, 0, "#7a6f9b");
+      const c = ajouter(`IFCCOLUMN(${guid()},$,${texte(p.repere)},$,'Poteau BA',${pl()},${forme},${texte(p.repere)},.COLUMN.)`);
+      proprietes(c, "Ossature_Structure", indicatif);
+      el.push(c);
+      if (p.semelle > 0) {
+        const fs = extrusion(rectangle(p.p.x, p.p.y, p.semelle, p.semelle), 0.3, e.tn - st.profondeur, "#9c9c9c");
+        el.push(ajouter(`IFCFOOTING(${guid()},$,${texte(`Semelle isolée ${p.repere}`)},$,$,${pl()},${fs},$,.PAD_FOOTING.)`));
+      }
+    }
+    for (const b of st.poutres) {
+      const larg = (Number(b.section.split(/[×x]/)[0]) || 20) / 100;
+      const z = b.genre === "chainage" ? e.hautMurs - 0.2 : -0.2;
+      const forme = extrusion(bandeProfil(b.a, b.b, larg), 0.2, z, b.genre === "chainage" ? "#7a6f9b" : "#9c9c9c");
+      const poutre = ajouter(`IFCBEAM(${guid()},$,${texte(b.genre === "chainage" ? `${b.repere} chaînage` : "Longrine")},$,${texte(b.section)},${pl()},${forme},${texte(b.repere)},.BEAM.)`);
+      proprietes(poutre, "Ossature_Structure", indicatif);
+      el.push(poutre);
+    }
+    for (const l of st.linteaux) {
+      const forme = extrusion(bandeProfil(l.a, l.b, 0.2), 0.2, e.hautMurs - 0.6, "#7a6f9b");
+      el.push(ajouter(`IFCBEAM(${guid()},$,${texte(`Linteau ${l.repere}`)},$,${texte(l.section)},${pl()},${forme},${texte(l.repere)},.LINTEL.)`));
+    }
+    for (const s of st.semelles) {
+      const forme = extrusion(bandeProfil(s.a, s.b, s.largeur, s.largeur / 2), s.hauteur, e.tn - st.profondeur, "#9c9c9c");
+      const f = ajouter(`IFCFOOTING(${guid()},$,${texte(`Semelle filante ${s.repere}`)},$,$,${pl()},${forme},$,.STRIP_FOOTING.)`);
+      proprietes(f, "Ossature_Structure", [...indicatif, ["Largeur", longueurIFC(s.largeur)], ["Hauteur", longueurIFC(s.hauteur)]]);
+      el.push(f);
+    }
+    // Réseaux : canalisations (IfcPipeSegment), représentées par leur tracé en plan
+    if (e.plomb) {
+      for (const c of e.plomb.canalisations) {
+        const d = (Number((/(\d+)/.exec(c.diametre) ?? [])[1]) || 20) / 1000;
+        const z = c.genre === "EU" || c.genre === "EV" ? -0.4 : 0.3;
+        for (let i = 0; i + 1 < c.pts.length; i++) {
+          const forme = extrusion(bandeProfil(c.pts[i], c.pts[i + 1], Math.max(d, 0.016)), Math.max(d, 0.016), z, c.genre === "EC" ? "#c0392b" : c.genre === "EF" ? "#2e6fd1" : "#7b5a3a");
+          el.push(ajouter(`IFCPIPESEGMENT(${guid()},$,${texte(`${c.genre} ${c.diametre}`)},$,$,${pl()},${forme},$,.RIGIDSEGMENT.)`));
+        }
+      }
+    }
+    if (e.ass?.fosse) {
+      const f = e.ass.fosse;
+      const forme = extrusion(rectangle(f.centre.x, f.centre.y, Math.abs(f.u.x) > 0.5 ? f.L : f.l, Math.abs(f.u.x) > 0.5 ? f.l : f.L), f.h, e.tn - f.h - 0.3, "#8a8a8a");
+      el.push(ajouter(`IFCTANK(${guid()},$,${texte(`Fosse septique ${f.volume.toFixed(1).replace(".", ",")} m3`)},$,'Fosse septique',${pl()},${forme},$,.USERDEFINED.)`));
+    }
+    ajouter(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${guid()},$,$,$,${liste(el)},${niveau})`);
   };
 
   // Un niveau IFC par niveau du projet
@@ -455,6 +563,7 @@ export function genererIFC(projet: Projet): string {
     }
     if (espaces.length) ajouter(`IFCRELAGGREGATES(${guid()},$,$,$,${ifcNiveau},${liste(espaces)})`);
   }
+  if (enrichi && niveauxIFC.length) ajouterEnrichissement(enrichi, niveauxIFC[0]);
   ajouter(`IFCRELAGGREGATES(${guid()},$,$,$,${batiment},${liste(niveauxIFC)})`);
 
   // Types : chacun relié à ses occurrences, et déclaré dans le projet
@@ -473,7 +582,7 @@ export function genererIFC(projet: Projet): string {
     "ISO-10303-21;",
     "HEADER;",
     "FILE_DESCRIPTION(('ViewDefinition [DesignTransferView]'),'2;1');",
-    `FILE_NAME(${texte(`${projet.nom}.ifc`)},'${date}',(''),(''),'Ossature','Ossature V1.2','');`,
+    `FILE_NAME(${texte(`${projet.nom}.ifc`)},'${date}',(''),(''),'Ossature','Ossature V1.6','');`,
     "FILE_SCHEMA(('IFC4'));",
     "ENDSEC;",
     "DATA;",

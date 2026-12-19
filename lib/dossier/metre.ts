@@ -1,0 +1,336 @@
+/**
+ * metre.ts — MÉTRÉ QUANTITATIF, SURFACES ET DEVIS ESTIMATIF
+ * =========================================================
+ *
+ * Toutes les quantités sont calculées à partir du modèle (longueurs à l'axe des murs, comme un métré
+ * manuel) et des ouvrages indicatifs calculés par structure.ts, toiture.ts et reseaux.ts.
+ * Les ratios d'acier et de blocs sont des valeurs courantes, à confirmer par l'entreprise.
+ *
+ * Le devis multiplie chaque ligne du métré par le prix unitaire de catalogue/prix.json
+ * (ou le prix modifié dans le projet : projet.dossier.prix[code]).
+ */
+
+import prixJSON from "../../catalogue/prix.json";
+import { longueurMur, ouverturesDuMur } from "../modele/geometrie";
+import { trouverSol, typeFenetre } from "../catalogue";
+import { epaisseurStructure, materiauStructure, type Analyse } from "./analyse";
+import type { Structure } from "./structure";
+import type { GeoToiture } from "./toiture";
+import type { Assainissement, Electricite, Plomberie } from "./reseaux";
+
+export type Lot = "gros-oeuvre" | "toiture" | "menuiserie" | "electricite" | "plomberie" | "finitions";
+export const NOMS_LOTS: Record<Lot, string> = {
+  "gros-oeuvre": "Gros œuvre",
+  toiture: "Toiture",
+  menuiserie: "Menuiserie",
+  electricite: "Électricité",
+  plomberie: "Plomberie et assainissement",
+  finitions: "Finitions",
+};
+export const ORDRE_LOTS: Lot[] = ["gros-oeuvre", "toiture", "menuiserie", "electricite", "plomberie", "finitions"];
+
+export type Prix = { code: string; lot: Lot; designation: string; unite: string; prix: number };
+export const PRIX_DEFAUT: Prix[] = (prixJSON.elements as Prix[]).map((p) => ({ ...p }));
+export const prixParCode = (code: string) => PRIX_DEFAUT.find((p) => p.code === code);
+
+export type Chapitre = "Terrassements" | "Fondations" | "Maçonnerie" | "Béton armé" | "Acier" | "Toiture" | "Menuiseries" | "Électricité" | "Plomberie" | "Assainissement" | "Enduits" | "Revêtements" | "Peinture";
+
+export type LigneMetre = { chapitre: Chapitre; code: string; designation: string; unite: string; quantite: number; detail: string };
+
+export type Surfaces = {
+  parNiveau: { niveau: string; pieces: { nom: string; type: string; sh: number; sdp: number }[]; sh: number; sdp: number; murs: number }[];
+  sh: number; // surface habitable totale
+  sdp: number; // surface de plancher totale
+  emprise: number; // emprise au sol (faces extérieures)
+};
+
+export type Metre = {
+  lignes: LigneMetre[];
+  // valeurs clés (contrôles et tests)
+  murs: { brut: number; ouvertures: number; beton: number; net: number; cloisons: number; blocs: number; nomBloc: string };
+  beton: { proprete: number; semelles: number; isolees: number; longrines: number; poteaux: number; chainages: number; linteaux: number; dallage: number; dalle: number; total: number };
+  acier: number;
+  surfaces: Surfaces;
+};
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+const f = (v: number, d = 2) => v.toFixed(d).replace(".", ",");
+
+/** Nombre de blocs au m² selon le matériau porteur */
+function blocsParM2(materiau: string): { n: number; nom: string; code: string } {
+  if (/btc/.test(materiau)) return { n: 33, nom: "BTC (29,5 × 14 × 9 cm)", code: "GO-MAC-BTC" };
+  if (/brique/.test(materiau)) return { n: 40, nom: "briques cuites", code: "GO-MAC-BRIQUE" };
+  if (/laterite|pierre/.test(materiau)) return { n: 12, nom: "blocs de latérite", code: "GO-MAC-AUTRE" };
+  if (/beton/.test(materiau)) return { n: 0, nom: "béton banché", code: "GO-MAC-AUTRE" };
+  return { n: 10, nom: "agglos creux (50 × 20 cm)", code: "GO-MAC-PARPAING" };
+}
+
+/** Tableau des surfaces : surface habitable (utile) et surface de plancher par pièce et par niveau */
+export function calculerSurfaces(a: Analyse): Surfaces {
+  const parNiveau: Surfaces["parNiveau"] = [];
+  let emprise = 0;
+  for (const n of a.niveaux) {
+    const pcs = a.pieces.filter((p) => p.piece.niveauId === n.id);
+    const murs = a.projet.murs.filter((m) => m.niveauId === n.id);
+    const ext = murs.filter((m) => a.exterieurs.has(m.id));
+    const axe = pcs.reduce((s, p) => s + p.surfaceAxe, 0);
+    // surface de plancher : nu intérieur des façades (on retire la demi-épaisseur des murs extérieurs)
+    const sdp = Math.max(0, axe - ext.reduce((s, m) => s + (longueurMur(m) * m.epaisseur) / 2, 0));
+    const sh = pcs.filter((p) => p.habitable && p.hauteur >= 1.8).reduce((s, p) => s + p.surfaceUtile, 0);
+    const sommeUtile = pcs.reduce((s, p) => s + p.surfaceUtile, 0);
+    parNiveau.push({
+      niveau: n.nom,
+      pieces: pcs.map((p) => ({ nom: p.piece.nom, type: p.type, sh: p.habitable ? r2(p.surfaceUtile) : 0, sdp: r2(p.surfaceUtile) })),
+      sh: r2(sh),
+      sdp: r2(sdp),
+      murs: r2(Math.max(0, sdp - sommeUtile)),
+    });
+    if (n.id === a.niveau0.id) {
+      const e = ext.length ? ext.reduce((s, m) => s + m.epaisseur, 0) / ext.length : 0.2;
+      emprise = axe + ext.reduce((s, m) => s + (longueurMur(m) * m.epaisseur) / 2, 0) + 4 * (e / 2) ** 2;
+    }
+  }
+  return { parNiveau, sh: r2(parNiveau.reduce((s, n) => s + n.sh, 0)), sdp: r2(parNiveau.reduce((s, n) => s + n.sdp, 0)), emprise: r2(emprise) };
+}
+
+export function calculerMetre(a: Analyse, st: Structure, toit: GeoToiture, elec: Electricite, plomb: Plomberie, ass: Assainissement): Metre {
+  const projet = a.projet;
+  const lignes: LigneMetre[] = [];
+  const L = (chapitre: Chapitre, code: string, quantite: number, detail: string, designation?: string, unite?: string) => {
+    const p = prixParCode(code);
+    if (quantite <= 0) return;
+    lignes.push({ chapitre, code, designation: designation ?? p?.designation ?? code, unite: unite ?? p?.unite ?? "u", quantite: unite === "u" || p?.unite === "u" ? Math.round(quantite) : r2(quantite), detail });
+  };
+  const murs0 = projet.murs.filter((m) => m.niveauId === a.niveau0.id);
+  const surfaces = calculerSurfaces(a);
+  const H = a.alti.hautMurs;
+  const semelleDe = new Map(st.semelles.map((s) => [s.murId, s]));
+
+  // ---------------- Terrassements et fondations
+  const { min, max } = a.boite;
+  const decap = (max.x - min.x + 2) * (max.y - min.y + 2);
+  L("Terrassements", "GO-INST", 1, "forfait");
+  L("Terrassements", "GO-DECAP", decap, `emprise + 1 m autour : ${f(max.x - min.x + 2)} × ${f(max.y - min.y + 2)} m`);
+  let fouilles = 0, proprete = 0, semelles = 0, isolees = 0, soubassement = 0;
+  for (const s of st.semelles) {
+    const l = Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y);
+    fouilles += l * (s.largeur + 0.2) * st.profondeur;
+    proprete += l * s.largeur * 0.05;
+    semelles += l * s.largeur * s.hauteur;
+    soubassement += l * Math.max(0.2, st.profondeur - s.hauteur);
+  }
+  for (const p of st.poteaux) {
+    fouilles += (p.semelle + 0.2) ** 2 * st.profondeur;
+    proprete += p.semelle ** 2 * 0.05;
+    isolees += p.semelle ** 2 * 0.3;
+  }
+  const remblai = Math.max(0, fouilles - proprete - semelles - isolees - soubassement * 0.2);
+  L("Terrassements", "GO-FOUIL", fouilles, `semelles filantes et isolées, profondeur ${f(st.profondeur)} m`);
+  L("Terrassements", "GO-REMBL", remblai, "déblais réutilisés autour des fondations");
+  L("Fondations", "GO-PROPR", proprete, "5 cm sous toutes les semelles");
+  L("Fondations", "GO-BA-FOND", semelles + isolees, `filantes ${f(semelles, 3)} m³ + isolées ${f(isolees, 3)} m³`);
+  L("Fondations", "GO-SOUB", soubassement, "agglos pleins entre semelle et dallage");
+
+  // ---------------- Maçonnerie
+  let brut = 0, ouv = 0, betonMur = 0, cloisons = 0;
+  const parBloc = new Map<string, { m2: number; n: number; nom: string; code: string }>();
+  for (const m of murs0) {
+    const l = longueurMur(m);
+    const surf = l * m.hauteur;
+    const o = ouverturesDuMur(projet, m.id).reduce((s, x) => s + x.largeur * x.hauteur, 0);
+    const porteur = a.porteurs.has(m.id);
+    // béton dans le mur : chaînage haut (20 cm), poteaux, linteaux
+    const poteaux = st.poteaux.filter((p) => {
+      const t = ((p.p.x - m.debut.x) * (m.fin.x - m.debut.x) + (p.p.y - m.debut.y) * (m.fin.y - m.debut.y)) / (l * l);
+      const ecart = Math.abs((p.p.x - m.debut.x) * (m.fin.y - m.debut.y) - (p.p.y - m.debut.y) * (m.fin.x - m.debut.x)) / l;
+      return t > -0.01 && t < 1.01 && ecart < 0.05;
+    });
+    // un poteau commun à deux murs est compté pour moitié dans chacun
+    const bPoteaux = poteaux.reduce((s, p) => {
+      const auBout = Math.hypot(p.p.x - m.debut.x, p.p.y - m.debut.y) < 0.05 || Math.hypot(p.p.x - m.fin.x, p.p.y - m.fin.y) < 0.05;
+      return s + (p.a * (m.hauteur - (porteur ? 0.2 : 0))) / (auBout ? 2 : 1);
+    }, 0);
+    const bLint = st.linteaux.filter((x) => x.murId === m.id).reduce((s, x) => s + x.longueur * 0.2, 0);
+    const bChain = porteur ? l * 0.2 : 0;
+    const beton = bPoteaux + bLint + bChain;
+    brut += surf;
+    ouv += o;
+    betonMur += beton;
+    const net = Math.max(0, surf - o - beton);
+    if (!porteur && epaisseurStructure(m) <= 0.12) {
+      cloisons += net;
+      continue;
+    }
+    const b = blocsParM2(materiauStructure(m));
+    const g = parBloc.get(b.code) ?? { m2: 0, n: b.n, nom: b.nom, code: b.code };
+    g.m2 += net;
+    parBloc.set(b.code, g);
+  }
+  let blocs = 0;
+  let nomBloc = "";
+  for (const g of parBloc.values()) {
+    const n = Math.ceil(g.m2 * g.n * 1.05);
+    blocs += n;
+    nomBloc = nomBloc || g.nom;
+    L("Maçonnerie", g.code, g.m2, g.n ? `soit ${n} ${g.nom} (${g.n}/m² + 5 % de casse)` : g.nom);
+  }
+  if (cloisons > 0) L("Maçonnerie", "GO-CLOISON", cloisons, `soit ${Math.ceil(cloisons * 10 * 1.05)} agglos de 10 cm`);
+
+  // ---------------- Béton armé
+  let longrines = 0, chainages = 0, linteaux = 0, poteaux = 0;
+  for (const m of murs0) {
+    const e = epaisseurStructure(m);
+    longrines += longueurMur(m) * e * 0.2;
+    if (a.porteurs.has(m.id)) chainages += longueurMur(m) * e * 0.2;
+  }
+  for (const p of st.poteaux) poteaux += p.a * p.b * (H - 0.2);
+  for (const l of st.linteaux) linteaux += l.longueur * 0.2 * (projet.murs.find((m) => m.id === l.murId) ? epaisseurStructure(projet.murs.find((m) => m.id === l.murId)!) : 0.2);
+  const sDallage = surfaces.parNiveau[0]?.sdp ?? 0;
+  const dallage = sDallage * st.dallage;
+  const perimetre = 2 * (toit.murs.x1 - toit.murs.x0 + toit.murs.y1 - toit.murs.y0);
+  const dalle = st.dalleToiture ? toit.surfaceProjetee * st.dalleToiture + perimetre * 0.1 * toit.acrotere : 0;
+  L("Béton armé", "GO-BA-ELEV", longrines + chainages + poteaux + linteaux, `longrines ${f(longrines, 3)} · chaînages ${f(chainages, 3)} · poteaux ${f(poteaux, 3)} · linteaux ${f(linteaux, 3)} m³`);
+  L("Béton armé", "GO-HERIS", sDallage, "sous le dallage");
+  L("Béton armé", "GO-DALLAGE", dallage, `${f(sDallage, 1)} m² × ${f(st.dallage)} m`);
+  if (dalle > 0) L("Béton armé", "GO-DALLE", dalle, `dalle ${f(toit.surfaceProjetee, 1)} m² × ${f(st.dalleToiture ?? 0)} m + acrotère`);
+  const acier = (semelles + isolees) * 40 + (longrines + chainages + poteaux) * 100 + linteaux * 90 + dalle * 80 + dallage * 30;
+  L("Acier", "GO-ACIER", acier, "ratios : semelles 40 · poteaux et chaînages 100 · linteaux 90 · dalle 80 · dallage 30 kg/m³");
+
+  // ---------------- Toiture
+  if (toit.type === "terrasse") {
+    L("Toiture", "TO-FORME", toit.surfaceProjetee, "pente 2 % vers les descentes");
+    L("Toiture", "TO-ETANCH", toit.surfaceProjetee + perimetre * toit.acrotere * 0.5, "surface + relevés d'acrotère");
+  } else {
+    L("Toiture", "TO-CHARP", toit.surfaceRampant, `surface en rampant (pente ${Math.round(toit.pente * 100)} %)`);
+    L("Toiture", "TO-TOLE", toit.surfaceRampant * 1.1, "rampant + 10 % de recouvrements");
+    const faitieres = toit.aretes.filter((x) => x.genre === "faitage" || x.genre === "aretier").reduce((s, x) => s + Math.hypot(x.b.x - x.a.x, x.b.y - x.a.y, x.b.z - x.a.z), 0);
+    L("Toiture", "TO-FAITIERE", faitieres, "faîtage et arêtiers");
+    L("Toiture", "TO-GOUTT", toit.gouttieres.reduce((s, g) => s + Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y), 0), "le long des égouts");
+    L("Toiture", "TO-PLAFOND", surfaces.parNiveau[0]?.pieces.reduce((s, p) => s + p.sdp, 0) ?? 0, "sous la toiture, dans toutes les pièces");
+  }
+  L("Toiture", "TO-DESC", toit.descentes.length * (toit.zEgout + 0.2), `${toit.descentes.length} descente(s)`);
+
+  // ---------------- Menuiseries
+  for (const g of a.groupes) {
+    const m2 = g.largeur * g.hauteur * g.quantite;
+    if (g.genre === "porte" && g.largeur * g.hauteur < 4.5 && !/fenetre|baie/i.test(g.nom)) L("Menuiseries", g.exterieure ? "ME-PORTE-EXT" : "ME-PORTE-INT", g.quantite, `${g.repere} — ${g.nom} ${f(g.largeur)} × ${f(g.hauteur)} m`, `${g.repere} — ${g.nom}`, "u");
+    else L("Menuiseries", "ME-FENETRE", m2, `${g.repere} — ${g.quantite} × ${f(g.largeur)} × ${f(g.hauteur)} m`, `${g.repere} — ${g.nom}`, "m²");
+  }
+  const grilles = projet.fenetres.filter((o) => (o.protection ?? typeFenetre(o.typeId)?.protection ?? "aucune") !== "aucune").reduce((s, o) => s + o.largeur * o.hauteur, 0);
+  L("Menuiseries", "ME-GRILLE", grilles, "fenêtres protégées (volets, grilles)");
+
+  // ---------------- Électricité
+  const re = elec.resume;
+  L("Électricité", "EL-PL", re.pl + re.applique + re.reglette, "points lumineux et appliques");
+  L("Électricité", "EL-INTER", re.inter + re["va-et-vient"] + re.sonnette, "interrupteurs et bouton de sonnette");
+  L("Électricité", "EL-PRISE", re.prise, "prises 16 A");
+  L("Électricité", "EL-SPE", re["prise-spe"], "cuisson, four, réfrigérateur, chauffe-eau…");
+  L("Électricité", "EL-CLIM", re.clim, "séjour et chambres");
+  L("Électricité", "EL-TV", re.tv, "séjour, bureau");
+  L("Électricité", "EL-TABLEAU", Math.max(1, re.tableau), "près de l'entrée");
+  L("Électricité", "EL-TERRE", 1, "forfait");
+
+  // ---------------- Plomberie et assainissement
+  const nb = (g: string) => plomb.appareils.filter((x) => x.genre === g).length;
+  L("Plomberie", "PL-WC", nb("wc"), "");
+  L("Plomberie", "PL-LAVABO", nb("lavabo"), "");
+  L("Plomberie", "PL-DOUCHE", nb("douche"), "");
+  L("Plomberie", "PL-BAIGN", nb("baignoire"), "");
+  L("Plomberie", "PL-EVIER", nb("evier"), "");
+  L("Plomberie", "PL-CE", plomb.chauffeEau ? 1 : 0, "");
+  const longueur = (pts: { x: number; y: number }[]) => pts.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - pts[i].x, p.y - pts[i].y), 0);
+  const per = plomb.canalisations.filter((c) => c.genre === "EF" || c.genre === "EC").reduce((s, c) => s + longueur(c.pts), 0);
+  const pvc = plomb.canalisations.filter((c) => c.genre === "EU" || c.genre === "EV").reduce((s, c) => s + longueur(c.pts), 0) + ass.collecteurs.reduce((s, c) => s + longueur(c.pts), 0);
+  L("Plomberie", "PL-BRANCH", 1, "compteur en limite de propriété");
+  L("Plomberie", "PL-PER", per * 1.1, "eau froide et eau chaude (+10 %)");
+  L("Assainissement", "PL-PVC", pvc * 1.1, "évacuations et collecteurs (+10 %)");
+  L("Assainissement", "PL-REGARD", ass.regards.length, "");
+  if (ass.fosse) L("Assainissement", "PL-FOSSE", ass.fosse.volume, `${f(ass.fosse.L)} × ${f(ass.fosse.l)} × ${f(ass.fosse.h)} m utiles`);
+  if (ass.puisard) L("Assainissement", "PL-PUISARD", 1, `Ø ${f(ass.puisard.diametre)} m, profondeur ${f(ass.puisard.profondeur)} m`);
+  if (ass.epandage) L("Assainissement", "PL-EPANDAGE", ass.epandage.longueur, "tranchées filtrantes");
+  if (ass.branchement) L("Assainissement", "PL-RESEAU", 1, "boîte de branchement");
+
+  // ---------------- Enduits, revêtements et peinture
+  let enduitInt = 0, enduitExt = 0, faience = 0, plinthes = 0;
+  for (const m of murs0) {
+    const l = longueurMur(m);
+    const o = ouverturesDuMur(projet, m.id).reduce((s, x) => s + x.largeur * x.hauteur, 0);
+    const hsp = a.alti.hsp;
+    if (a.exterieurs.has(m.id)) {
+      enduitInt += l * hsp - o;
+      enduitExt += l * (m.hauteur + 0.2) - o;
+    } else enduitInt += 2 * (l * hsp - o);
+  }
+  // pignons et acrotère (extérieur)
+  if (toit.type === "2-pans") {
+    const portee = toit.egouts.includes("sud") ? toit.murs.y1 - toit.murs.y0 : toit.murs.x1 - toit.murs.x0;
+    enduitExt += 2 * (portee * (portee / 2) * toit.pente) / 2;
+  } else if (toit.type === "1-pan") {
+    const portee = toit.egouts.includes("sud") || toit.egouts.includes("nord") ? toit.murs.y1 - toit.murs.y0 : toit.murs.x1 - toit.murs.x0;
+    const long = toit.egouts.includes("sud") || toit.egouts.includes("nord") ? toit.murs.x1 - toit.murs.x0 : toit.murs.y1 - toit.murs.y0;
+    enduitExt += 2 * ((portee * portee * toit.pente) / 2) + long * portee * toit.pente;
+  } else if (toit.type === "terrasse") enduitExt += perimetre * (toit.acrotere + (st.dalleToiture ?? 0)) * 2;
+  const solParType = new Map<string, { code: string; nom: string; m2: number }>();
+  for (const p of a.pieces) {
+    const sol = trouverSol(p.piece.materiauSol);
+    const code = sol?.motif === "lames" ? "FI-SOL-PARQUET" : sol?.motif === "carreaux" || sol?.motif === "dalles" ? "FI-SOL-CARRELAGE" : "FI-SOL-AUTRE";
+    const g = solParType.get(sol?.id ?? p.piece.materiauSol) ?? { code, nom: sol?.nom ?? p.piece.materiauSol, m2: 0 };
+    g.m2 += p.surfaceUtile;
+    solParType.set(sol?.id ?? p.piece.materiauSol, g);
+    const per = 2 * (p.longueur + p.largeur);
+    const portes = a.menuiseries.filter((x) => x.genre === "porte" && x.pieces.includes(p.piece.nom)).reduce((s, x) => s + x.largeur, 0);
+    if (p.type === "salle-eau" || p.type === "wc") faience += Math.max(0, per - portes) * 2.0;
+    else {
+      plinthes += Math.max(0, per - portes);
+      if (p.type === "cuisine" || p.type === "sejour-cuisine") faience += 3 * 0.6;
+    }
+  }
+  const plafonds = surfaces.parNiveau[0]?.pieces.reduce((s, p) => s + p.sdp, 0) ?? 0;
+  L("Enduits", "FI-ENDUIT-INT", enduitInt + (toit.type === "terrasse" ? plafonds : 0), "faces intérieures des murs, hauteur sous plafond" + (toit.type === "terrasse" ? " + sous-face de dalle" : ""));
+  L("Enduits", "FI-ENDUIT-EXT", enduitExt, "façades, soubassement, pignons ou acrotère");
+  for (const g of solParType.values()) L("Revêtements", g.code, g.m2 * 1.05, "surfaces utiles + 5 % de coupes", `Sol : ${g.nom}`, "m²");
+  L("Revêtements", "FI-FAIENCE", faience, "salles d'eau et WC sur 2 m, crédence de cuisine");
+  L("Revêtements", "FI-PLINTHE", plinthes, "pièces sèches");
+  L("Peinture", "FI-PEINT-INT", Math.max(0, enduitInt - faience) + plafonds, "murs (hors faïence) et plafonds");
+  L("Peinture", "FI-PEINT-EXT", enduitExt, "façades");
+
+  return {
+    lignes,
+    murs: { brut: r2(brut), ouvertures: r2(ouv), beton: r2(betonMur), net: r2(brut - ouv - betonMur), cloisons: r2(cloisons), blocs, nomBloc },
+    beton: {
+      proprete: r3(proprete),
+      semelles: r3(semelles),
+      isolees: r3(isolees),
+      longrines: r3(longrines),
+      poteaux: r3(poteaux),
+      chainages: r3(chainages),
+      linteaux: r3(linteaux),
+      dallage: r3(dallage),
+      dalle: r3(dalle),
+      total: r3(semelles + isolees + longrines + poteaux + chainages + linteaux + dallage + dalle),
+    },
+    acier: Math.round(acier),
+    surfaces,
+  };
+}
+
+// ============================================================================
+// Devis estimatif
+// ============================================================================
+
+export type LigneDevis = LigneMetre & { lot: Lot; prixUnitaire: number; montant: number; modifie: boolean };
+export type Devis = { lignes: LigneDevis[]; sousTotaux: { lot: Lot; nom: string; montant: number }[]; total: number; imprevus: number; totalGeneral: number };
+
+export function calculerDevis(metre: Metre, prixModifies: Record<string, number> = {}): Devis {
+  const lignes: LigneDevis[] = metre.lignes.map((l) => {
+    const p = prixParCode(l.code);
+    const modifie = prixModifies[l.code] !== undefined;
+    const pu = modifie ? prixModifies[l.code] : (p?.prix ?? 0);
+    return { ...l, lot: (p?.lot ?? "gros-oeuvre") as Lot, prixUnitaire: pu, montant: Math.round(pu * l.quantite), modifie };
+  });
+  const sousTotaux = ORDRE_LOTS.map((lot) => ({ lot, nom: NOMS_LOTS[lot], montant: lignes.filter((l) => l.lot === lot).reduce((s, l) => s + l.montant, 0) }));
+  const total = sousTotaux.reduce((s, l) => s + l.montant, 0);
+  const imprevus = Math.round(total * 0.1);
+  return { lignes, sousTotaux, total, imprevus, totalGeneral: total + imprevus };
+}

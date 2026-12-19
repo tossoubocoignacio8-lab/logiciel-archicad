@@ -37,3 +37,11 @@ le 18 décembre à Porto-Novo.
 Performances mesurées (test e2e, Chromium sans carte graphique, rendu logiciel SwiftShader, fenêtre 1366 × 768) :
 qualité Basse ≈ 30 images/s en rotation continue ; projet d'exemple : 18 appels de dessin ; maison de 120 m² :
 31 à 33 appels de dessin pour 58 éléments, environ 3 000 triangles. Aucun rendu quand rien ne bouge.
+
+## Version 1.6 — dossier complet de plans du T3 type
+
+`dossier-T3-type.pdf` : dossier généré dans le navigateur (Chromium) pour le programme « T3 de 70 m² »
+(3 pièces principales, 63,27 m² habitables, 74,58 m² d'emprise), après « Valider le projet » → « Générer le dossier », sans aucun appel à l'IA :
+31 planches A3 (index, architecture, plans techniques indicatifs, finitions, perspectives 3D, surfaces, métré,
+devis estimatif de 17,4 millions de FCFA imprévus compris avec les prix par défaut, notice). Génération des planches :
+0,7 s ; perspectives 3D : quelques secondes en rendu logiciel. PDF vectoriel de 440 ko.

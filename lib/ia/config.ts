@@ -16,7 +16,7 @@
  *    un ou plusieurs modèles dans MODELES, puis placez-les dans ROUTES.
  */
 
-export type Tache = "conception" | "retouche" | "discussion" | "meuble";
+export type Tache = "conception" | "retouche" | "discussion" | "meuble" | "notice";
 
 export type Fournisseur = {
   id: string;
@@ -218,6 +218,8 @@ export const ROUTES: Record<Tache, string[]> = {
   discussion: ["zai-glm-flash", "gemini-lite", "groq-qwen", "openrouter-free", "nvidia-deepseek", "nvidia-kimi", "nvidia-qwen"],
   // meuble sur mesure (même relais que les retouches)
   meuble: ["zai-glm-flash", "gemini-lite", "groq-qwen", "openrouter-free", "nvidia-qwen", "nvidia-deepseek"],
+  // notice descriptive du dossier de plans (un seul texte, à la demande)
+  notice: ["gemini-lite", "zai-glm-flash", "groq-qwen", "openrouter-free", "nvidia-deepseek", "nvidia-qwen"],
 };
 
 // ============================================================================
@@ -229,7 +231,7 @@ export const REGLAGES = {
    * Délai global par fournisseur (ms) : au-delà, on passe au suivant.
    * IA_DELAI_FOURNISSEUR_MS (tests) plafonne toutes les tâches.
    */
-  delaiParTacheMs: { conception: 45_000, retouche: 20_000, discussion: 20_000, meuble: 20_000 } as Record<Tache, number>,
+  delaiParTacheMs: { conception: 45_000, retouche: 20_000, discussion: 20_000, meuble: 20_000, notice: 40_000 } as Record<Tache, number>,
   delaiMaxMs: Number(process.env.IA_DELAI_FOURNISSEUR_MS) || Infinity,
   /** Si aucun morceau de réponse n'arrive dans ce délai (streaming), on passe au suivant */
   premierMorceauMs: Number(process.env.IA_PREMIER_MORCEAU_MS) || 8_000,
@@ -244,9 +246,9 @@ export const REGLAGES = {
   /** Durée de vie d'une réponse en cache (une demande identique ne rappelle pas l'IA) */
   cacheSecondes: 24 * 3600,
   /** Limite douce par utilisateur (adresse IP) et par jour */
-  limiteParJour: { conception: 40, retouche: 60, discussion: 80, meuble: 30 } as Record<Tache, number>,
+  limiteParJour: { conception: 40, retouche: 60, discussion: 80, meuble: 30, notice: 20 } as Record<Tache, number>,
   /** Taille maximale des réponses (tokens) */
-  tokensMax: { conception: 4000, retouche: 12000, discussion: 2500, meuble: 2000 } as Record<Tache, number>,
+  tokensMax: { conception: 4000, retouche: 12000, discussion: 2500, meuble: 2000, notice: 4000 } as Record<Tache, number>,
   /** Méthode du mode « L'IA conçoit » : « programme » (l'IA programme, le code dessine) ou « directe » (ancienne méthode) */
   methodeConception: (process.env.IA_METHODE_CONCEPTION === "directe" ? "directe" : "programme") as "programme" | "directe",
 };

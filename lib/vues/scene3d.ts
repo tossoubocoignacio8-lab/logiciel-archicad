@@ -18,6 +18,17 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Mur, Projet, Selection } from "@/lib/modele/schema";
 import { boiteEnglobante, coteExterieur, directionMur, morceauxDeMur, ouverturesDuMur, pointSurMur } from "@/lib/modele/geometrie";
 import { chargerModele, modeleCharge } from "@/lib/catalogue/modeles3d";
+import { analyser } from "@/lib/dossier/analyse";
+import { calculerToiture, type GeoToiture } from "@/lib/dossier/toiture";
+
+/** Toit calculé à partir des réglages du modèle (null si le calcul échoue) */
+function toitDuModele(projet: Projet): GeoToiture | null {
+  try {
+    return calculerToiture(analyser(projet));
+  } catch {
+    return null;
+  }
+}
 import {
   couleurFace,
   couleurMateriau,
@@ -585,11 +596,59 @@ export function construireScene(projet: Projet, o: OptionsScene): Scene3D {
     const geos: THREE.BufferGeometry[] = [];
     const couleurToit = couleurDe("toit", "#c9ccd1");
     const couleurPlafond = couleurDe("toit", "#f2f1ee");
-    const lx = boitePlan.max.x - boitePlan.min.x + 0.6;
-    const lz = boitePlan.max.y - boitePlan.min.y + 0.6;
-    const t = new THREE.BoxGeometry(lx, 0.18, lz);
-    t.translate((boitePlan.min.x + boitePlan.max.x) / 2, hauteurMax + 0.09, -(boitePlan.min.y + boitePlan.max.y) / 2);
-    geos.push(peindre(normaliser(t), couleurToit));
+    // Toit du modèle (réglé dans l'onglet Dossier) : terrasse, 1, 2 ou 4 pans ; sinon toit plat simple
+    const reel = projet.toiture ? toitDuModele(projet) : null;
+    if (reel) {
+      const couleurCouverture = reel.materiau === "tole" ? "#8d99a6" : couleurToit;
+      if (reel.type === "terrasse") {
+        const b = reel.murs;
+        const e = 0.2; // épaisseur de l'acrotère
+        const dalle = new THREE.BoxGeometry(b.x1 - b.x0, reel.epaisseur, b.y1 - b.y0);
+        dalle.translate((b.x0 + b.x1) / 2, reel.zArase + reel.epaisseur / 2, -(b.y0 + b.y1) / 2);
+        geos.push(peindre(normaliser(dalle), couleurToit));
+        const hA = reel.zHaut - reel.zArase;
+        for (const [cx, cy, lx, ly] of [[(b.x0 + b.x1) / 2, b.y0 + e / 2, b.x1 - b.x0, e], [(b.x0 + b.x1) / 2, b.y1 - e / 2, b.x1 - b.x0, e], [b.x0 + e / 2, (b.y0 + b.y1) / 2, e, b.y1 - b.y0], [b.x1 - e / 2, (b.y0 + b.y1) / 2, e, b.y1 - b.y0]]) {
+          const g = new THREE.BoxGeometry(lx, hA, ly);
+          g.translate(cx, reel.zArase + hA / 2, -cy);
+          geos.push(peindre(normaliser(g), couleurDe("porteur", "#e8e4dc")));
+        }
+      } else {
+        for (const pan of reel.pans) {
+          if (pan.pts.length < 3) continue;
+          const pos: number[] = [];
+          for (let i = 1; i + 1 < pan.pts.length; i++) for (const q of [pan.pts[0], pan.pts[i], pan.pts[i + 1]]) pos.push(q.x, q.z + 0.02, -q.y);
+          const g = new THREE.BufferGeometry();
+          g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+          g.computeVertexNormals();
+          geos.push(peindre(normaliser(g), couleurCouverture));
+        }
+        // pignons (triangles de maçonnerie sous les rives d'un toit à 1 ou 2 pans)
+        const b = reel.murs;
+        const tri = (pts: [number, number, number][]) => {
+          const g = new THREE.BufferGeometry();
+          g.setAttribute("position", new THREE.Float32BufferAttribute(pts.flatMap(([x, y, z]) => [x, z, -y]), 3));
+          g.computeVertexNormals();
+          geos.push(peindre(normaliser(g), couleurDe("porteur", "#e8e4dc")));
+        };
+        const zs = (x: number, y: number) => Math.max(reel.zArase, reel.hauteur(x, y) - reel.epaisseur);
+        if (reel.type !== "4-pans") {
+          for (const y of [b.y0, b.y1]) {
+            const xs = [b.x0, (b.x0 + b.x1) / 2, b.x1];
+            for (let i = 0; i + 1 < xs.length; i++) tri([[xs[i], y, reel.zArase], [xs[i + 1], y, reel.zArase], [xs[i + 1], y, zs(xs[i + 1], y)], [xs[i], y, reel.zArase], [xs[i + 1], y, zs(xs[i + 1], y)], [xs[i], y, zs(xs[i], y)]]);
+          }
+          for (const x of [b.x0, b.x1]) {
+            const ys = [b.y0, (b.y0 + b.y1) / 2, b.y1];
+            for (let i = 0; i + 1 < ys.length; i++) tri([[x, ys[i], reel.zArase], [x, ys[i + 1], reel.zArase], [x, ys[i + 1], zs(x, ys[i + 1])], [x, ys[i], reel.zArase], [x, ys[i + 1], zs(x, ys[i + 1])], [x, ys[i], zs(x, ys[i])]]);
+          }
+        }
+      }
+    } else {
+      const lx = boitePlan.max.x - boitePlan.min.x + 0.6;
+      const lz = boitePlan.max.y - boitePlan.min.y + 0.6;
+      const t = new THREE.BoxGeometry(lx, 0.18, lz);
+      t.translate((boitePlan.min.x + boitePlan.max.x) / 2, hauteurMax + 0.09, -(boitePlan.min.y + boitePlan.max.y) / 2);
+      geos.push(peindre(normaliser(t), couleurToit));
+    }
     for (const p of projet.pieces) {
       const g = new THREE.ShapeGeometry(new THREE.Shape(p.contour.map((q) => new THREE.Vector2(q.x, q.y))));
       g.rotateX(Math.PI / 2); // face tournée vers le bas

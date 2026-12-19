@@ -1964,3 +1964,79 @@ a.ia-etat:hover {
 
 /* V1.5 : case « inclure les cotes » du menu Exporter */
 .menu-liste .export-mesures { display: flex; gap: 8px; align-items: center; padding: 8px 10px; font-size: 0.9em; color: var(--texte-doux); cursor: pointer; }
+
+/* ======================================================================
+   Onglet « Dossier » : liste des planches à gauche, aperçu à droite
+   ====================================================================== */
+.dossier {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(260px, 330px) 1fr;
+  min-height: 0;
+}
+.dossier-gauche {
+  overflow-y: auto;
+  border-right: var(--bordure-largeur) solid var(--bordure);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.93em;
+}
+.dossier-gauche details {
+  border: var(--bordure-largeur) solid var(--bordure);
+  border-radius: var(--rayon-petit);
+  padding: 6px 8px;
+  display: block;
+}
+.dossier-gauche details > * + * { margin-top: 6px; }
+.dossier-gauche summary { cursor: pointer; font-weight: 600; }
+.dossier-gauche .ligne-boutons { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.dossier-gauche .ligne-boutons select { flex: 1; min-width: 0; padding: 4px; border-radius: var(--rayon-petit); border: var(--bordure-largeur) solid var(--bordure); background: var(--fond); color: var(--texte-fond); }
+.dossier-actions { display: flex; flex-direction: column; gap: 6px; }
+.dossier-progression { display: flex; flex-direction: column; gap: 2px; color: var(--texte-doux); }
+.dossier-progression progress { width: 100%; accent-color: var(--accent); }
+.dossier-resume { color: var(--texte-doux); margin: 0; }
+.dossier-alerte { margin: 0; padding: 6px 8px; border-radius: var(--rayon-petit); background: var(--alerte-fond); color: var(--alerte-texte); }
+.dossier-aide { margin: 0; color: var(--texte-doux); font-size: 0.92em; }
+.dossier-pieces, .dossier-prix { border: none; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 3px; }
+.dossier-pieces legend, .dossier-prix legend { font-weight: 600; color: var(--texte-doux); font-size: 0.9em; margin-bottom: 2px; }
+.dossier-pieces label, .case-dossier { display: flex; gap: 6px; align-items: flex-start; cursor: pointer; }
+.dossier-pieces input { margin-top: 2px; }
+.champ.modifie span { color: var(--accent-texte); font-weight: 600; }
+.dossier-liste h3 { margin: 4px 0; font-size: 1em; }
+.dossier-liste ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dossier-liste button, .dossier-problemes button {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: var(--bordure-largeur) solid transparent;
+  border-radius: var(--rayon-petit);
+  padding: 4px 6px;
+  color: var(--texte);
+  cursor: pointer;
+  font: inherit;
+}
+.dossier-liste button em { display: block; font-style: normal; color: var(--texte-doux); font-size: 0.88em; }
+.dossier-liste button:hover, .dossier-problemes button:hover { background: var(--survol); }
+.dossier-liste button.actif { background: var(--accent-clair); color: var(--sur-accent-clair); border-color: var(--accent); }
+.dossier-problemes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow-y: auto; }
+.dossier-exports { display: flex; flex-direction: column; gap: 6px; }
+.dossier-exports .bouton { justify-content: flex-start; }
+.dossier-notice { width: 100%; font: inherit; font-size: 0.92em; padding: 6px; border: var(--bordure-largeur) solid var(--bordure); border-radius: var(--rayon-petit); background: var(--fond); color: var(--texte-fond); resize: vertical; }
+.dossier-apercu { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px; gap: 6px; background: var(--fond); }
+.dossier-barre { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.dossier-barre > span { color: var(--texte-doux); }
+.dossier-zoom { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; }
+.dossier-remarques { margin: 0; color: var(--alerte-texte); font-size: 0.9em; }
+.dossier-feuille { flex: 1; min-height: 0; overflow: auto; background: #8d939b; border-radius: var(--rayon-petit); padding: 12px; touch-action: pan-x pan-y; }
+.dossier-page { margin: 0 auto; background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); max-width: none; }
+.dossier-page svg { display: block; width: 100%; height: 100%; }
+.dossier-page .etiquette { cursor: move; }
+.dossier-page .etiquette:hover { fill: #2563eb; }
+.dossier-page .probleme { fill: #d11 !important; font-weight: 700; }
+@media (max-width: 900px) {
+  .dossier { grid-template-columns: 1fr; grid-template-rows: auto 1fr; position: static; }
+  .dossier-gauche { max-height: 45vh; border-right: none; border-bottom: var(--bordure-largeur) solid var(--bordure); }
+}

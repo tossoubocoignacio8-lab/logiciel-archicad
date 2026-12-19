@@ -10,10 +10,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "tsc --noEmit",
-    "test": "tsx tests/unitaires.ts && NODE_OPTIONS=--conditions=react-server tsx tests/relais.ts",
+    "test": "tsx tests/unitaires.ts && tsx tests/dossier.ts && NODE_OPTIONS=--conditions=react-server tsx tests/relais.ts",
     "test:relais": "NODE_OPTIONS=--conditions=react-server tsx tests/relais.ts"
   },
   "dependencies": {
+    "dxf-writer": "^1.18.4",
+    "fflate": "^0.8.3",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",

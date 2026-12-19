@@ -45,8 +45,13 @@ const Vue3D = dynamic(() => import("./Vue3D"), {
   ssr: false,
   loading: () => <div className="vide">Chargement de la 3D…</div>,
 });
+// Le dossier de plans (générateur, aperçu, exports) est chargé à l'ouverture de l'onglet « Dossier »
+const OngletDossier = dynamic(() => import("./OngletDossier"), {
+  ssr: false,
+  loading: () => <div className="vide">Chargement du dossier…</div>,
+});
 
-type Onglet = "plan" | "3d" | "double" | "facades" | "coupe";
+type Onglet = "plan" | "3d" | "double" | "facades" | "coupe" | "dossier";
 type Mode = "dessin" | "ia";
 
 type OngletDroit = "proprietes" | "verification" | "historique" | "genie";
@@ -70,6 +75,7 @@ const ONGLETS: { id: Onglet; nom: string }[] = [
   { id: "double", nom: "Plan + 3D" },
   { id: "facades", nom: "Façades" },
   { id: "coupe", nom: "Coupe" },
+  { id: "dossier", nom: "Dossier" },
 ];
 
 const NOMS_FAMILLES: Record<Famille, string> = {
@@ -619,9 +625,14 @@ export default function Editeur() {
             <Icone.reglages />
           </Link>
           {lectureSeule ? (
-            <button type="button" className="bouton" onClick={() => appliquer({ ...projet, statut: "brouillon" })}>
-              Reprendre la modification
-            </button>
+            <>
+              <button type="button" className="bouton" onClick={() => appliquer({ ...projet, statut: "brouillon" })}>
+                Reprendre la modification
+              </button>
+              <button type="button" className="bouton principal" data-testid="bouton-generer-dossier" onClick={() => setOnglet("dossier")} title="Produire le dossier complet de plans à partir du modèle validé (sans IA)">
+                Générer le dossier
+              </button>
+            </>
           ) : (
             <button type="button" className="bouton principal" onClick={valider} disabled={!projet.murs.length}>
               <Icone.valider /> Valider le projet
@@ -676,10 +687,11 @@ export default function Editeur() {
 
       <div className={`corps${prefs.proprietes === "gauche" ? " proprietes-gauche" : ""}`}>
         {/* ===================== Outils (à gauche, si choisi) ===================== */}
-        {mode === "dessin" && prefs.barreOutils === "gauche" && <aside className="cote-outils">{barreOutils(false)}</aside>}
+        {mode === "dessin" && onglet !== "dossier" && prefs.barreOutils === "gauche" && <aside className="cote-outils">{barreOutils(false)}</aside>}
 
         {/* ===================== Bibliothèque (ou conception par l'IA) ===================== */}
-        {mode === "ia" ? (
+        {/* l'onglet « Dossier » prend toute la largeur (sa propre liste à gauche) */}
+        {onglet === "dossier" ? null : mode === "ia" ? (
           <aside className="colonne-biblio large">
             <ConceptionIA etat={etatIA} onEnvoyer={(t) => demanderIA("concevoir", t)} />
           </aside>
@@ -729,7 +741,7 @@ export default function Editeur() {
 
         {/* ===================== Zone centrale : les vues ===================== */}
         <main className="centre">
-          {mode === "dessin" && prefs.barreOutils === "haut" && barreOutils(true)}
+          {mode === "dessin" && onglet !== "dossier" && prefs.barreOutils === "haut" && barreOutils(true)}
           <nav className="onglets" role="tablist" aria-label="Vues">
             {ONGLETS.map((o) => (
               <button
@@ -759,6 +771,7 @@ export default function Editeur() {
               </div>
             )}
             {onglet === "facades" && <VueFacades projet={projet} />}
+            {onglet === "dossier" && <OngletDossier projet={projet} ligneCoupe={ligneCoupe} onAppliquer={appliquer} onMessage={message} />}
             {onglet === "coupe" && (
               <VueCoupe
                 projet={projet}
@@ -774,7 +787,7 @@ export default function Editeur() {
         </main>
 
         {/* ===================== Propriétés ===================== */}
-        {prefs.proprietesRepliee ? (
+        {onglet === "dossier" ? null : prefs.proprietesRepliee ? (
           <aside className="droite replie">
             <button
               type="button"

@@ -228,6 +228,60 @@ export const MeublePersoSchema = z.object({
   modele3d: z.string().max(80).optional(), // modèle 3D importé (GLB/OBJ), gardé dans ce navigateur
 });
 
+
+/**
+ * Terrain (parcelle) — sert au plan de situation, au plan de masse et au plan d'implantation.
+ * `origine` = angle sud-ouest de la parcelle dans le repère du plan (m). S'il est absent, la parcelle
+ * est centrée sur le bâtiment. `reference` = point fixe (borne) pour le piquetage ; par défaut l'angle sud-ouest.
+ */
+export const COTES_TERRAIN = ["nord", "sud", "est", "ouest"] as const;
+export const TerrainSchema = z.object({
+  largeur: metres(20, 3, 500), // selon X (est-ouest)
+  profondeur: metres(25, 3, 500), // selon Y (nord-sud)
+  origine: PointSchema.optional(),
+  voie: z.enum(COTES_TERRAIN).catch("sud").default("sud"), // côté de la rue
+  nomVoie: z.string().max(120).default(""),
+  acces: z.coerce.number().min(0).max(500).optional(), // position du portail le long de la limite côté rue (m)
+  largeurAcces: metres(3, 0.8, 20),
+  cloture: z.boolean().default(true),
+  adresse: z.string().max(200).default(""),
+  ville: z.string().max(80).default(""),
+  latitude: z.coerce.number().min(-90).max(90).optional(),
+  longitude: z.coerce.number().min(-180).max(180).optional(),
+  reperes: z.string().max(600).default(""), // « à 300 m du carrefour… »
+  reference: z.object({ nom: z.string().max(20).default("B1"), x: z.coerce.number(), y: z.coerce.number() }).optional(),
+  implantationVerifiee: z.boolean().default(false), // vérifiée par un géomètre
+});
+
+/** Toiture (générée simplement à partir de l'emprise du bâtiment) */
+export const TYPES_TOITURE = ["terrasse", "1-pan", "2-pans", "4-pans"] as const;
+export const ToitureSchema = z.object({
+  type: z.enum(TYPES_TOITURE).catch("2-pans").default("2-pans"),
+  materiau: z.enum(["tole", "dalle"]).catch("tole").default("tole"),
+  pente: z.coerce.number().min(1).max(100).default(20), // %
+  debord: z.coerce.number().min(0).max(2).default(0.5), // m (toits en pente)
+  acrotere: z.coerce.number().min(0).max(2).default(0.6), // m (toit-terrasse)
+  faitage: z.enum(["auto", "x", "y"]).catch("auto").default("auto"), // direction du faîtage
+});
+
+/** Réglages du dossier de plans (cartouche, format, pièces retenues, prix, notice) */
+export const FORMATS_PAPIER = ["A4", "A3", "A1"] as const;
+export const DossierSchema = z.object({
+  maitreOuvrage: z.string().max(120).default(""),
+  adresseChantier: z.string().max(200).default(""),
+  auteur: z.string().max(120).default(""),
+  indice: z.string().max(10).default("A"),
+  format: z.enum(FORMATS_PAPIER).catch("A3").default("A3"),
+  orientation: z.enum(["auto", "portrait", "paysage"]).catch("auto").default("auto"),
+  exclues: z.array(z.string().max(40)).max(80).default([]), // pièces décochées
+  occupants: z.coerce.number().int().min(1).max(60).optional(),
+  assainissement: z.enum(["fosse-puisard", "fosse-epandage", "reseau"]).catch("fosse-puisard").default("fosse-puisard"),
+  prix: z.record(z.string(), z.coerce.number().min(0)).default({}), // prix unitaires modifiés (FCFA)
+  notice: z.string().max(30000).optional(),
+  decalages: z.record(z.string(), z.object({ dx: z.coerce.number(), dy: z.coerce.number() })).default({}), // étiquettes déplacées (mm)
+  coupes: z.array(z.object({ nom: z.string().max(10), a: PointSchema, b: PointSchema })).max(6).default([]), // coupes tracées par l'utilisateur
+});
+
 // -----------------------------------------------------------------------------
 // Le projet complet
 // -----------------------------------------------------------------------------
@@ -262,6 +316,9 @@ export const ProjetSchema = z.object({
   discussion: z.array(MessageDiscussionSchema).max(200).default([]),
   meublesPerso: z.array(MeublePersoSchema).max(100).default([]),
   repere: RepereSchema.optional(),
+  terrain: TerrainSchema.optional(),
+  toiture: ToitureSchema.optional(),
+  dossier: DossierSchema.optional(),
 });
 
 // Les « types » TypeScript, déduits automatiquement des schémas
@@ -284,6 +341,9 @@ export type EtudeSol = z.infer<typeof EtudeSolSchema>;
 export type Proposition = z.infer<typeof PropositionSchema>;
 export type MessageDiscussion = z.infer<typeof MessageDiscussionSchema>;
 export type MeublePerso = z.infer<typeof MeublePersoSchema>;
+export type Terrain = z.infer<typeof TerrainSchema>;
+export type Toiture = z.infer<typeof ToitureSchema>;
+export type ReglagesDossier = z.infer<typeof DossierSchema>;
 
 // Les familles d'éléments sélectionnables dans l'éditeur
 export type Famille = "murs" | "portes" | "fenetres" | "dalles" | "pieces" | "mobilier" | "cotes" | "textes";

@@ -458,6 +458,60 @@ const cliquerPlan = async (page, x, y) => {
   const img2 = await page.locator('[data-testid="vue3d"] canvas').screenshot();
   verifier(!img1.equals(img2), "la caméra tourne autour du bâtiment");
   await page.screenshot({ path: path.join(captures, "08-valide.png") });
+
+  // 17 a. V1.6 — Dossier complet de plans : « Générer le dossier » après « Valider le projet »
+  {
+    await page.click('[data-testid="bouton-generer-dossier"]');
+    await page.waitForSelector('[data-testid="onglet-dossier"]');
+    const t0 = Date.now();
+    await page.waitForSelector('[data-testid="resume-dossier"]', { timeout: 90000 });
+    const nb = await page.locator('[data-testid="liste-planches"] li').count();
+    verifier(nb >= 30, `dossier généré dans le navigateur : ${nb} planches (${Math.round((Date.now() - t0) / 100) / 10} s avec les perspectives 3D)`);
+    verifier((await page.locator('[data-testid="onglet-dossier"] input[type="checkbox"][data-testid^="piece-"]').count()) === 23 && (await page.locator('[data-testid="piece-devis"]').isChecked()), "23 pièces cochables, toutes cochées par défaut");
+    verifier((await page.locator('[data-testid="apercu-planche"] svg text').count()) > 20, "aperçu de la planche ouverte");
+    await page.click('[data-testid="liste-planches"] li >> text=Perspectives');
+    await page.waitForTimeout(300);
+    verifier((await page.locator('[data-testid="apercu-planche"] image').count()) >= 3, "perspectives 3D capturées depuis la vue 3D");
+    await page.click('[data-testid="liste-planches"] li >> nth=4');
+    await page.waitForTimeout(300);
+    const etiq = page.locator('[data-testid="apercu-planche"] .etiquette').first();
+    const b1 = await etiq.boundingBox();
+    await page.mouse.move(b1.x + b1.width / 2, b1.y + b1.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b1.x + 30, b1.y + 25, { steps: 4 });
+    await page.mouse.up();
+    const pj = await lireProjet(page);
+    verifier(Object.keys(pj.dossier?.decalages ?? {}).length === 1, "étiquette déplacée dans l'aperçu : déplacement enregistré dans le projet");
+    const telecharge = async (id) => {
+      const [d] = await Promise.all([page.waitForEvent("download"), page.click(`[data-testid="${id}"]`)]);
+      const f = path.join(captures, d.suggestedFilename());
+      await d.saveAs(f);
+      return fs.readFileSync(f);
+    };
+    const pdf = await telecharge("export-pdf-dossier");
+    verifier(pdf.slice(0, 5).toString() === "%PDF-" && (pdf.toString("latin1").match(/\/Type \/Page\b/g) ?? []).length === nb, "PDF multipage du dossier complet (une page par planche)");
+    const dxf = (await telecharge("export-dxf")).toString();
+    verifier(dxf.includes("\nMURS\n") && dxf.includes("\nCOTES\n"), "DXF de la planche avec calques séparés");
+    verifier((await telecharge("export-xlsx")).slice(0, 2).toString() === "PK", "tableaux en XLSX");
+    verifier((await telecharge("export-ifc-enrichi")).toString().includes("IFCROOF("), "IFC enrichi (toiture, structure, réseaux)");
+    // toit-terrasse : le dossier se régénère tout seul
+    await page.click('summary:has-text("Toiture, assainissement")');
+    await page.locator('[data-testid="type-toit"]').selectOption("terrasse");
+    await page.waitForFunction(() => document.querySelector('[data-testid="resume-dossier"]') && !document.querySelector('[data-testid="progression-dossier"]'), null, { timeout: 90000 });
+    await page.waitForTimeout(1500);
+    await page.waitForSelector('[data-testid="resume-dossier"]', { timeout: 90000 });
+    await page.click('[data-testid="liste-planches"] li >> text=Plan de toiture');
+    await page.waitForTimeout(300);
+    verifier(((await page.locator('[data-testid="apercu-planche"]').innerText()) + (await page.locator('[data-testid="apercu-planche"] svg').innerHTML())).toLowerCase().includes("acrot"), "toit-terrasse choisi : plan de toiture régénéré avec acrotères");
+    // notice rédigée par l'IA (faux Gemini), à la demande
+    await page.click('summary:has-text("Notice descriptive")');
+    await page.click('[data-testid="notice-ia"]');
+    await page.waitForFunction(() => (document.querySelector('[data-testid="notice-dossier"]')?.value ?? "").includes("IA simulée"), null, { timeout: 30000 });
+    verifier(true, "notice descriptive rédigée par l'IA en une requête, puis modifiable");
+    await page.screenshot({ path: path.join(captures, "20-dossier.png") });
+    verifier(erreursPage.length === 0, `aucune erreur JavaScript dans l'onglet Dossier${erreursPage.length ? " : " + erreursPage[0] : ""}`);
+    await page.click('button[role="tab"]:has-text("3D")');
+  }
   await page.click("text=Reprendre la modification");
 
   // 17 bis. IA minutieuse (retouche) : un plan plein d'erreurs est vérifié et corrigé avant d'arriver
