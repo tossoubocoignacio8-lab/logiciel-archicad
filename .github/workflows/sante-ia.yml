@@ -1,0 +1,24 @@
+# Contrôle de santé des IA gratuites d'Ossature, toutes les 5 minutes (gratuit pour un dépôt public).
+# Appelle GET /api/sante : chaque modèle du relais n'est testé que si son contrôle est dû
+# (toute petite requête, au plus 5 % de son quota du jour). Voir lib/ia/sante.ts.
+# GitHub peut retarder les tâches planifiées de quelques minutes aux heures chargées.
+name: Santé des IA
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  controle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Contrôler les IA du relais
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -n "$CRON_SECRET" ]; then auth=(-H "Authorization: Bearer $CRON_SECRET"); else auth=(); fi
+          curl -sS --max-time 90 "${auth[@]}" https://logiciel-archicad.vercel.app/api/sante

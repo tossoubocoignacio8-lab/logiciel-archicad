@@ -22,6 +22,8 @@ export const NOMS_CATEGORIES: Record<Categorie, string> = {
 };
 
 export const MENTION_INDICATIVE = "DOCUMENT INDICATIF — À FAIRE VALIDER PAR UN ARCHITECTE ET UN INGÉNIEUR QUALIFIÉS AVANT TOUTE EXÉCUTION";
+/** Petite mention portée sur TOUTES les planches (plans, façades, coupes, perspectives, tableaux…) */
+export const MENTION_OSSATURE = "Projet généré par Ossature — à faire vérifier et viser par un architecte avant toute utilisation";
 
 /** Tableau de données d'une planche (exporté aussi en CSV) */
 export type Tableau = { nom: string; lignes: string[][] };
@@ -107,6 +109,8 @@ export function habiller(f: Feuille, p: Pick<Planche, "largeur" | "hauteur" | "t
   const lc = Math.min(LARGEUR_CARTOUCHE, W - 2 * MARGE);
   const x0 = W - MARGE - lc, y0 = H - MARGE - HAUTEUR_CARTOUCHE;
   f.rectP(x0, y0, lc, HAUTEUR_CARTOUCHE, "cartouche", EP.fort, { fond: "#ffffff" });
+  // petite mention, juste au-dessus du cartouche (dans la bande de 4 mm laissée libre sous la zone de dessin)
+  f.texteP(x0 + lc - 0.5, y0 - 1.1, MENTION_OSSATURE, 1.9, { ali: "d", col: "#5f6b76", c: "cartouche" });
   const c1 = x0 + lc * 0.36, c2 = x0 + lc * 0.74;
   // colonne 1 : projet, maître d'ouvrage, adresse, auteur
   f.ligneP(c1, y0, c1, y0 + HAUTEUR_CARTOUCHE, "cartouche", EP.fin);

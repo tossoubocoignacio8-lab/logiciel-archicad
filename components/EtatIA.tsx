@@ -23,6 +23,8 @@ type ModeleEtat = {
   limites: { requetesParJour?: number; tokensParJour?: number; tokensParMinute?: number; simultanees?: number };
   quotaReel?: number;
   partBudget?: number;
+  sante?: { etat: "disponible" | "sature" | "lent" | "panne"; t: number; ms?: number; source: "requete" | "controle"; detail?: string } | null;
+  dansLeRelais?: boolean;
 };
 type FournisseurEtat = { id: string; nom: string; cle: boolean; remarque?: string; requetesParJour?: number; requetesParMinute?: number; modeles: ModeleEtat[] };
 type Etat = {
@@ -36,8 +38,12 @@ type Etat = {
   limiteParJour: Record<string, number>;
   capacite?: Record<string, { estime: number; sansLimite: string[]; detail: { modele: string; reste: number }[] }>;
   seuilBudget?: number;
-  journal?: { jour: string; parFournisseur: Record<string, Record<string, number>>; total: number }[];
+  journal?: { jour: string; parFournisseur: Record<string, Record<string, number>>; total: number; controles?: Record<string, number> }[];
+  sante?: { retestMinutes: number; intervalleMinutes: number; partQuota: number };
 };
+
+const NOMS_SANTE = { disponible: "disponible", sature: "saturé", lent: "trop lent", panne: "en panne" } as const;
+const COULEURS_SANTE = { disponible: "vert", sature: "orange", lent: "orange", panne: "rouge" } as const;
 
 type ResultatEssai = {
   cle: string;
@@ -143,6 +149,7 @@ export default function EtatIA() {
                       <th>Fournisseur</th>
                       <th>Modèle</th>
                       <th>État</th>
+                      <th>Santé (dernier contrôle)</th>
                       <th>Requêtes du jour</th>
                       <th>Tokens du jour</th>
                       <th>Erreurs</th>
@@ -172,6 +179,20 @@ export default function EtatIA() {
                               <span className={`pastille-etat ${!f.cle ? "gris" : exclu ? "orange" : "vert"}`}>{etiquette}</span>
                               {exclu && m.raison && <div className="note">{m.raison}</div>}
                             </td>
+                            <td data-testid={`sante-${m.cle}`}>
+                              {m.sante ? (
+                                <>
+                                  <span className={`pastille-etat ${COULEURS_SANTE[m.sante.etat]}`}>{NOMS_SANTE[m.sante.etat]}</span>
+                                  <div className="note">
+                                    {m.sante.source === "controle" ? "contrôle" : "vraie requête"} à {heure(m.sante.t)}
+                                    {m.sante.ms !== undefined ? ` · ${secondes(m.sante.ms)}` : ""}
+                                  </div>
+                                  {(m.sante.etat === "panne" || m.sante.etat === "lent") && <div className="note">sauté par le relais, retesté en arrière-plan</div>}
+                                </>
+                              ) : (
+                                <span className="note">{m.dansLeRelais === false ? "hors du relais" : "pas encore contrôlé"}</span>
+                              )}
+                            </td>
                             <td>
                               {nombre(m.requetes)}
                               {(m.limites.requetesParJour ?? f.requetesParJour) ? ` / ${nombre((m.limites.requetesParJour ?? f.requetesParJour)!)}` : ""}
@@ -197,6 +218,14 @@ export default function EtatIA() {
                   </tbody>
                 </table>
               </div>
+              {etat.sante && (
+                <p className="note" data-testid="explication-sante">
+                  Santé : chaque vraie requête met à jour l&apos;état du modèle, et un contrôle automatique (toute petite requête, quelques
+                  tokens) teste les modèles du relais toutes les {etat.sante.intervalleMinutes} minutes au plus, sans dépasser{" "}
+                  {etat.sante.partQuota} % de leur quota du jour. Un modèle « en panne » ou « trop lent » est sauté sans attendre (essayé
+                  seulement si tous les autres échouent) et retesté en arrière-plan au plus une fois toutes les {etat.sante.retestMinutes} minutes.
+                </p>
+              )}
             </section>
 
             {Object.keys(essais).length > 0 && (
@@ -283,7 +312,7 @@ export default function EtatIA() {
             {etat.journal && (
               <section className="carte" data-testid="journal-ia">
                 <h2>Journal des 30 derniers jours</h2>
-                {etat.journal.some((l) => l.total || Object.keys(l.parFournisseur).length) ? (
+                {etat.journal.some((l) => l.total || Object.keys(l.parFournisseur).length || Object.keys(l.controles ?? {}).length) ? (
                   <div className="table-defile">
                     <table className="table-etat">
                       <thead>
@@ -291,11 +320,12 @@ export default function EtatIA() {
                           <th>Jour</th>
                           <th>Total</th>
                           <th>Détail (fournisseur : tâche × requêtes)</th>
+                          <th>Contrôles de santé</th>
                         </tr>
                       </thead>
                       <tbody>
                         {etat.journal
-                          .filter((l) => l.total || Object.keys(l.parFournisseur).length)
+                          .filter((l) => l.total || Object.keys(l.parFournisseur).length || Object.keys(l.controles ?? {}).length)
                           .map((l) => (
                             <tr key={l.jour}>
                               <td>{new Date(l.jour).toLocaleDateString("fr-FR")}</td>
@@ -305,6 +335,11 @@ export default function EtatIA() {
                                   .map(([fo, t]) => `${fo === "cache" ? "cache" : (etat.fournisseurs.find((x) => x.id === fo)?.nom ?? fo)} : ${Object.entries(t).map(([k, n]) => `${(TACHES[k] ?? k).toLowerCase()} ${n}`).join(", ")}`)
                                   .join(" · ")}
                               </td>
+                              <td>
+                                {Object.entries(l.controles ?? {})
+                                  .map(([fo, n]) => `${etat.fournisseurs.find((x) => x.id === fo)?.nom ?? fo} ${n}`)
+                                  .join(" · ") || "—"}
+                              </td>
                             </tr>
                           ))}
                       </tbody>
@@ -313,7 +348,7 @@ export default function EtatIA() {
                 ) : (
                   <p>Aucune requête enregistrée pour l&apos;instant.</p>
                 )}
-                <p className="note">Requêtes réellement envoyées à chaque fournisseur, par jour (UTC) et par type de tâche ; « cache » = réponses déjà connues, sans appel.</p>
+                <p className="note">Requêtes réellement envoyées à chaque fournisseur, par jour (UTC) et par type de tâche ; « cache » = réponses déjà connues, sans appel. Les contrôles de santé (toutes petites requêtes de test) sont comptés à part.</p>
               </section>
             )}
 

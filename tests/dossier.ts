@@ -17,7 +17,7 @@ import { genererDossier, PIECES_DOSSIER } from "../lib/dossier";
 import { dossierVersPDF } from "../lib/dossier/export-pdf";
 import { plancheVersDXF } from "../lib/dossier/export-dxf";
 import { nombreFrancais, tableauVersCSV, tableauxDuDossier, tableauxVersXLSX } from "../lib/dossier/export-tableaux";
-import { MENTION_INDICATIVE } from "../lib/dossier/planche";
+import { MENTION_INDICATIVE, MENTION_OSSATURE } from "../lib/dossier/planche";
 import { genererIFC } from "../lib/export/ifc";
 import { emprise } from "../lib/vues/mesures";
 import { longueurMur } from "../lib/modele/geometrie";
@@ -81,6 +81,8 @@ for (const texte of ["studio de 30 m²", "T3 de 70 m²", "maison de 4 chambres d
   ok(pl.every((x) => x.prims.some((p) => p.t === "txt" && p.c === "cartouche" && /VISA ARCHITECTE/i.test(p.s))), "zone « Visa architecte / Visa ingénieur » sur chaque planche");
   const techniques = pl.filter((x) => x.categorie === "technique");
   ok(techniques.length >= 5 && techniques.every((x) => x.prims.some((p) => p.t === "txt" && p.s === MENTION_INDICATIVE)), "mention « DOCUMENT INDICATIF » sur toutes les planches techniques");
+  ok(pl.length >= 10 && pl.every((x) => x.prims.some((p) => p.t === "txt" && p.s === MENTION_OSSATURE)), `petite mention « Projet généré par Ossature… » sur les ${pl.length} planches`);
+  ok(["perspective", "facade", "coupe", "niveau"].every((k) => pl.some((x) => x.id.includes(k))), "les plans, façades, coupes et perspectives sont bien parmi les planches vérifiées");
   ok(pl.find((x) => x.id === "masse")!.prims.some((p) => p.t === "txt" && p.s === MENTION_INDICATIVE), "mention indicative sur le plan de masse (implantation non vérifiée)");
   ok(pl.every((x) => x.echelle === null || [20, 50, 100, 200, 500, 1000].includes(x.echelle)), "échelles normalisées");
 

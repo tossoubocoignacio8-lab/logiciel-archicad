@@ -1982,6 +1982,9 @@ textarea {
 .pastille-etat.gris {
   background: #888;
 }
+.pastille-etat.rouge {
+  background: #b3261e;
+}
 .erreurs-ia {
   margin: 0;
   padding-left: 18px;

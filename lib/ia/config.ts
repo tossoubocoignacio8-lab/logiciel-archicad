@@ -221,20 +221,21 @@ export const MODELES: Modele[] = [
 // ============================================================================
 
 export const ROUTES: Record<Tache, string[]> = {
-  // Ordre fixé d'après les essais en ligne du 19/12/2026 (bouton « Tester », temps du premier morceau) :
-  // Groq Qwen 0,1 s · Groq gpt-oss 0,2 s · Gemini Flash-Lite 0,6 s · NVIDIA Qwen 0,7–2 s · Nemotron Ultra 1 s ·
-  // OpenRouter 3,6 s · Gemini Flash : surchargé · Z.ai : surchargé · NVIDIA Kimi et GLM-5 : muets (retirés).
+  // Ordre fixé d'après les essais en ligne (19/12/2026) et l'audit du 21/12/2026 :
+  // - NVIDIA Qwen retiré partout (aucune réponse en 8 s, ni en 25 s) ;
+  // - NVIDIA Nemotron 3 Ultra gardé seulement pour la conception, en avant-dernier (avant Z.ai).
+  // Les modèles marqués « en panne » ou « trop lents » par le contrôle de santé (sante.ts) sont sautés sans attendre.
   // le programme du plan (court, demande du raisonnement)
-  conception: ["groq-gpt-oss", "nvidia-nemotron", "groq-qwen", "nvidia-qwen", "gemini-flash", "gemini-lite", "openrouter-free", "zai-glm-flash"],
-  // retouches d'un plan existant (le plan entier est envoyé puis renvoyé)
+  conception: ["groq-gpt-oss", "groq-qwen", "gemini-flash", "gemini-lite", "openrouter-free", "nvidia-nemotron", "zai-glm-flash"],
+  // retouches d'un plan existant : l'IA ne renvoie que les changements
   // Groq est sauté automatiquement si le plan dépasse sa limite de tokens par minute (Gemini Flash-Lite prend alors le relais)
-  retouche: ["groq-qwen", "gemini-lite", "groq-gpt-oss", "nvidia-nemotron", "nvidia-qwen", "gemini-flash", "openrouter-free", "zai-glm-flash"],
+  retouche: ["groq-qwen", "gemini-lite", "groq-gpt-oss", "gemini-flash", "openrouter-free", "zai-glm-flash"],
   // discussion génie civil
-  discussion: ["groq-qwen", "gemini-lite", "groq-gpt-oss", "nvidia-qwen", "nvidia-nemotron", "openrouter-free", "zai-glm-flash"],
+  discussion: ["groq-qwen", "gemini-lite", "groq-gpt-oss", "openrouter-free", "zai-glm-flash"],
   // meuble sur mesure
-  meuble: ["groq-qwen", "gemini-lite", "nvidia-qwen", "nvidia-nemotron", "openrouter-free", "zai-glm-flash"],
+  meuble: ["groq-qwen", "gemini-lite", "openrouter-free", "zai-glm-flash"],
   // notice descriptive du dossier de plans (un seul texte, à la demande)
-  notice: ["gemini-lite", "nvidia-nemotron", "groq-qwen", "nvidia-qwen", "openrouter-free", "zai-glm-flash"],
+  notice: ["gemini-lite", "groq-qwen", "openrouter-free", "zai-glm-flash"],
 };
 
 // ============================================================================

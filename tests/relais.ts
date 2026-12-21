@@ -297,6 +297,120 @@ async function main() {
       ok(eg.quotaAnnonce?.parJour === true && eg.quotaAnnonce.valeur === 1000, `Gemini 429 : quota du jour réel relevé (${JSON.stringify(eg.quotaAnnonce)})`);
     }
 
+    console.log("— Santé des IA : un fournisseur en panne ou trop lent ne fait plus attendre personne");
+    {
+      const S = await import("../lib/ia/sante");
+      const { modele: modeleDe } = await import("../lib/ia/config");
+      const routesAvant = { ...ROUTES };
+      Object.assign(ROUTES, { conception: ["groq-gpt-oss", "openrouter-free"] });
+      const groq = modeleDe("groq-gpt-oss")!;
+      const attendre = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const appelsA = async (f: string) => (await journal()).journal.filter((x) => x.fournisseur === f);
+
+      // référence : OpenRouter seul
+      await regler(TOUS_OK);
+      reinitialiserSuivi();
+      Object.assign(ROUTES, { conception: ["openrouter-free"] });
+      let t = Date.now();
+      await conception();
+      const reference = Date.now() - t;
+      Object.assign(ROUTES, { conception: ["groq-gpt-oss", "openrouter-free"] });
+
+      // 1re requête : Groq ne répond pas (aucun morceau en 1 s ici, 8 s en vrai) → OpenRouter, et Groq est marqué « trop lent »
+      await regler({ ...TOUS_OK, groq: "lent" });
+      reinitialiserSuivi();
+      t = Date.now();
+      let r = await conception();
+      const premiere = Date.now() - t;
+      let sg = (await S.lireSantes([groq])).get(groq.cle);
+      ok(r.ia.fournisseur === "OpenRouter" && premiere >= 900 && sg?.etat === "lent" && sg.source === "requete", `1re requête : Groq lent (${premiere} ms perdus), marqué « trop lent » par la vraie requête`);
+
+      // requêtes suivantes : Groq sauté sans attendre (0 appel, pas plus lent qu'OpenRouter seul)
+      await viderJournal();
+      const temps: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        t = Date.now();
+        r = await conception();
+        temps.push(Date.now() - t);
+      }
+      const pire = Math.max(...temps);
+      ok(r.ia.fournisseur === "OpenRouter" && (await appelsA("groq")).length === 0, "requêtes suivantes : Groq (« trop lent ») n'est plus appelé");
+      ok(pire < reference + 300, `aucune seconde d'attente ajoutée : ${temps.join(" / ")} ms (OpenRouter seul : ${reference} ms)`);
+      ok(r.essais.some((e) => /trop lent .*sauté/.test(e)), `le journal de la requête l'explique (« ${r.essais[0]} »)`);
+
+      // retest en arrière-plan au bout de 10 min : il ne bloque pas la requête, et ne coûte que quelques tokens
+      await S.noterSante(groq, { etat: "lent", t: Date.now() - 11 * 60_000, source: "requete" });
+      await viderJournal();
+      t = Date.now();
+      r = await conception();
+      const avecRetest = Date.now() - t;
+      ok(r.ia.fournisseur === "OpenRouter" && avecRetest < reference + 300, `marque de plus de 10 min : requête toujours immédiate (${avecRetest} ms), Groq retesté à part`);
+      await attendre(1800);
+      const tests = await appelsA("groq");
+      sg = (await S.lireSantes([groq])).get(groq.cle);
+      ok(tests.length === 1 && (tests[0] as { tokensMax?: number }).tokensMax! <= 16 && sg?.source === "controle" && sg.etat === "lent", `retest en arrière-plan : 1 seul appel, ${(tests[0] as { tokensMax?: number })?.tokensMax} tokens au plus, toujours « trop lent »`);
+      await conception();
+      await attendre(300);
+      ok((await appelsA("groq")).length === 1, "pas de 2e retest avant 10 minutes");
+
+      // Groq rétabli : le retest suivant le remet « disponible », et le relais le réutilise aussitôt
+      await regler(TOUS_OK);
+      await S.noterSante(groq, { etat: "lent", t: Date.now() - 21 * 60_000, source: "controle" });
+      await conception();
+      await attendre(800);
+      sg = (await S.lireSantes([groq])).get(groq.cle);
+      r = await conception();
+      // (Groq peut encore être retenu par sa limite de tokens par minute, atteinte par les essais ci-dessus : ce n'est pas la santé)
+      ok(sg?.etat === "disponible" && sg.source === "controle" && !r.essais.some((e) => /gpt-oss.*sauté/.test(e)) && (r.ia.fournisseur === "Groq" || r.essais.some((e) => /gpt-oss.*tokens\/minute/.test(e))), `Groq rétabli : contrôle « disponible » (${sg?.ms} ms), plus sauté par le relais (${r.essais[0]})`);
+
+      // dernier recours : tout est marqué en panne, mais un modèle répond quand même → la demande aboutit
+      reinitialiserSuivi();
+      for (const cle of ["groq-gpt-oss", "openrouter-free"]) await S.noterSante(modeleDe(cle)!, { etat: "panne", source: "controle" });
+      r = await conception();
+      ok(r.ia.fournisseur === "Groq", "tout est marqué en panne : les modèles sont quand même essayés en dernier recours");
+
+      // contrôle planifié : petites requêtes en parallèle, fournisseur injoignable → « en panne », comptées à part
+      reinitialiserSuivi();
+      await viderJournal();
+      const urlGroq = process.env.GROQ_BASE_URL;
+      process.env.GROQ_BASE_URL = "http://127.0.0.1:9/groq"; // personne n'écoute
+      await regler({ ...TOUS_OK, nvidia: "lent" });
+      Object.assign(ROUTES, { conception: ["groq-gpt-oss", "nvidia-nemotron", "openrouter-free", "zai-glm-flash"] });
+      t = Date.now();
+      const bilan = await S.controlerTout();
+      const duree = Date.now() - t;
+      process.env.GROQ_BASE_URL = urlGroq;
+      const etatDe = (c: string) => bilan.find((b) => b.modele === c)?.etat;
+      ok(etatDe("groq-gpt-oss") === "panne" && etatDe("nvidia-nemotron") === "lent" && etatDe("openrouter-free") === "disponible" && etatDe("zai-glm-flash") === "disponible", `contrôle planifié : ${bilan.map((b) => `${b.modele} ${b.etat}`).join(", ")}`);
+      ok(duree < 3000, `les contrôles partent en parallèle (${duree} ms au total)`);
+      const appels = (await journal()).journal;
+      ok(appels.length > 0 && appels.every((a) => ((a as { tokensMax?: number }).tokensMax ?? 99) <= 16), "chaque contrôle demande 16 tokens au plus");
+      const jour = (await rapportEtat()).journal[0];
+      ok(Object.values(jour.controles).reduce((s, n) => s + n, 0) === bilan.length && !Object.keys(jour.parFournisseur).length, `journal : ${JSON.stringify(jour.controles)} contrôles comptés à part, aucune « vraie » requête`);
+      ok((await S.controlerTout()).length === 0, "contrôle relancé tout de suite : rien n'est retesté (déjà à jour)");
+      const etatPage = await rapportEtat();
+      const sGroq = etatPage.fournisseurs.flatMap((f) => f.modeles).find((m) => m.cle === "groq-gpt-oss")?.sante;
+      ok(sGroq?.etat === "panne" && sGroq.source === "controle" && typeof sGroq.t === "number", "page État des IA : état et heure du dernier contrôle");
+
+      // budget : jamais plus de 5 % du quota du jour en contrôles
+      const minutes = (c: string) => Math.round(S.intervalleControle(modeleDe(c)!) / 60_000);
+      const panne = (c: string) => Math.round(Math.max(S.SANTE.retestMs, S.intervalleControle(modeleDe(c)!, S.SANTE.partQuotaPanne)) / 60_000);
+      ok(panne("groq-gpt-oss") === 10 && panne("gemini-lite") === 12 && panne("gemini-flash") === 288, `retest d'un modèle en panne : Groq toutes les ${panne("groq-gpt-oss")} min, Flash-Lite ${panne("gemini-lite")} min, Flash ${panne("gemini-flash")} min (25 % du quota au plus)`);
+      ok(minutes("nvidia-nemotron") === 5 && minutes("groq-gpt-oss") === 29 && minutes("gemini-flash") === 1440 && minutes("gemini-lite") === 58, `intervalle des contrôles : NVIDIA ${minutes("nvidia-nemotron")} min, Groq ${minutes("groq-gpt-oss")} min, Gemini Flash-Lite ${minutes("gemini-lite")} min, Gemini Flash ${minutes("gemini-flash")} min`);
+
+      // route planifiée : protégée par CRON_SECRET quand il est défini
+      const { GET } = await import("../app/api/sante/route");
+      process.env.CRON_SECRET = "secret-de-test";
+      const refus = await GET(new Request("http://localhost/api/sante"));
+      const accepte = await GET(new Request("http://localhost/api/sante", { headers: { authorization: "Bearer secret-de-test" } }));
+      delete process.env.CRON_SECRET;
+      ok(refus.status === 401 && accepte.status === 200 && Array.isArray((await accepte.json()).controles), "GET /api/sante : 401 sans le secret, 200 avec");
+
+      Object.assign(ROUTES, routesAvant);
+      await regler(TOUS_OK);
+      reinitialiserSuivi();
+    }
+
     console.log("— Relais au hasard : il trouve toujours un fournisseur disponible");
     const modes = ["ok", "epuise", "minute", "credit", "panne", "lent", "bavard", "invalide", "introuvable", "refuse-json", "reflexion"];
     let trouves = 0;

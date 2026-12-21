@@ -78,6 +78,7 @@ createServer((req, res) => {
     const mode = reglages[f];
     journal.push({ fournisseur: f, modele: r.model, mode });
     journal[journal.length - 1].reflexionDesactivee = r.thinking?.type === "disabled" || r.chat_template_kwargs?.thinking === false;
+    journal[journal.length - 1].tokensMax = r.max_tokens ?? r.max_completion_tokens;
     journal[journal.length - 1].json = !!r.response_format;
     journal[journal.length - 1].stream = !!r.stream;
     // réponse en streaming (SSE) comme les vrais fournisseurs ; `attente` avant la fin

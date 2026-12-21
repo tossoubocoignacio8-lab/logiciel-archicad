@@ -412,6 +412,10 @@ caméra autour du bâtiment (base de la future visite 3D). « Reprendre la modif
 
 ### Le dossier de plans (nouveau en 1.6)
 
+**Mention sur toutes les planches.** Chaque planche (plans, façades, coupes, perspectives, tableaux…) porte en
+petit, au-dessus du cartouche : « Projet généré par Ossature — à faire vérifier et viser par un architecte avant
+toute utilisation ». La grande mention « DOCUMENT INDICATIF » reste sur les planches techniques, les métrés et le devis.
+
 **Principe.** L'IA a produit le programme, vous avez validé le modèle : **tous les plans et vues du dossier sont
 calculés en code à partir de ce modèle unique** (aucun appel à l'IA, gratuit et illimité). Modifier le modèle
 (un mur, une fenêtre, le toit, le terrain…) **régénère tout le dossier**. L'IA ne sert qu'à rédiger la notice
@@ -575,15 +579,18 @@ par les routes serveur `/api/ia`, `/api/discussion` et `/api/meuble`.
 
 ### L'ordre du relais
 
-Ordre fixé le **19 décembre 2026** d'après les essais en ligne (les plus rapides et fiables d'abord) :
+Ordre fixé le **21 décembre 2026** d'après les essais en ligne (les plus rapides et fiables d'abord) :
 
 | Tâche | Ordre des IA essayées |
 |---|---|
-| **Conception** (programme du plan) | Groq gpt-oss-120b → NVIDIA Nemotron 3 Ultra → Groq Qwen → NVIDIA Qwen → Gemini Flash → Gemini Flash-Lite → OpenRouter (gratuit) → Z.ai GLM-4.7-Flash |
-| **Retouches** (« Demander à l'IA ») | Groq Qwen → Gemini Flash-Lite → Groq gpt-oss-120b → NVIDIA Nemotron 3 Ultra → NVIDIA Qwen → Gemini Flash → OpenRouter → Z.ai |
-| **Discussion génie civil** | Groq Qwen → Gemini Flash-Lite → Groq gpt-oss-120b → NVIDIA Qwen → NVIDIA Nemotron 3 Ultra → OpenRouter → Z.ai |
-| **Meuble sur mesure** | Groq Qwen → Gemini Flash-Lite → NVIDIA Qwen → NVIDIA Nemotron 3 Ultra → OpenRouter → Z.ai |
-| **Notice du dossier** | Gemini Flash-Lite → NVIDIA Nemotron 3 Ultra → Groq Qwen → NVIDIA Qwen → OpenRouter → Z.ai |
+| **Conception** (programme du plan) | Groq gpt-oss-120b → Groq Qwen → Gemini Flash → Gemini Flash-Lite → OpenRouter (gratuit) → NVIDIA Nemotron 3 Ultra → Z.ai GLM-4.7-Flash |
+| **Retouches** (« Demander à l'IA ») | Groq Qwen → Gemini Flash-Lite → Groq gpt-oss-120b → Gemini Flash → OpenRouter → Z.ai |
+| **Discussion génie civil** | Groq Qwen → Gemini Flash-Lite → Groq gpt-oss-120b → OpenRouter → Z.ai |
+| **Meuble sur mesure** | Groq Qwen → Gemini Flash-Lite → OpenRouter → Z.ai |
+| **Notice du dossier** | Gemini Flash-Lite → Groq Qwen → OpenRouter → Z.ai |
+
+Changements du 21 décembre 2026 : **NVIDIA Qwen retiré du relais** pour toutes les tâches ; **NVIDIA Nemotron 3
+Ultra** gardé uniquement pour la conception, en avant-dernière position (avant Z.ai).
 
 Changements du 19 décembre 2026 :
 - **NVIDIA DeepSeek V4 remplacé par NVIDIA Nemotron 3 Ultra** (`nvidia/nemotron-3-ultra-550b-a55b`, secours
@@ -687,6 +694,37 @@ fournisseur, hors relais (sans cache ni mise de côté), et affiche : réponse O
 **premier morceau**, **temps total**, identifiant du **modèle utilisé**, réglage accepté et « réflexion reçue » le
 cas échéant. Même chose en ligne de commande : `/api/etat-ia?essai=zai` (ou `nvidia`, `groq`, `openrouter`, `gemini`).
 
+### Contrôle de santé en arrière-plan (nouveau le 21 décembre 2026)
+
+But : **ne plus jamais faire attendre l'utilisateur** à cause d'une IA en panne. Chaque modèle du relais a un état
+de santé gardé dans Upstash (clé `oss:sante:<modèle>`, 3 jours) : **disponible**, **saturé** (limite ou quota
+atteint), **trop lent** (aucun morceau de réponse en 8 s) ou **en panne**, avec l'heure et la source.
+
+- **Au fil de l'eau** : le résultat de chaque vraie requête met à jour l'état du modèle qui l'a traitée.
+- **Le relais saute sans attendre** tout modèle « en panne » ou « trop lent » : il n'est plus essayé qu'en tout
+  dernier recours, si tous les autres ont échoué (le service n'est donc jamais refusé à cause d'une marque).
+- **Retest en arrière-plan** : un modèle sauté est retesté par une requête séparée, lancée **après** la réponse à
+  l'utilisateur (`after()` de Next.js), au plus **une fois toutes les 10 minutes** (un verrou Upstash empêche les
+  doublons). Pour les quotas très serrés, l'intervalle s'allonge : au plus 25 % du quota du jour pour les retests
+  (Gemini Flash : toutes les 4 h 48).
+- **Contrôle planifié** : `/api/sante` teste tous les modèles du relais qui sont « dus ». Il est appelé **toutes
+  les 5 minutes** par le flux GitHub `.github/workflows/sante-ia.yml` (gratuit, le dépôt étant public ; GitHub
+  peut décaler les exécutions de quelques minutes) et **une fois par jour** par le cron Vercel (`vercel.json`,
+  seule fréquence permise par l'offre Hobby). Un modèle en bonne santé n'est recontrôlé que si cela reste sous
+  **5 % de son quota du jour** : NVIDIA toutes les 5 min, Groq toutes les 29 min, Gemini Flash-Lite toutes les
+  58 min, Gemini Flash une fois par jour (OpenRouter : son quota de 50/jour est partagé).
+- **Très peu de quota** : prompt minuscule (« Dis ok »), réponse limitée à **16 tokens**. Ces contrôles sont
+  **comptés à part** (colonne « Contrôles de santé » du journal, clés `oss:jrs:<jour>:<fournisseur>`).
+- **Protection facultative** : si la variable `CRON_SECRET` est définie dans Vercel, `/api/sante` exige
+  `Authorization: Bearer <secret>` (Vercel l'envoie seul ; pour GitHub, créez un secret de dépôt du même nom).
+- La page **État des IA** affiche la santé de chaque modèle (pastille), l'heure du dernier contrôle, sa source
+  (contrôle ou vraie requête) et le temps de réponse.
+
+Réglages dans `lib/ia/sante.ts` (`SANTE` : `retestMs`, `intervalleMs`, `partQuota`, `partQuotaPanne`, `tokensMax`).
+Les tests (`tests/relais.ts`, section « Santé des IA ») vérifient avec de faux serveurs qu'un fournisseur en
+panne ou trop lent **n'ajoute plus aucune seconde** à une vraie requête. Pour mesurer en ligne le temps de
+réponse moyen : `node tests/mesure-temps.mjs resultat.json 4` (4 conceptions, 4 retouches, 4 discussions).
+
 ### Changer un modèle
 
 **Tout est dans un seul fichier : `lib/ia/config.ts`.**
@@ -754,6 +792,7 @@ cas échéant. Même chose en ligne de commande : `/api/etat-ia?essai=zai` (ou `
 | `lib/ia/clients.ts` | Les appels HTTP : client commun au format OpenAI, client Gemini. |
 | `lib/ia/relais.ts` | Le relais : cache, limites, essai des IA dans l'ordre, exclusions. |
 | `lib/ia/suivi.ts`, `lib/ia/stockage.ts` | Compteurs du jour, exclusions, cache (mémoire ou Upstash Redis). |
+| `lib/ia/sante.ts`, `app/api/sante/route.ts`, `.github/workflows/sante-ia.yml` | Santé des IA : état de chaque modèle, saut sans attente, retests et contrôle planifié. |
 | `lib/ia/erreurs.ts` | Les codes d'erreur de l'IA. |
 | `lib/ia/moteur.ts` | Le moteur : programme (conception), retouches, messages d'erreur en français. |
 | `lib/generateur/programme.ts` | Le **programme** d'un plan (format vérifié par Zod) et sa lecture sans IA. |

@@ -10,6 +10,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { reinitialiserStockage, stockage } from "./stockage";
+import { lireControles, lireSantes, SANTE } from "./sante";
 import { FOURNISSEURS, fournisseurDe, MODELES, REGLAGES, ROUTES, type Fournisseur, type Modele, type Tache } from "./config";
 
 const P = "oss:"; // préfixe de toutes les clés
@@ -161,14 +162,14 @@ const TACHES: Tache[] = ["conception", "retouche", "discussion", "meuble", "noti
 export async function noterJournal(fournisseur: string, tache: Tache) {
   await stockage().incrby(`${P}jr:${jourUTC()}:${fournisseur}:${tache}`, 1, (REGLAGES.joursJournal + 1) * 24 * 3600);
 }
-export type LigneJournal = { jour: string; parFournisseur: Record<string, Partial<Record<Tache, number>>>; total: number };
+export type LigneJournal = { jour: string; parFournisseur: Record<string, Partial<Record<Tache, number>>>; total: number; /** contrôles de santé (comptés à part) */ controles: Record<string, number> };
 /** Les `jours` derniers jours (le plus récent d'abord) */
 export async function lireJournal(jours = REGLAGES.joursJournal): Promise<LigneJournal[]> {
   const fournisseurs = [...FOURNISSEURS.map((f) => f.id), "cache"];
   const dates = Array.from({ length: jours }, (_, k) => jourUTC(Date.now() - k * 24 * 3600_000));
   const cles: string[] = [];
   for (const d of dates) for (const f of fournisseurs) for (const t of TACHES) cles.push(`${P}jr:${d}:${f}:${t}`);
-  const v = await stockage().mget(cles);
+  const [v, controles] = await Promise.all([stockage().mget(cles), lireControles(dates, FOURNISSEURS.map((f) => f.id))]);
   let i = 0;
   return dates.map((jour) => {
     const parFournisseur: LigneJournal["parFournisseur"] = {};
@@ -180,7 +181,7 @@ export async function lireJournal(jours = REGLAGES.joursJournal): Promise<LigneJ
         (parFournisseur[f] ??= {})[t] = n;
         if (f !== "cache") total += n;
       }
-    return { jour, parFournisseur, total };
+    return { jour, parFournisseur, total, controles: controles[jour] ?? {} };
   });
 }
 
@@ -291,7 +292,7 @@ export function utilisateurDe(requete: Request): string {
 
 // --- page « État des IA »
 export async function rapportEtat() {
-  const etats = await etatsModeles(MODELES);
+  const [etats, santes] = await Promise.all([etatsModeles(MODELES), lireSantes(MODELES)]);
   const s = stockage();
   const [der] = await s.mget([`${P}der`]);
   const erreurs = (await s.lrange(`${P}err`, 15)).map((e) => {
@@ -326,6 +327,8 @@ export async function rapportEtat() {
           limites: { requetesParJour: requetesParJourDe(m, e), tokensParJour: m.tokensParJour, tokensParMinute: m.tokensParMinute, simultanees: m.simultanees },
           quotaReel: e.quotaReel,
           partBudget: Math.round(partBudget(m, e) * 100),
+          sante: santes.get(m.cle) ?? null,
+          dansLeRelais: Object.values(ROUTES).some((r) => r.includes(m.cle)),
         };
       }),
     })),
@@ -337,6 +340,7 @@ export async function rapportEtat() {
       discussion: capaciteRestante("discussion", etats, ROUTES.discussion),
     },
     seuilBudget: Math.round(REGLAGES.seuilBudget * 100),
+    sante: { retestMinutes: SANTE.retestMs / 60_000, intervalleMinutes: SANTE.intervalleMs / 60_000, partQuota: Math.round(SANTE.partQuota * 100) },
     journal: await lireJournal(),
   };
 }

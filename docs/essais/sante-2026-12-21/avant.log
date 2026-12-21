@@ -1,0 +1,13 @@
+conception 200    2.6 s  Groq gpt-oss-120b  [1 essai(s)]
+conception 200    3.8 s  NVIDIA Nemotron 3 Ultra  [3 essai(s)]
+conception 200    4.6 s  NVIDIA Nemotron 3 Ultra  [3 essai(s)]
+conception 200    6.1 s  NVIDIA Nemotron 3 Ultra  [3 essai(s)]
+retouche   200    1.4 s  Groq Qwen (Groq)  [1 essai(s)]
+retouche   200    5.6 s  Google Gemini Gemini Flash-Lite  [2 essai(s)]
+retouche   200    3.0 s  Groq gpt-oss-120b  [3 essai(s)]
+retouche   200    3.6 s  NVIDIA Nemotron 3 Ultra  [5 essai(s)]
+discussion 200    3.0 s  Groq Qwen (Groq)  [0 essai(s)]
+discussion 200    2.1 s  Groq gpt-oss-120b  [0 essai(s)]
+discussion 200    2.9 s  Groq Qwen (Groq)  [0 essai(s)]
+discussion 200    2.2 s  Groq gpt-oss-120b  [0 essai(s)]
+moyennes (ms) {"conception":4269,"retouche":3392,"discussion":2538,"toutes":3399,"maximum":6091}

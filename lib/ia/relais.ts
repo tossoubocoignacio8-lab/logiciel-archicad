@@ -13,11 +13,14 @@
  *      renouvellement du quota du jour) ; après 2 échecs passagers d'affilée (délai, surcharge,
  *      réponse invalide) pendant 10 minutes ;
  *   5. si personne ne répond : erreur « tous_epuises » avec l'heure approximative de retour.
+ *   6. santé (sante.ts) : un modèle marqué « en panne » ou « trop lent » est sauté sans attendre (essayé seulement
+ *      en dernier recours) et retesté en arrière-plan ; chaque essai réel met à jour son état.
  */
 
 import "server-only";
 import { ErreurIA } from "./erreurs";
 import { ID_SUIVANT, appelerGemini, appelerOpenAI, estimerTokens } from "./clients";
+import { aEviter, etatDepuisErreur, lireSantes, NOMS_ETATS, noterSante, retesterSiDu, type Sante } from "./sante";
 import { aUneCle, fournisseurDe, modele as modeleDe, REGLAGES, ROUTES, type Modele, type Tache } from "./config";
 import {
   cleCache,
@@ -125,8 +128,18 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
   const liste = ROUTES[tache].map(modeleDe).filter((m): m is Modele => !!m);
   const avecCle = liste.filter((m) => aUneCle(fournisseurDe(m)));
   if (!avecCle.length) throw new ErreurIA("cle_absente", "Aucune clé d'IA configurée sur le serveur");
-  const etats = await etatsModeles(avecCle);
+  const [etats, santes] = await Promise.all([etatsModeles(avecCle), lireSantes(avecCle).catch(() => new Map<string, Sante>())]);
   const essais: string[] = [];
+  // Santé : les modèles en panne ou trop lents passent en fin de liste (dernier recours) et sont retestés en arrière-plan
+  const evites = avecCle.filter((m) => aEviter(santes.get(m.cle)));
+  if (evites.length) {
+    avecCle.splice(0, avecCle.length, ...avecCle.filter((m) => !evites.includes(m)), ...evites);
+    for (const m of evites) {
+      const sm = santes.get(m.cle)!;
+      essais.push(`${m.nom} : ${NOMS_ETATS[sm.etat]} (${sm.source === "controle" ? "contrôle" : "essai"} de ${heure(sm.t)}), sauté`);
+      retesterSiDu(m, sm);
+    }
+  }
   // Budget du jour : pour les tâches courantes, un modèle qui a consommé plus de 80 % de son quota passe en fin de
   // liste (Groq gpt-oss-120b reste ainsi disponible pour la conception)
   if (REGLAGES.tachesEconomes.includes(tache)) {
@@ -201,6 +214,7 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
       let texte: string;
       let tokens: number;
       let mesures: { totalMs: number; premierMorceauMs: number };
+      const debutEssai = Date.now();
       try {
         const appel = f.format === "gemini" ? appelerGemini : appelerOpenAI;
         noterDepart(m, tokensPrevus);
@@ -243,14 +257,18 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
         // Z.ai : au moindre échec (même un 429 de 10 min), pas de nouvel essai avant une heure
         if (m.pauseApresEchecMs && !(ex.code === "limite_minute" && ex.message.includes("file d'attente")) && ex.code !== "cle_invalide") jusqua = Math.max(jusqua ?? 0, await pause(m, ex.code));
         if (jusqua) retour = Math.min(retour, jusqua);
-        await noterErreur(m, id, ex.code, ex.message, ex.code !== "cle_invalide");
+        const fileZai = ex.code === "limite_minute" && ex.message.includes("file d'attente"); // pas une panne du fournisseur
+        await Promise.all([
+          noterErreur(m, id, ex.code, ex.message, ex.code !== "cle_invalide"),
+          fileZai ? undefined : noterSante(m, { etat: etatDepuisErreur(ex.code, ex.message), ms: Date.now() - debutEssai, source: "requete", detail: `${ex.code} : ${ex.message}` }).catch(() => undefined),
+        ]);
         break; // modèle suivant
       }
       // réponse reçue : on la vérifie
       try {
         const resultat = o.valider(texte);
         const ia: InfoIA = { fournisseur: f.nom, modele: m.nom, id };
-        await Promise.all([noterSucces(m, id, tokens, tache), effacerEchecs(m)]);
+        await Promise.all([noterSucces(m, id, tokens, tache), effacerEchecs(m), noterSante(m, { etat: "disponible", ms: mesures.premierMorceauMs >= 0 ? mesures.premierMorceauMs : mesures.totalMs, source: "requete", detail: id }).catch(() => undefined)]);
         if (o.cache !== false) await ecrireCache(cle, texte, ia);
         essais.push(`${m.nom} (${id}) : OK en ${(mesures.totalMs / 1000).toFixed(1)} s`);
         return { resultat, ia, depuisCache: false, essais, appels, dureeMs: mesures.totalMs, premierMorceauMs: mesures.premierMorceauMs };
