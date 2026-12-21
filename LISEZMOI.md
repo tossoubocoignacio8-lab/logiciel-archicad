@@ -716,7 +716,10 @@ atteint), **trop lent** (aucun morceau de réponse en 8 s) ou **en panne**, avec
 - **Très peu de quota** : prompt minuscule (« Dis ok »), réponse limitée à **16 tokens**. Ces contrôles sont
   **comptés à part** (colonne « Contrôles de santé » du journal, clés `oss:jrs:<jour>:<fournisseur>`).
 - **Protection facultative** : si la variable `CRON_SECRET` est définie dans Vercel, `/api/sante` exige
-  `Authorization: Bearer <secret>` (Vercel l'envoie seul ; pour GitHub, créez un secret de dépôt du même nom).
+  `Authorization: Bearer <secret>` et répond 401 sinon (Vercel l'envoie seul pour son cron ; pour GitHub, créez
+  un secret de dépôt du même nom et de même valeur). **Après avoir ajouté ou changé la variable dans Vercel,
+  redéployez** : elle n'est prise en compte qu'au déploiement suivant. Si les deux valeurs diffèrent, la
+  tâche GitHub « Santé des IA » échoue (en rouge dans l'onglet *Actions*).
 - La page **État des IA** affiche la santé de chaque modèle (pastille), l'heure du dernier contrôle, sa source
   (contrôle ou vraie requête) et le temps de réponse.
 

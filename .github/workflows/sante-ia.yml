@@ -21,4 +21,5 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -n "$CRON_SECRET" ]; then auth=(-H "Authorization: Bearer $CRON_SECRET"); else auth=(); fi
-          curl -sS --max-time 90 "${auth[@]}" https://logiciel-archicad.vercel.app/api/sante
+          # --fail-with-body : un refus (401, secret absent ou différent) ou une erreur fait échouer la tâche
+          curl -sS --fail-with-body --max-time 90 -w "\nHTTP %{http_code}\n" "${auth[@]}" https://logiciel-archicad.vercel.app/api/sante
