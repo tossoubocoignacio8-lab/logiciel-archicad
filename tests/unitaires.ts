@@ -252,14 +252,14 @@ console.log("\n— V1.3 : outils d'édition et historique");
 {
   const p = maisonCorrecte();
   const coupe = couperMur(p, "mur-nord", 3);
-  ok(!!coupe && coupe.projet.murs.length === p.murs.length + 1, "le Rasoir coupe un mur en deux");
+  ok(!!coupe && coupe.projet.murs.length === p.murs.length + 1, "l'outil Couper coupe un mur en deux");
   ok(!!coupe && coupe.projet.fenetres.every((f) => coupe.projet.murs.some((m) => m.id === f.murId)), "les fenêtres suivent leur morceau de mur");
   ok(couperMur(p, "mur-nord", 0.01) === null, "pas de coupe au ras d'un bout");
   const avecCote = ajouterCote(p, { x: 0, y: 0 }, { x: 8, y: 0 });
   ok(avecCote.cotes.length === 1 && verifierProjet(avecCote).ok, "cotation ajoutée");
   const avecTexte = ajouterTexte(avecCote, { x: 2, y: 2 }, "Séjour lumineux");
   ok(avecTexte.textes[0].texte === "Séjour lumineux", "texte ajouté");
-  ok(couperCote(avecCote, avecCote.cotes[0].id, { x: 3, y: 0 }).cotes.length === 2, "le Rasoir coupe aussi une cote");
+  ok(couperCote(avecCote, avecCote.cotes[0].id, { x: 3, y: 0 }).cotes.length === 2, "l'outil Couper coupe aussi une cote");
   const pp = copier(p, "murs", "mur-nord")!;
   const colle = coller(p, pp);
   ok(colle.projet.murs.length === p.murs.length + 1 && colle.projet.fenetres.length === p.fenetres.length + 2, "copier-coller d'un mur avec ses fenêtres");

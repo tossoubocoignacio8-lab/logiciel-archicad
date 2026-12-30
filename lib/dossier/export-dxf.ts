@@ -5,7 +5,7 @@
  * - Unités : millimètres RÉELS. Les coordonnées papier sont multipliées par l'échelle de la planche
  *   (un plan au 1/100 est donc exporté en vraie grandeur : 1 unité = 1 mm sur le chantier).
  *   Les documents sans échelle (tableaux) sont exportés en millimètres papier.
- * - Calques séparés : MURS, OUVERTURES, COTES, TEXTES, MOBILIER, RESEAUX, STRUCTURE, HACHURES,
+ * - Calques séparés : MURS, OUVERTURES, COTATIONS, TEXTES, MOBILIER, RESEAUX, STRUCTURE, HACHURES,
  *   TERRAIN, TOITURE, AXES, CADRE, CARTOUCHE. Les traits interrompus vont sur un calque
  *   « <CALQUE>_TIRETS » ou « <CALQUE>_POINTILLES » qui porte le type de ligne.
  * - Les aplats de couleur et les images (perspectives) ne sont pas exportés (traits et textes seulement).

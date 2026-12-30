@@ -15,8 +15,8 @@ import { objetCatalogue, typeFenetre, typeMur, typePorte } from "@/lib/catalogue
 import { Icone } from "./Icones";
 import type { Outil } from "./Plan2D";
 
-/** Tous les outils, avec leur raccourci clavier */
-export const OUTILS: { id: Outil; nom: string; touche: string }[] = [
+/** Tous les outils, avec leur raccourci clavier et leur info-bulle (aide) */
+export const OUTILS: { id: Outil; nom: string; touche: string; aide?: string }[] = [
   { id: "selection", nom: "Sélection", touche: "V" },
   { id: "deplacer", nom: "Déplacer", touche: "M" },
   { id: "mur", nom: "Mur", touche: "W" },
@@ -28,8 +28,8 @@ export const OUTILS: { id: Outil; nom: string; touche: string }[] = [
   { id: "texte", nom: "Texte", touche: "T" },
   { id: "main", nom: "Main (ou maintenir Espace)", touche: "H" },
   { id: "zoom", nom: "Zoom (Alt+clic : arrière)", touche: "Z" },
-  { id: "coupe", nom: "Coupe", touche: "S" },
-  { id: "rasoir", nom: "Rasoir (couper un mur en deux)", touche: "C" },
+  { id: "ligne-coupe", nom: "Ligne de coupe", touche: "S", aide: "Tracer une ligne de coupe" },
+  { id: "couper", nom: "Couper", touche: "C", aide: "Couper un mur en deux" },
   { id: "gomme", nom: "Gomme (cliquer ou glisser pour effacer)", touche: "E" },
 ];
 const infoOutil = (id: Outil) => OUTILS.find((o) => o.id === id)!;
@@ -59,9 +59,9 @@ const BOUTONS: (Bouton | "separateur")[] = [
   "separateur",
   { genre: "simple", outil: "cotation" },
   { genre: "simple", outil: "texte" },
-  { genre: "simple", outil: "coupe" },
+  { genre: "simple", outil: "ligne-coupe" },
   "separateur",
-  { genre: "simple", outil: "rasoir" },
+  { genre: "simple", outil: "couper" },
   { genre: "simple", outil: "gomme" },
   "separateur",
   { genre: "outils", outils: ["main", "zoom"] },
@@ -135,7 +135,7 @@ export default function BarreOutils({ outil, variantes, horizontale, desactive, 
               aria-pressed={actif}
               aria-haspopup={groupe ? "menu" : undefined}
               data-outil={affiche}
-              data-info={`${info.nom} — ${info.touche}${sousTitre ? `\n${sousTitre}` : ""}${groupe ? "\nAppui long ou clic droit : variantes" : ""}`}
+              data-info={`${info.aide ?? info.nom} — ${info.touche}${sousTitre ? `\n${sousTitre}` : ""}${groupe ? "\nAppui long ou clic droit : variantes" : ""}`}
               onPointerDown={() => groupe && debutAppui(i)}
               onPointerUp={finAppui}
               onPointerLeave={finAppui}

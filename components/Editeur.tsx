@@ -26,7 +26,7 @@ import { useEspace } from "@/lib/espace/useEspace";
 import { formatM } from "@/lib/modele/geometrie";
 import { genererIFC } from "@/lib/export/ifc";
 import { planSVGExport } from "@/lib/vues/plan-svg";
-import { chargerCoupeLocale, chargerProjetLocal, nomFichier, sauverCoupeLocale, sauverProjetLocal, svgVersJPEG, svgVersPNG, telecharger } from "@/lib/navigateur";
+import { chargerCoupeLocale, chargerProjetLocal, nomFichier, sauverCoupeLocale, sauverProjetLocal, vueDuLien, svgVersJPEG, svgVersPNG, telecharger, type VueEditeur } from "@/lib/navigateur";
 import { creerPDFImage } from "@/lib/export/pdf";
 import { coordonneesAffichees, repereDe } from "@/lib/vues/mesures";
 import Plan2D, { type MarquePlan, type Outil } from "./Plan2D";
@@ -53,7 +53,7 @@ const OngletDossier = dynamic(() => import("./OngletDossier"), {
   loading: () => <div className="vide">Chargement du dossier…</div>,
 });
 
-type Onglet = "plan" | "3d" | "double" | "facades" | "coupe" | "dossier";
+type Onglet = VueEditeur;
 type Mode = "dessin" | "ia";
 
 type OngletDroit = "proprietes" | "niveaux" | "verification" | "historique" | "genie";
@@ -74,7 +74,6 @@ function heureLocale(message: string, retourVers?: string): string {
 const ONGLETS: { id: Onglet; nom: string }[] = [
   { id: "plan", nom: "Plan 2D" },
   { id: "3d", nom: "3D" },
-  { id: "double", nom: "Plan + 3D" },
   { id: "facades", nom: "Façades" },
   { id: "coupe", nom: "Coupe" },
   { id: "dossier", nom: "Dossier" },
@@ -124,6 +123,7 @@ export default function Editeur() {
   const [selection, setSelection] = useState<Selection>(null);
   const [outil, setOutil] = useState<Outil>("selection");
   const [onglet, setOnglet] = useState<Onglet>("plan");
+  const [vu3d, setVu3d] = useState(false); // la 3D a déjà été ouverte : on la garde (retour instantané)
   const [mode, setMode] = useState<Mode>("dessin");
   const [aimantation, setAimantation] = useState(true);
   const [ligneCoupe, setLigneCoupe] = useState<[Point, Point] | null>(null);
@@ -209,6 +209,7 @@ export default function Editeur() {
       setEtudeSol(p.etudeSol);
     }
     setLigneCoupe(chargerCoupeLocale());
+    setOnglet(vueDuLien());
     setCharge(true);
     setCadrage((c) => c + 1);
     // État du moteur IA (configuré ou non)
@@ -241,6 +242,10 @@ export default function Editeur() {
   useEffect(() => {
     if (charge) sauverCoupeLocale(ligneCoupe);
   }, [ligneCoupe, charge]);
+  // la 3D, une fois ouverte, reste chargée (cachée) : retour instantané depuis le plan
+  useEffect(() => {
+    if (onglet === "3d") setVu3d(true);
+  }, [onglet]);
 
   // --- Vérification en direct (0,3 s après le dernier changement, pour rester léger)
   const [rapport, setRapport] = useState<Rapport | null>(null);
@@ -320,7 +325,7 @@ export default function Editeur() {
   const choisirOutil = (o: Outil) => {
     setOutil(o);
     setAPoser(null);
-    setOnglet((x) => (x === "double" ? x : "plan"));
+    setOnglet("plan");
   };
 
   // --- Appel du moteur IA (route serveur /api/ia)
@@ -433,7 +438,7 @@ export default function Editeur() {
   const exporter = async (format: "ifc" | "svg" | "png" | "pdf" | "json") => {
     setMenuExport(false);
     // cotes, échelle et nord : selon la case du menu ; cotes détaillées et des pièces : selon le menu Affichage
-    const options = { mesures: prefs.exportMesures, detail: prefs.affichage.cotesDetail, pieces: prefs.affichage.cotesPieces };
+    const options = { mesures: prefs.exportMesures, familles: prefs.affichage.cotes };
     if (format === "ifc") telecharger(genererIFC(projet), nomFichier(projet, "ifc"), "application/x-step");
     if (format === "json") telecharger(JSON.stringify(projet, null, 2), nomFichier(projet, "json"), "application/json");
     if (format === "svg") telecharger(planSVGExport(projet, options).svg, nomFichier(projet, "svg"), "image/svg+xml");
@@ -514,7 +519,7 @@ export default function Editeur() {
   /** La barre d'outils compacte (colonne à gauche ou ligne en haut) */
   const barreOutils = (horizontale: boolean) => (
     <BarreOutils
-      outil={(onglet === "plan" || onglet === "double") && !aPoser ? outil : null}
+      outil={onglet === "plan" && !aPoser ? outil : null}
       variantes={typesOutils}
       horizontale={horizontale}
       desactive={lectureSeule}
@@ -527,7 +532,7 @@ export default function Editeur() {
     />
   );
 
-  // Vues partagées entre les onglets « Plan 2D », « 3D » et « Plan + 3D »
+  // Vue du plan (onglet « Plan 2D »)
   const vuePlan = (
     <div className="plan-niveaux">
       {projetVue.niveaux.length > 0 && (
@@ -567,18 +572,18 @@ export default function Editeur() {
                 />
     </div>
   );
-  const vue3d = (compact: boolean) => (
+  const vue3d = (actif: boolean) => (
     <Vue3D
       key={cadrage}
       projet={projet}
       selection={selection}
-      animation={lectureSeule && !compact}
+      actif={actif}
+      animation={lectureSeule && actif}
       onSelection={setSelection}
       fond={prefs.couleurs.fond}
       accent={prefs.couleurs.accent}
       reglages={prefs.vue3d}
       onReglages={(r) => modifierPrefs((p) => ({ ...p, vue3d: { ...p.vue3d, ...r } }))}
-      compact={compact}
     />
   );
 
@@ -816,11 +821,10 @@ export default function Editeur() {
               </div>
             )}
             {onglet === "plan" && vuePlan}
-            {onglet === "3d" && vue3d(false)}
-            {onglet === "double" && (
-              <div className="vue-double" data-testid="vue-double">
-                <div className="moitie">{vuePlan}</div>
-                <div className="moitie">{vue3d(true)}</div>
+            {/* la 3D reste montée (cachée) après sa première ouverture : retour Plan ↔ 3D sans rechargement */}
+            {(onglet === "3d" || vu3d) && (
+              <div className="calque-3d" hidden={onglet !== "3d"}>
+                {vue3d(onglet === "3d")}
               </div>
             )}
             {onglet === "facades" && <VueFacades projet={projet} />}
@@ -831,7 +835,7 @@ export default function Editeur() {
                 ligne={ligneCoupe}
                 onTracer={() => {
                   setMode("dessin");
-                  setOutil("coupe");
+                  setOutil("ligne-coupe");
                   setOnglet("plan");
                 }}
               />

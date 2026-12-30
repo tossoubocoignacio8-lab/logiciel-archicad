@@ -101,7 +101,7 @@ for (const texte of ["studio de 30 m²", "T3 de 70 m²", "maison de 4 chambres d
   ok(mesurables.length >= 10 && fausses.length === 0, `${mesurables.length} cotes au 1/50 : la longueur dessinée correspond à la valeur écrite${fausses.length ? ` (fausses : ${fausses.slice(0, 3).map((c) => c.s).join(", ")})` : ""}`);
   const plan100 = pl.find((x) => x.id === "niveau-niv-0-100")!;
   ok(plan100.echelle === 100 && plan100.prims.some((p) => p.t === "txt" && p.cote && nombreFrancais(p.s) !== null && proche(nombreFrancais(p.s)!, L, 0.005)), "plan au 1/100 coté");
-  ok(plan50.prims.some((p) => p.t === "txt" && /^All\. /.test(p.s)) && plan50.prims.some((p) => p.t === "txt" && / m²$/.test(p.s)) && plan50.prims.some((p) => p.t === "txt" && /^HSP /.test(p.s)), "hauteurs d'allège, surfaces des pièces et HSP indiquées au 1/50");
+  ok(plan50.prims.some((p) => p.t === "txt" && /^\d+ × \d+, all\. \d+$/.test(p.s)) && plan50.prims.some((p) => p.t === "txt" && / m²$/.test(p.s)) && plan50.prims.some((p) => p.t === "txt" && /^HSP /.test(p.s)), "hauteurs d'allège, surfaces des pièces et HSP indiquées au 1/50");
   ok(pl.find((x) => x.id === "niveau-niv-0-50-meuble")!.prims.filter((p) => p.c === "mobilier").length > 10, "version meublée du plan");
   const impl = pl.find((x) => x.id === "implantation")!.tableaux[0];
   const coinA = impl.lignes.find((l) => l[0].startsWith("A"));
@@ -139,7 +139,7 @@ for (const texte of ["studio de 30 m²", "T3 de 70 m²", "maison de 4 chambres d
   const pages = (new TextDecoder("latin1").decode(pdf).match(/\/Type \/Page\b/g) ?? []).length;
   ok(entete.startsWith("%PDF-1.4") && pages === pl.length, `PDF multipage : ${pages} pages, ${Math.round(pdf.length / 1024)} ko`);
   const dxf = plancheVersDXF(plan50);
-  ok(["MURS", "OUVERTURES", "COTES", "TEXTES", "HACHURES"].every((c) => dxf.includes(`\n${c}\n`)) && dxf.includes("EOF"), "DXF du plan : calques MURS, OUVERTURES, COTES, TEXTES, HACHURES");
+  ok(["MURS", "OUVERTURES", "COTATIONS", "TEXTES", "HACHURES"].every((c) => dxf.includes(`\n${c}\n`)) && dxf.includes("EOF"), "DXF du plan : calques MURS, OUVERTURES, COTATIONS, TEXTES, HACHURES");
   const reseaux = plancheVersDXF(pl.find((x) => x.id === "plomberie")!);
   ok(reseaux.includes("\nRESEAUX\n"), "DXF de la plomberie : calque RESEAUX");
   const tabs = tableauxDuDossier(pl);

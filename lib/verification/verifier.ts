@@ -298,7 +298,7 @@ function verifierMurs(projet: Projet, ajout: Ajout) {
       const ma = b.epaisseur / 2 + 0.05;
       const mb = a.epaisseur / 2 + 0.05;
       if (t > ma && t < La - ma && s > mb && s < Lb - mb) {
-        ajout("murs", "avertissement", `Les murs « ${a.id} » et « ${b.id} » se croisent sans jonction : coupez-les au croisement (outil Rasoir).`, [
+        ajout("murs", "avertissement", `Les murs « ${a.id} » et « ${b.id} » se croisent sans jonction : coupez-les au croisement (outil Couper, touche C).`, [
           { famille: "murs", id: a.id },
           { famille: "murs", id: b.id },
         ], pointSurMur(a, t));

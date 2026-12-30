@@ -156,12 +156,35 @@ export const MobilierSchema = z.object({
 });
 
 /** Cote (ligne de dimension) posée avec l'outil Cotation : de `debut` à `fin`, décalée sur le côté */
+/**
+ * Cotes posées à la main (outil Cotation, touche Q). Modes :
+ *   alignee (parallèle aux deux points), horizontale, verticale : debut → fin, ligne décalée de `decalage` ;
+ *   chaine, cumulee : `points` (2 ou plus) projetés sur une même ligne ; cumulee = distances depuis le 1er point ;
+ *   angulaire : points = [sommet, a, b], `decalage` = rayon de l'arc ;
+ *   rayon, diametre : points = [centre, point du cercle] ;
+ *   niveau : debut = position du repère, `valeur` = altitude (sinon celle du sol du niveau) ;
+ *   surface : debut = position de l'étiquette, `pieceId` = pièce mesurée (sinon la pièce sous l'étiquette).
+ * `attaches` rend la cote ASSOCIATIVE : chaque point suit le mur ou l'ouverture sur lequel il a été posé.
+ */
+export const MODES_COTE = ["alignee", "horizontale", "verticale", "chaine", "cumulee", "angulaire", "rayon", "diametre", "niveau", "surface"] as const;
+export const AttacheSchema = z.union([
+  // point lié à un mur : à `t` mètres de son début (ou de sa fin), décalé de `o` vers la gauche du mur
+  z.object({ murId: Id, depuis: z.enum(["debut", "fin"]), t: z.coerce.number().min(-50).max(500), o: z.coerce.number().min(-5).max(5).default(0) }),
+  // point lié à un bord d'ouverture (porte ou fenêtre), décalé de `o` vers la gauche du mur
+  z.object({ ouvertureId: Id, bord: z.enum(["debut", "fin", "centre"]), o: z.coerce.number().min(-5).max(5).default(0) }),
+  z.null(),
+]);
 export const CoteSchema = z.object({
   id: Id,
   niveauId: Id,
   debut: PointSchema,
   fin: PointSchema,
   decalage: z.coerce.number().min(-20).max(20).default(0.4), // décalage de la ligne de cote (m, vers la gauche)
+  mode: z.enum(MODES_COTE).optional().catch(undefined),
+  points: z.array(PointSchema).max(40).optional(),
+  attaches: z.array(AttacheSchema.catch(null)).max(40).optional(),
+  valeur: z.coerce.number().min(-100).max(500).optional(),
+  pieceId: z.string().max(60).optional(),
 });
 
 /** Texte libre posé sur le plan avec l'outil Texte */
@@ -412,6 +435,13 @@ export const RepereSchema = z.object({
   guides: z.array(GuideSchema).max(60).default([]),
 });
 
+export const CotationSchema = z.object({
+  unite: z.enum(["m", "cm"]).catch("m").default("m"),
+  decimales: z.coerce.number().int().min(0).max(3).catch(2).default(2),
+  style: z.enum(["obliques", "fleches"]).catch("obliques").default("obliques"),
+  texte: z.coerce.number().min(0).max(6).catch(0).default(0), // mm imprimés ; 0 = selon l'échelle
+});
+
 export const ProjetSchema = z.object({
   version: z.literal(1).default(1),
   nom: z.string().max(120).default("Nouveau projet"),
@@ -443,6 +473,8 @@ export const ProjetSchema = z.object({
   regles: z.record(z.string(), z.coerce.number()).optional(), // règles modifiées (« escaliers.echappeeMin » → 2,1)
   // surface habitable demandée (m²) : au total (tous niveaux) ou par niveau
   cibleSurface: z.object({ valeur: z.coerce.number().min(5).max(5000), parNiveau: z.boolean().default(false) }).optional(),
+  // V1.7 : réglages des cotes (unité, décimales, style des extrémités, taille du texte imprimé)
+  cotation: CotationSchema.optional(),
 });
 
 // Les « types » TypeScript, déduits automatiquement des schémas
@@ -459,6 +491,8 @@ export type Revetement = z.infer<typeof RevetementSchema>;
 export type Protection = (typeof PROTECTIONS)[number];
 export type Projet = z.infer<typeof ProjetSchema>;
 export type Cote = z.infer<typeof CoteSchema>;
+export type Attache = NonNullable<z.infer<typeof AttacheSchema>>;
+export type ModeCote = (typeof MODES_COTE)[number];
 export type Texte = z.infer<typeof TexteSchema>;
 export type Structure = z.infer<typeof StructureSchema>;
 export type EtudeSol = z.infer<typeof EtudeSolSchema>;

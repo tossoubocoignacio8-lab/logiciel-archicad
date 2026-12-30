@@ -18,7 +18,11 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Famille, Guide, Point, Projet, Selection } from "@/lib/modele/schema";
+import type { Famille, Guide, ModeCote, Point, Projet, Selection } from "@/lib/modele/schema";
+import { coterPlan, FAMILLES_COTES, reglagesCotes, type FamilleCote } from "@/lib/cotation";
+import { cotesEnSvg } from "@/lib/cotation/rendu";
+import { pointsCote } from "@/lib/cotation/manuelles";
+import { COTES_ECRAN_DEFAUT } from "@/lib/espace/themes";
 import {
   arrondi,
   boiteEnglobante,
@@ -33,6 +37,7 @@ import {
 } from "@/lib/modele/geometrie";
 import {
   ajouterCote,
+  ajouterCoteMode,
   ajouterMur,
   ajouterOuverture,
   ajouterPiece,
@@ -70,8 +75,8 @@ export type Outil =
   | "texte"
   | "main"
   | "zoom"
-  | "coupe"
-  | "rasoir"
+  | "ligne-coupe"
+  | "couper"
   | "gomme";
 
 /** Ce que le menu « Affichage » montre ou masque */
@@ -170,7 +175,11 @@ export default function Plan2D(props: Props) {
   const [debutMur, setDebutMur] = useState<Point | null>(null);
   const [pointsPiece, setPointsPiece] = useState<Point[]>([]);
   const [debutCoupe, setDebutCoupe] = useState<Point | null>(null);
-  const [debutCote, setDebutCote] = useState<Point | null>(null);
+  // outil Cotation (Q) : mode et points déjà cliqués
+  const [modeCote, setModeCote] = useState<ModeCote>("alignee");
+  const [ptsCote, setPtsCote] = useState<Point[]>([]);
+  const debutCote = ptsCote.at(-1) ?? null;
+  const setDebutCote = (p: Point | null) => setPtsCote(p ? [p] : []);
   const [espace, setEspace] = useState(false); // barre d'espace maintenue : outil Main temporaire
   const glisser = useRef<Glisser | null>(null);
   const vueInitialisee = useRef(false);
@@ -315,8 +324,9 @@ export default function Plan2D(props: Props) {
         if (q.x >= t.position.x - tol && q.x <= t.position.x + l + tol && q.y >= t.position.y - tol && q.y <= t.position.y + t.taille + tol) return { famille: "textes", id: t.id };
       }
       for (const c of projet.cotes) {
-        const [a, b] = ligneCote(c);
-        if (distanceSegment(q, a, b) <= tol * 1.2) return { famille: "cotes", id: c.id };
+        const pts = pointsCote(projet, c);
+        if (pts.length === 1 ? distance(q, pts[0]) <= tol * 3 : c.mode && c.mode !== "alignee" ? pts.some((a, i) => i > 0 && distanceSegment(q, pts[i - 1], a) <= tol * 3) : distanceSegment(q, ...ligneCote({ ...c, debut: pts[0], fin: pts[1] })) <= tol * 1.2)
+          return { famille: "cotes", id: c.id };
       }
       // V2 : luminaires, garde-corps, escaliers, rampes
       const v2 = toucherV2(projet, q, tol);
@@ -569,12 +579,15 @@ export default function Plan2D(props: Props) {
     }
 
     if (outil === "cotation") {
-      if (!debutCote) return setDebutCote(p);
-      if (distance(debutCote, p) < 0.05) return;
-      const nouveau = ajouterCote(projet, debutCote, p);
-      props.onAppliquer(nouveau);
-      props.onSelection({ famille: "cotes", id: nouveau.cotes.at(-1)!.id });
-      setDebutCote(null);
+      const besoin = POINTS_MODE[modeCote];
+      // chaîne et cumulée : un clic sur le dernier point (ou Entrée) termine la cote
+      if (debutCote && distance(debutCote, p) < 0.05) {
+        if (besoin === Infinity && ptsCote.length >= 2) poserCote(ptsCote);
+        return;
+      }
+      const pts = [...ptsCote, p];
+      if (pts.length >= besoin) return poserCote(pts);
+      setPtsCote(pts);
       return;
     }
 
@@ -588,7 +601,7 @@ export default function Plan2D(props: Props) {
       return;
     }
 
-    if (outil === "rasoir") {
+    if (outil === "couper") {
       const touche = toucher(brut);
       if (touche?.famille === "cotes") {
         props.onAppliquer(couperCote(projet, touche.id, brut));
@@ -606,7 +619,7 @@ export default function Plan2D(props: Props) {
       return;
     }
 
-    if (outil === "coupe") {
+    if (outil === "ligne-coupe") {
       if (!debutCoupe) return setDebutCoupe(p);
       if (distance(debutCoupe, p) > 0.3) props.onLigneCoupe([debutCoupe, p]);
       setDebutCoupe(null);
@@ -647,7 +660,7 @@ export default function Plan2D(props: Props) {
     const p = aimanter(brut, ref);
     setSourisBrute(brut);
     // outils de dessin : position aimantée ; sinon : position exacte de la souris
-    const affiche = ["selection", "deplacer", "gomme", "main", "zoom", "rasoir", "mobilier"].includes(outil) || aPoser ? brut : p;
+    const affiche = ["selection", "deplacer", "gomme", "main", "zoom", "couper", "mobilier"].includes(outil) || aPoser ? brut : p;
     setSouris(affiche);
     props.onCurseur(affiche);
     if (!g) return;
@@ -781,7 +794,15 @@ export default function Plan2D(props: Props) {
     return () => window.removeEventListener("keydown", touche, { capture: true });
   });
 
-  // Clavier : Échap annule, Entrée ferme une pièce
+  /** Pose la cote du mode choisi avec les points cliqués */
+  function poserCote(pts: Point[]) {
+    const nouveau = modeCote === "alignee" && pts.length === 2 ? ajouterCote(projet, pts[0], pts[1]) : ajouterCoteMode(projet, modeCote, pts);
+    props.onAppliquer(nouveau);
+    props.onSelection({ famille: "cotes", id: nouveau.cotes.at(-1)!.id });
+    setPtsCote([]);
+  }
+
+  // Clavier : Échap annule, Entrée ferme une pièce (ou termine une cote en chaîne)
   useEffect(() => {
     const touche = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest?.("input, textarea, select")) return;
@@ -795,6 +816,7 @@ export default function Plan2D(props: Props) {
         setDebutCote(null);
       }
       if (e.key === "Enter" && outil === "piece") fermerPiece();
+      if (e.key === "Enter" && outil === "cotation" && POINTS_MODE[modeCote] === Infinity && ptsCote.length >= 2) poserCote(ptsCote);
     };
     window.addEventListener("keydown", touche);
     return () => window.removeEventListener("keydown", touche);
@@ -806,22 +828,35 @@ export default function Plan2D(props: Props) {
 
   const echelleTexte = Math.min(0.6, Math.max(0.18, 13 / vue.zoom));
   const tailleTexteArrondie = Math.round(echelleTexte * 50) / 50;
+  // familles de cotes affichées (menu Affichage) ; le plan ne redessine pas ce que le moteur de cotation écrit
+  const AC = { ...COTES_ECRAN_DEFAUT, ...(A.cotes ?? {}) };
+  const cleCotes = FAMILLES_COTES.map((f) => (AC[f.id] ? "1" : "0")).join("");
   const dessin = useMemo(
-    () => dessinerPlan(projet, tailleTexteArrondie, C, { complet: props.complet, fantome: props.fantome }),
-    [projet, tailleTexteArrondie, C, props.complet, props.fantome],
-  );
-  const mesures = useMemo(
     () =>
-      A.cotesEnsemble || A.cotesDetail || A.cotesPieces
-        ? dessinerMesures(projet, { ensemble: A.cotesEnsemble, detail: A.cotesDetail, pieces: A.cotesPieces }, tailleTexteArrondie, {
-            cote: C.texteDoux,
-            coteEnsemble: C.texte,
-            fond: C.fond,
-            texte: C.texte,
-            police: C.policeCotes,
-          })
-        : "",
-    [projet, tailleTexteArrondie, C, A.cotesEnsemble, A.cotesDetail, A.cotesPieces],
+      dessinerPlan(projet, tailleTexteArrondie, C, {
+        complet: props.complet,
+        fantome: props.fantome,
+        cotation: { surfaces: AC.surfaces, escaliers: AC.escaliers, pentes: AC.pentes, manuelles: AC.manuelles },
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projet, tailleTexteArrondie, C, props.complet, props.fantome, cleCotes],
+  );
+  const cotation = useMemo(() => {
+    if (!cleCotes.includes("1")) return null;
+    const mm = tailleTexteArrondie / 2.2; // 1 mm « papier » à l'écran : le texte des cotes fait 2 mm
+    return coterPlan(projet, {
+      mmEnM: mm,
+      reglages: reglagesCotes(props.complet ?? projet),
+      familles: AC,
+      complet: props.complet ?? projet,
+      nomsPieces: { h: 2.2 },
+      symbolesEscaliers: false,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projet, tailleTexteArrondie, props.complet, cleCotes]);
+  const mesures = useMemo(
+    () => (cotation ? cotesEnSvg(cotation, { trait: C.texteDoux, texte: C.texte, fond: C.fond, axes: "#b0413e", police: C.policeCotes }, (tailleTexteArrondie / 2.2) * 0.13) : ""),
+    [cotation, C, tailleTexteArrondie],
   );
 
   const px = (v: number) => v / vue.zoom; // convertit des pixels écran en mètres
@@ -872,7 +907,10 @@ export default function Plan2D(props: Props) {
     if (s.famille === "cotes") {
       const c = projet.cotes.find((x) => x.id === s.id);
       if (!c) return null;
-      const [a, b] = ligneCote(c);
+      const pts = pointsCote(projet, c);
+      if (pts.length === 1) return <circle cx={pts[0].x} cy={-pts[0].y} r={px(10)} fill={couleur} fillOpacity={0.2} stroke={couleur} strokeWidth={px(2)} />;
+      if (c.mode && c.mode !== "alignee") return <polyline points={pts.map((p) => `${p.x},${-p.y}`).join(" ")} fill="none" stroke={couleur} strokeOpacity={0.6} strokeWidth={px(7)} strokeLinecap="round" />;
+      const [a, b] = ligneCote({ ...c, debut: pts[0], fin: pts[1] });
       return <line x1={a.x} y1={-a.y} x2={b.x} y2={-b.y} stroke={couleur} strokeOpacity={0.6} strokeWidth={px(7)} strokeLinecap="round" />;
     }
     if (s.famille === "textes") {
@@ -919,7 +957,7 @@ export default function Plan2D(props: Props) {
   };
 
   const survol = souris && !aPoser && (outil === "selection" || outil === "gomme" || outil === "deplacer") && !glisser.current ? toucher(souris) : null;
-  const apercuRasoir = outil === "rasoir" && souris ? murProche(souris) : null;
+  const apercuCouper = outil === "couper" && souris ? murProche(souris) : null;
   const meubleSel = selection?.famille === "mobilier" ? projet.mobilier.find((m) => m.id === selection.id) : undefined;
   const apercuOuverture = (outil === "porte" || outil === "fenetre") && souris ? murProche(souris) : null;
   const murSel = selection?.famille === "murs" ? projet.murs.find((m) => m.id === selection.id) : undefined;
@@ -1109,16 +1147,21 @@ export default function Plan2D(props: Props) {
         {/* aperçu : cote en cours */}
         {outil === "cotation" && debutCote && souris && (
           <g>
+            {ptsCote.length > 1 && <polyline points={ptsCote.map((p) => `${p.x},${-p.y}`).join(" ")} fill="none" stroke={accent} strokeWidth={px(1.5)} strokeDasharray={`${px(5)} ${px(4)}`} />}
             <line x1={debutCote.x} y1={-debutCote.y} x2={souris.x} y2={-souris.y} stroke={accent} strokeWidth={px(1.5)} strokeDasharray={`${px(5)} ${px(4)}`} />
-            {cote(debutCote, souris)}
+            {modeCote === "rayon" || modeCote === "diametre" ? (
+              <circle cx={ptsCote[0].x} cy={-ptsCote[0].y} r={distance(ptsCote[0], souris)} fill="none" stroke={accent} strokeWidth={px(1)} strokeDasharray={`${px(4)} ${px(4)}`} />
+            ) : modeCote === "angulaire" ? null : (
+              cote(debutCote, souris)
+            )}
           </g>
         )}
 
-        {/* aperçu : endroit où le rasoir va couper */}
-        {apercuRasoir &&
+        {/* aperçu : endroit où l'outil Couper va couper */}
+        {apercuCouper &&
           (() => {
-            const m = projet.murs.find((x) => x.id === apercuRasoir.murId)!;
-            const t = aimantation ? Math.round(apercuRasoir.t / TRAME) * TRAME : apercuRasoir.t;
+            const m = projet.murs.find((x) => x.id === apercuCouper.murId)!;
+            const t = aimantation ? Math.round(apercuCouper.t / TRAME) * TRAME : apercuCouper.t;
             const u = directionMur(m);
             const c = pointSurMur(m, Math.max(0, Math.min(longueurMur(m), t)));
             const e = m.epaisseur / 2 + px(8);
@@ -1180,7 +1223,7 @@ export default function Plan2D(props: Props) {
         })()}
 
         {/* repère d'aimantation */}
-        {souris && !lectureSeule && ["mur", "piece", "coupe", "cotation", "texte"].includes(outil) && (
+        {souris && !lectureSeule && ["mur", "piece", "ligne-coupe", "cotation", "texte"].includes(outil) && (
           <g>
             <circle cx={souris.x} cy={-souris.y} r={px(4)} fill="none" stroke="#e08a00" strokeWidth={px(2)} />
             <line x1={souris.x - px(10)} y1={-souris.y} x2={souris.x + px(10)} y2={-souris.y} stroke="#e08a00" strokeWidth={px(1)} />
@@ -1205,6 +1248,28 @@ export default function Plan2D(props: Props) {
         />
       )}
 
+      {outil === "cotation" && !lectureSeule && (
+        <div className="modes-cotation" role="radiogroup" aria-label="Type de cote" data-testid="modes-cotation" onPointerDown={(e) => e.stopPropagation()} style={A.regles ? { top: REGLE + 8 } : undefined}>
+          {MODES_COTATION.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={modeCote === m.id}
+              className={`bouton petit${modeCote === m.id ? " actif" : ""}`}
+              data-mode={m.id}
+              title={m.aide}
+              onClick={() => {
+                setModeCote(m.id);
+                setPtsCote([]);
+              }}
+            >
+              {m.nom}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="plan2d-affichage" onPointerDown={(e) => e.stopPropagation()} style={A.regles ? { top: REGLE + 8, left: REGLE + 8 } : undefined}>
         <button type="button" className="bouton petit" aria-expanded={menuAffichage} data-testid="menu-affichage" onClick={() => setMenuAffichage((m) => !m)}>
           Affichage ▾
@@ -1217,13 +1282,16 @@ export default function Plan2D(props: Props) {
                 ["repere", "Repère (origine et axes)"],
                 ["grille", "Grille"],
                 ["guides", "Guides"],
-                ["cotesEnsemble", "Cotes d'ensemble"],
-                ["cotesDetail", "Cotes détaillées (murs, ouvertures)"],
-                ["cotesPieces", "Cotes des pièces"],
-              ] as [keyof Affichage, string][]
+              ] as ["regles" | "repere" | "grille" | "guides", string][]
             ).map(([cle, nom]) => (
               <label key={cle} className="case" data-affichage={cle}>
                 <input type="checkbox" checked={A[cle]} onChange={(e) => props.onAffichage?.({ [cle]: e.target.checked })} /> {nom}
+              </label>
+            ))}
+            <div className="affichage-titre">Cotations</div>
+            {FAMILLES_COTES.map((f) => (
+              <label key={f.id} className="case" data-affichage={`cotes-${f.id}`}>
+                <input type="checkbox" checked={AC[f.id as FamilleCote]} onChange={(e) => props.onAffichage?.({ cotes: { ...AC, [f.id]: e.target.checked } })} /> {f.nom}
               </label>
             ))}
             <hr />
@@ -1334,10 +1402,10 @@ function aide(outil: Outil, lectureSeule: boolean, murEnCours: boolean, nbPoints
       : "Cliquez pour placer le début du mur.";
   else if (outil === "porte" || outil === "fenetre") t = `Cliquez sur un mur pour y poser une ${outil === "porte" ? "porte" : "fenêtre"}.`;
   else if (outil === "piece") t = nbPoints ? "Cliquez les coins suivants. Cliquez sur le premier point (ou double-clic / Entrée) pour fermer la pièce." : "Cliquez les coins de la pièce, un par un.";
-  else if (outil === "coupe") t = coupeEnCours ? "Cliquez le point d'arrivée de la ligne de coupe." : "Cliquez deux points pour tracer la ligne de coupe (on regarde du côté des flèches).";
+  else if (outil === "ligne-coupe") t = coupeEnCours ? "Cliquez le point d'arrivée de la ligne de coupe." : "Cliquez deux points pour tracer la ligne de coupe (on regarde du côté des flèches).";
   else if (outil === "gomme") t = "Cliquez sur un élément pour l'effacer, ou glissez pour effacer tout ce que vous touchez (Ctrl+Z pour annuler).";
-  else if (outil === "rasoir") t = "Cliquez sur un mur (ou une cote) à l'endroit où le couper en deux.";
-  else if (outil === "cotation") t = coupeEnCours ? "Cliquez le second point de la cote." : "Cliquez deux points pour poser une cote (ligne de dimension).";
+  else if (outil === "couper") t = "Couper : cliquez sur un mur (ou une cote) à l'endroit où le couper en deux.";
+  else if (outil === "cotation") t = coupeEnCours ? "Cliquez le point suivant de la cote (Échap pour annuler)." : "Choisissez le type de cote en haut du plan, puis cliquez les points (ils s'attachent aux murs et ouvertures).";
   else if (outil === "texte") t = "Cliquez sur le plan pour y écrire un texte.";
   else if (outil === "mobilier") t = "Cliquez sur le plan pour poser le meuble choisi (appui long sur l'outil Mobilier pour changer de meuble).";
   else if (outil === "main") t = "Glissez pour déplacer la vue (astuce : maintenez Espace avec n'importe quel outil).";
@@ -1346,6 +1414,21 @@ function aide(outil: Outil, lectureSeule: boolean, murEnCours: boolean, nbPoints
 }
 
 /** Les deux extrémités de la ligne d'une cote (décalée de son axe) */
+/** Outil Cotation (Q) : modes, nombre de points à cliquer (Infinity : terminer par Entrée ou en recliquant le dernier point) */
+export const MODES_COTATION: { id: ModeCote; nom: string; aide: string }[] = [
+  { id: "horizontale", nom: "Linéaire H", aide: "Cliquez deux points : la cote mesure l'écart horizontal." },
+  { id: "verticale", nom: "Linéaire V", aide: "Cliquez deux points : la cote mesure l'écart vertical." },
+  { id: "alignee", nom: "Alignée", aide: "Cliquez deux points : la cote est parallèle aux deux points." },
+  { id: "chaine", nom: "En chaîne", aide: "Cliquez les points les uns après les autres, puis Entrée (ou recliquez le dernier point)." },
+  { id: "cumulee", nom: "Cumulée", aide: "Cliquez l'origine puis les points : distances cumulées depuis l'origine. Entrée pour terminer." },
+  { id: "angulaire", nom: "Angulaire", aide: "Cliquez le sommet de l'angle, puis un point sur chacun des deux côtés." },
+  { id: "rayon", nom: "Rayon", aide: "Cliquez le centre de l'arc (ou du noyau d'escalier), puis un point de l'arc." },
+  { id: "diametre", nom: "Diamètre", aide: "Cliquez le centre du cercle, puis un point du cercle." },
+  { id: "niveau", nom: "Niveau", aide: "Cliquez l'endroit du repère de niveau (altitude du sol fini du niveau)." },
+  { id: "surface", nom: "Surface", aide: "Cliquez dans une pièce : étiquette de sa surface." },
+];
+const POINTS_MODE: Record<ModeCote, number> = { horizontale: 2, verticale: 2, alignee: 2, chaine: Infinity, cumulee: Infinity, angulaire: 3, rayon: 2, diametre: 2, niveau: 1, surface: 1 };
+
 function ligneCote(c: { debut: Point; fin: Point; decalage: number }): [Point, Point] {
   const L = distance(c.debut, c.fin) || 1;
   const nx = (-(c.fin.y - c.debut.y) / L) * c.decalage;

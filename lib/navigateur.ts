@@ -7,6 +7,24 @@ import { verifierProjet, type Point, type Projet } from "./modele/schema";
 
 const CLE_PROJET = "ossature:projet:v1";
 const CLE_COUPE = "ossature:coupe:v1";
+/** Vues (onglets) de l'éditeur. L'ancienne vue combinée « Plan + 3D » (double) n'existe plus. */
+export const VUES_EDITEUR = ["plan", "3d", "facades", "coupe", "dossier"] as const;
+export type VueEditeur = (typeof VUES_EDITEUR)[number];
+
+/** Vue demandée valide ; toute valeur inconnue (dont l'ancienne « double ») ouvre la vue Plan */
+export function vueValide(v: unknown): VueEditeur {
+  return (VUES_EDITEUR as readonly string[]).includes(v as string) ? (v as VueEditeur) : "plan";
+}
+
+/** Vue d'ouverture demandée par le lien (« ?vue=3d ») ; le dossier, calculé à la demande, n'est pas rouvert d'office */
+export function vueDuLien(): VueEditeur {
+  try {
+    const v = vueValide(new URLSearchParams(location.search).get("vue"));
+    return v === "dossier" ? "plan" : v;
+  } catch {
+    return "plan";
+  }
+}
 
 /** Lit le projet sauvegardé (ou null s'il n'y en a pas / s'il est abîmé) */
 export function chargerProjetLocal(): Projet | null {

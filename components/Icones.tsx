@@ -48,7 +48,7 @@ export const Icone = {
       <path d="M4 5h11l5 5v9H4z" fill="currentColor" fillOpacity=".15" />
     </svg>
   ),
-  coupe: () => (
+  "ligne-coupe": () => (
     <svg {...base}>
       <path d="M3 12h18" strokeDasharray="5 2 1 2" />
       <path d="M5 12V6M19 12V6M5 6l-2 2M19 6l2 2" />
@@ -130,7 +130,7 @@ export const Icone = {
       <path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6" />
     </svg>
   ),
-  rasoir: () => (
+  couper: () => (
     <svg {...base}>
       <circle cx="6" cy="6" r="3" />
       <circle cx="6" cy="18" r="3" />

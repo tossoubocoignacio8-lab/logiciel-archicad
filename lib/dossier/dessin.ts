@@ -35,7 +35,7 @@ export const CALQUES: { id: Calque; nom: string; couleurDXF: number }[] = [
   { id: "cartouche", nom: "CARTOUCHE", couleurDXF: 7 },
   { id: "murs", nom: "MURS", couleurDXF: 7 },
   { id: "ouvertures", nom: "OUVERTURES", couleurDXF: 4 },
-  { id: "cotes", nom: "COTES", couleurDXF: 3 },
+  { id: "cotes", nom: "COTATIONS", couleurDXF: 3 },
   { id: "textes", nom: "TEXTES", couleurDXF: 7 },
   { id: "mobilier", nom: "MOBILIER", couleurDXF: 8 },
   { id: "reseaux", nom: "RESEAUX", couleurDXF: 1 },

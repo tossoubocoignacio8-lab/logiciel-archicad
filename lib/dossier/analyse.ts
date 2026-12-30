@@ -20,6 +20,7 @@ import { longueurMur, ouverturesDuMur, pieceDuCote, pointDansPolygone, surfacePo
 import { cotesPieces, emprise } from "../vues/mesures";
 import { couchesDuMur, trouverMateriau, typeFenetre, typeMur, typePorte } from "../catalogue";
 import { meubler } from "../generateur/meubler";
+import { grouperMenuiseries, type GroupeMenuiserie, type Menuiserie } from "../menuiseries";
 import { meublesParDefaut, typeDePiece, type TypePiece } from "../generateur/programme";
 
 export type TypeLocal = TypePiece | "degagement" | "garage" | "terrasse" | "autre";
@@ -51,21 +52,7 @@ export type InfoPiece = {
   hauteur: number; // hauteur sous plafond
 };
 
-export type Menuiserie = {
-  id: string;
-  repere: string; // PO1, FE2…
-  genre: "porte" | "fenetre";
-  nom: string; // type du catalogue
-  largeur: number;
-  hauteur: number;
-  allege: number;
-  materiau: string;
-  murId: string;
-  exterieure: boolean;
-  pieces: string[]; // pièces desservies
-};
-
-export type GroupeMenuiserie = Omit<Menuiserie, "id" | "murId" | "pieces"> & { quantite: number; pieces: string[]; ids: string[] };
+export type { Menuiserie, GroupeMenuiserie } from "../menuiseries";
 
 export type Altimetrie = {
   tn: number; // terrain naturel (sous le ±0,00 = sol fini)
@@ -125,6 +112,7 @@ export function projetDuNiveau(projet: Projet, niveauId: string): Projet {
   const ids = new Set(murs.map((m) => m.id));
   return {
     ...projet,
+    niveauActif: niveauId,
     murs,
     portes: projet.portes.filter((o) => ids.has(o.murId)),
     fenetres: projet.fenetres.filter((o) => ids.has(o.murId)),
@@ -208,49 +196,8 @@ export function analyser(projet: Projet): Analyse {
     }
   }
 
-  // menuiseries : repères par groupe (même type, mêmes dimensions, même matériau)
-  const menuiseries: Menuiserie[] = [];
-  for (const mur of projet.murs) {
-    for (const o of ouverturesDuMur(projet, mur.id)) {
-      const t = o.type === "porte" ? typePorte(o.typeId) : typeFenetre(o.typeId);
-      const g = pieceDuCote(projet, mur, "gauche");
-      const d = pieceDuCote(projet, mur, "droite");
-      menuiseries.push({
-        id: o.id,
-        repere: "",
-        genre: o.type,
-        nom: t?.nom ?? (o.type === "porte" ? "Porte" : "Fenêtre"),
-        largeur: o.largeur,
-        hauteur: o.hauteur,
-        allege: o.allege,
-        materiau: nomMateriau(o.materiau),
-        murId: mur.id,
-        exterieure: exterieurs.has(mur.id),
-        pieces: [g?.nom, d?.nom].filter((x): x is string => Boolean(x)),
-      });
-    }
-  }
-  const groupes: GroupeMenuiserie[] = [];
-  const cle = (m: Menuiserie) => `${m.genre}|${m.nom}|${m.largeur.toFixed(2)}|${m.hauteur.toFixed(2)}|${m.allege.toFixed(2)}|${m.materiau}`;
-  // ordre : portes extérieures, portes intérieures, fenêtres (les plus grandes d'abord)
-  const tri = [...menuiseries].sort(
-    (a, b) => Number(b.genre === "porte") - Number(a.genre === "porte") || Number(b.exterieure) - Number(a.exterieure) || b.largeur * b.hauteur - a.largeur * a.hauteur,
-  );
-  const parCle = new Map<string, GroupeMenuiserie>();
-  let np = 0, nf = 0;
-  for (const m of tri) {
-    let g = parCle.get(cle(m));
-    if (!g) {
-      const repere = m.genre === "porte" ? `PO${++np}` : `FE${++nf}`;
-      g = { repere, genre: m.genre, nom: m.nom, largeur: m.largeur, hauteur: m.hauteur, allege: m.allege, materiau: m.materiau, exterieure: m.exterieure, quantite: 0, pieces: [], ids: [] };
-      parCle.set(cle(m), g);
-      groupes.push(g);
-    }
-    g.quantite++;
-    g.ids.push(m.id);
-    for (const p of m.pieces) if (!g.pieces.includes(p)) g.pieces.push(p);
-    m.repere = g.repere;
-  }
+  // menuiseries : repères par groupe (même type, mêmes dimensions, même matériau) — partagé avec les cotes du plan
+  const { menuiseries, groupes } = grouperMenuiseries(projet, exterieurs);
 
   // terrain : valeurs saisies, sinon une parcelle qui entoure le bâtiment (voir lib/pentes)
   const base = terrainComplet(projet, boite);

@@ -196,7 +196,7 @@ const cliquerPlan = async (page, x, y) => {
   await page.screenshot({ path: path.join(captures, "02b-bibliotheque.png") });
 
   // 9. Coupe : tracer une ligne puis voir la vue
-  await page.click('[data-outil="coupe"]');
+  await page.click('[data-outil="ligne-coupe"]');
   await cliquerPlan(page, 2.4, 5);
   await cliquerPlan(page, 2.4, -1);
   await page.waitForSelector('[data-testid="coupe"]');
@@ -222,6 +222,36 @@ const cliquerPlan = async (page, x, y) => {
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(captures, "05-3d.png") });
   verifier(true, "la 3D s'affiche et réagit à la souris (voir capture)");
+
+  // 11 bis. V1.7 — plus de vue « Plan + 3D » ; passage Plan ↔ 3D rapide (la 3D reste chargée)
+  const nomsOnglets = await page.locator('nav.onglets button[role="tab"]').allInnerTexts();
+  verifier(!nomsOnglets.some((n) => /Plan\s*\+\s*3D/.test(n)) && (await page.locator('[data-testid="vue-double"]').count()) === 0, `aucune vue « Plan + 3D » (onglets : ${nomsOnglets.join(", ")})`);
+  const tempsBascule = [];
+  for (let i = 0; i < 3; i++) {
+    let t0 = Date.now();
+    await page.click('nav.onglets button[role="tab"]:has-text("Plan 2D")');
+    await page.waitForSelector('[data-testid="plan2d"] svg', { state: "visible" });
+    tempsBascule.push(Date.now() - t0);
+    t0 = Date.now();
+    await page.click('nav.onglets button[role="tab"]:text-is("3D")');
+    await page.waitForSelector('[data-testid="vue3d"] canvas', { state: "visible" });
+    tempsBascule.push(Date.now() - t0);
+  }
+  verifier(Math.max(...tempsBascule) < 1500, `passage Plan ↔ 3D rapide (${tempsBascule.join(", ")} ms)`);
+  // un lien vers l'ancienne vue combinée (?vue=double) ouvre simplement la vue Plan, sans erreur
+  const erreursDouble = [];
+  const surErreur = (e) => erreursDouble.push(e.message);
+  page.on("pageerror", surErreur);
+  await page.goto(`${URL1}/?vue=double`);
+  await page.waitForSelector('[data-testid="plan2d"] svg', { state: "visible" });
+  const ongletOuvert = await page.locator('nav.onglets button[aria-selected="true"]').innerText();
+  page.off("pageerror", surErreur);
+  verifier(ongletOuvert === "Plan 2D" && erreursDouble.length === 0, `ancienne vue « Plan + 3D » demandée : ouverture sur « ${ongletOuvert} »${erreursDouble.length ? ` — erreurs : ${erreursDouble.join(" | ")}` : ""}`);
+  await page.goto(`${URL1}/?vue=3d`);
+  await page.waitForSelector('[data-testid="vue3d"] canvas', { state: "visible", timeout: 20000 });
+  verifier((await page.locator('nav.onglets button[aria-selected="true"]').innerText()) === "3D", "lien ?vue=3d : ouverture sur la 3D");
+  await page.goto(URL1);
+  await page.waitForSelector('[data-testid="plan2d"] svg', { state: "visible" });
 
   // 12. Exports
   const exporter = async (texte) => {
@@ -348,11 +378,18 @@ const cliquerPlan = async (page, x, y) => {
     // cotes automatiques et menu Affichage
     verifier((await page.locator('[data-testid="cotes-auto"] text').count()) >= 2, "cotes d'ensemble dessinées autour du bâtiment");
     await page.click('[data-testid="menu-affichage"]');
-    await page.check('[data-affichage="cotesPieces"]');
-    await page.check('[data-affichage="cotesDetail"]');
+    // V1.7 : chaque famille de cotes s'active séparément
+    const familles = ["exterieures", "interieures", "ouvertures", "niveaux", "hsp", "axes", "escaliers", "pentes", "surfaces", "manuelles"];
+    verifier((await Promise.all(familles.map((f) => page.locator(`[data-affichage="cotes-${f}"]`).count()))).every((n) => n === 1), "menu Affichage : 10 familles de cotes activables séparément");
+    for (const f of ["interieures", "ouvertures", "niveaux", "hsp", "axes"]) await page.check(`[data-affichage="cotes-${f}"]`);
+    await page.waitForTimeout(300);
+    verifier((await page.locator('[data-famille="interieures"] text').count()) >= 2, "cotes intérieures affichées (menu Affichage)");
+    verifier((await page.locator('[data-famille="ouvertures"] text').count()) >= 2, "cotes des ouvertures (repère, L × H, allège) affichées");
+    verifier((await page.locator('[data-famille="exterieures"] text').count()) >= 2, "chaînes de cotes extérieures affichées");
+    verifier((await page.locator('[data-famille="niveaux"] text').count()) >= 1 && (await page.locator('[data-famille="hsp"] text').count()) >= 1, "cotes de niveau et HSP affichées");
+    await page.uncheck('[data-affichage="cotes-interieures"]');
     await page.waitForTimeout(200);
-    verifier((await page.locator("[data-cote-piece]").count()) >= 1, "cotes intérieures des pièces affichées (menu Affichage)");
-    verifier((await page.locator('[data-cote-auto="murs"]').count()) >= 2, "chaînes de cotes des murs affichées");
+    verifier((await page.locator('[data-famille="interieures"]').count()) === 0, "une famille décochée disparaît du plan");
     await page.click('[data-testid="menu-affichage"]');
     verifier((await page.locator('[data-testid="echelle"]').count()) === 1, "échelle graphique et nord affichés");
     const pdf = await exporter("Plan 2D à imprimer");
@@ -546,7 +583,7 @@ const cliquerPlan = async (page, x, y) => {
     const pdf = await telecharge("export-pdf-dossier");
     verifier(pdf.slice(0, 5).toString() === "%PDF-" && (pdf.toString("latin1").match(/\/Type \/Page\b/g) ?? []).length === nb, "PDF multipage du dossier complet (une page par planche)");
     const dxf = (await telecharge("export-dxf")).toString();
-    verifier(dxf.includes("\nMURS\n") && dxf.includes("\nCOTES\n"), "DXF de la planche avec calques séparés");
+    verifier(dxf.includes("\nMURS\n") && dxf.includes("\nCOTATIONS\n"), "DXF de la planche avec calques séparés");
     verifier((await telecharge("export-xlsx")).slice(0, 2).toString() === "PK", "tableaux en XLSX");
     verifier((await telecharge("export-ifc-enrichi")).toString().includes("IFCROOF("), "IFC enrichi (toiture, structure, réseaux)");
     // toit-terrasse : le dossier se régénère tout seul
@@ -585,17 +622,21 @@ const cliquerPlan = async (page, x, y) => {
   await page.click("text=J'ai vérifié");
   }
 
-  // 17 ter. V1.3 — Rasoir (C), Cotation (Q), raccourcis, historique
+  // 17 ter. V1.3 — Couper (C), Cotation (Q), raccourcis, historique
   await page.click('[data-outil="selection"]');
   projet = await lireProjet(page);
   const murLong = [...projet.murs].sort((a, b) => Math.hypot(b.fin.x - b.debut.x, b.fin.y - b.debut.y) - Math.hypot(a.fin.x - a.debut.x, a.fin.y - a.debut.y))[0];
   const nbMurs = projet.murs.length;
   await page.keyboard.press("c");
-  verifier(await page.locator('[data-outil="rasoir"].actif').isVisible(), "touche C : outil Rasoir");
+  verifier(await page.locator('[data-outil="couper"].actif').isVisible(), "touche C : outil Couper");
+  verifier((await page.locator('[data-outil="couper"]').getAttribute("aria-label")) === "Couper (C)" && /^Couper un mur en deux/.test(await page.locator('[data-outil="couper"]').getAttribute("data-info")), "outil « Couper », info-bulle « Couper un mur en deux »");
+  verifier((await page.locator('[data-outil="ligne-coupe"]').getAttribute("aria-label")) === "Ligne de coupe (S)" && /^Tracer une ligne de coupe/.test(await page.locator('[data-outil="ligne-coupe"]').getAttribute("data-info")), "outil « Ligne de coupe » (S), info-bulle « Tracer une ligne de coupe »");
+  verifier((await page.locator('[data-outil="rasoir"]').count()) === 0 && (await page.locator('.barre-outils [aria-label^="Rasoir"]').count()) === 0, "plus d'outil « Rasoir »");
   // on coupe à 30 % du mur (loin des ouvertures centrées, en général)
   await cliquerPlan(page, murLong.debut.x + (murLong.fin.x - murLong.debut.x) * 0.3, murLong.debut.y + (murLong.fin.y - murLong.debut.y) * 0.3);
   projet = await lireProjet(page);
-  verifier(projet.murs.length === nbMurs + 1, "le Rasoir coupe le mur en deux");
+  verifier(projet.murs.length === nbMurs + 1, "l'outil Couper coupe le mur en deux");
+  verifier(/Mur coupé en deux/.test(await page.locator('[data-testid="toast"]').innerText().catch(() => "")), "message « Mur coupé en deux »");
   await page.keyboard.press("q");
   await cliquerPlan(page, 0, -1);
   await cliquerPlan(page, 4, -1);
@@ -618,6 +659,26 @@ const cliquerPlan = async (page, x, y) => {
   projet = await lireProjet(page);
   verifier(projet.cotes.length === 1, "et retour à la dernière étape");
   await page.screenshot({ path: path.join(captures, "12-historique.png") });
+  // V1.7 : outil Cotation, modes (chaîne, niveau)
+  await page.keyboard.press("q");
+  verifier((await page.locator('[data-testid="modes-cotation"] [data-mode]').count()) === 10, "outil Cotation : 10 types de cotes (linéaire H/V, alignée, chaîne, cumulée, angulaire, rayon, diamètre, niveau, surface)");
+  await page.click('[data-testid="modes-cotation"] [data-mode="chaine"]');
+  await cliquerPlan(page, 0, -1.5);
+  await cliquerPlan(page, 2, -1.5);
+  await cliquerPlan(page, 5, -1.5);
+  await page.keyboard.press("Enter");
+  projet = await lireProjet(page);
+  const ch = projet.cotes.at(-1);
+  verifier(projet.cotes.length === 2 && ch.mode === "chaine" && ch.points.length === 3, "cote en chaîne : 3 points posés, Entrée pour terminer");
+  await page.click('[data-testid="modes-cotation"] [data-mode="niveau"]');
+  await cliquerPlan(page, 1, 1);
+  projet = await lireProjet(page);
+  verifier(projet.cotes.length === 3 && projet.cotes.at(-1).mode === "niveau", "cote de niveau posée d'un clic");
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  await page.click('[data-testid="modes-cotation"] [data-mode="alignee"]');
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("v");
 
   // 17 quater. V1.3 — Discussion génie civil
   await page.click('[data-onglet-droit="genie"]');

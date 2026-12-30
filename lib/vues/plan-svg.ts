@@ -25,7 +25,10 @@ import {
   pointSurMur,
   surfacePolygone,
 } from "../modele/geometrie";
-import { dessinerMesures, emprise, repereDe } from "./mesures";
+import { repereDe } from "./mesures";
+import { coterPlan, type Familles } from "../cotation";
+import { cotesEnSvg } from "../cotation/rendu";
+import { COTES_ECRAN_DEFAUT } from "../espace/themes";
 import { dessinerFantome, dessinerV2 } from "./plan-v2";
 import { niveauActif } from "../niveaux";
 import {
@@ -130,7 +133,9 @@ function motifs(projet: Projet, pal: PalettePlan): string {
  * Dessine le contenu du plan (sans balise <svg>).
  * `tailleTexte` : hauteur des textes en mètres (à adapter au zoom).
  */
-export function dessinerPlan(projet: Projet, tailleTexte = 0.28, pal: PalettePlan = PALETTE_PAPIER, options: { complet?: Projet; fantome?: boolean } = {}): string {
+export function dessinerPlan(projet: Projet, tailleTexte = 0.28, pal: PalettePlan = PALETTE_PAPIER, options: { complet?: Projet; fantome?: boolean; cotation?: Partial<Record<"surfaces" | "escaliers" | "pentes" | "manuelles", boolean>> } = {}): string {
+  // familles écrites par le moteur de cotation (lib/cotation) : le plan ne les dessine pas une seconde fois
+  const parCotation = options.cotation ?? {};
   const parties: string[] = [motifs(projet, pal)];
   const complet = options.complet ?? projet;
   const niveauId = niveauActif(projet).id;
@@ -210,7 +215,7 @@ export function dessinerPlan(projet: Projet, tailleTexte = 0.28, pal: PalettePla
   for (const m of meublesHauts) parties.push(dessinerMeuble(m, pal, true));
 
   // 6 bis. Éléments V2 : trémies, rampes, escaliers, garde-corps, flèches de pente, luminaires
-  parties.push(dessinerV2(projet, complet, niveauId, tailleTexte, pal));
+  parties.push(dessinerV2(projet, complet, niveauId, tailleTexte, pal, { textesEscaliers: !parCotation.escaliers, pentes: !parCotation.pentes }));
 
   // 7. Noms et surfaces des pièces (avec un halo pour rester lisibles sur les meubles)
   for (const piece of projet.pieces) {
@@ -219,12 +224,14 @@ export function dessinerPlan(projet: Projet, tailleTexte = 0.28, pal: PalettePla
     const halo = `stroke="${pal.fond}" stroke-width="${n(tailleTexte * 0.22)}" stroke-linejoin="round" paint-order="stroke"`;
     parties.push(
       `<text x="${n(c.x)}" y="${n(-c.y)}" font-size="${n(tailleTexte)}" text-anchor="middle" font-family="${POLICE}" font-weight="600" fill="${pal.texte}" ${halo}>${echapper(piece.nom)}</text>`,
+    );
+    if (!parCotation.surfaces) parties.push(
       `<text x="${n(c.x)}" y="${n(-c.y + tailleTexte * 1.2)}" font-size="${n(tailleTexte * 0.85)}" text-anchor="middle" font-family="${echapper(pal.policeCotes)}" fill="${pal.texteDoux}" ${halo}>${formatM(s, 1)} m²</text>`,
     );
   }
 
   // 8. Cotes et textes libres (outils Cotation et Texte)
-  for (const c of projet.cotes ?? []) parties.push(dessinerCote(c, tailleTexte, pal));
+  if (!parCotation.manuelles) for (const c of projet.cotes ?? []) parties.push(dessinerCote(c, tailleTexte, pal));
   for (const t of projet.textes ?? []) {
     parties.push(
       `<text x="${n(t.position.x)}" y="${n(-t.position.y)}" font-size="${n(t.taille)}" font-family="${POLICE}" fill="${pal.texte}" data-texte="${echapper(t.id)}">${echapper(t.texte)}</text>`,
@@ -413,12 +420,11 @@ function dessinerMeuble(m: Projet["mobilier"][number], pal: PalettePlan, enHaute
 export type OptionsExport = {
   /** cotes, échelle graphique et nord (case « Inclure les cotes, l'échelle et le nord ») */
   mesures?: boolean;
-  /** cotes détaillées (chaînes des murs et des ouvertures) et cotes des pièces */
-  detail?: boolean;
-  pieces?: boolean;
+  /** familles de cotes (menu Affichage) ; par défaut, celles de l'écran */
+  familles?: Partial<Familles>;
 };
 
-/** Plan complet prêt à télécharger (fond blanc, titre ; avec les mesures : cotes, échelle graphique, nord) */
+/** Plan complet prêt à télécharger (fond blanc, titre ; avec les mesures : toutes les familles de cotes affichées) */
 export function planSVGExport(projet: Projet, o: OptionsExport = { mesures: true }): { svg: string; largeur: number; hauteur: number } {
   const avecMesures = o.mesures !== false;
   const pts = [
@@ -427,12 +433,10 @@ export function planSVGExport(projet: Projet, o: OptionsExport = { mesures: true
     ...projet.pieces.flatMap((p) => p.contour),
     ...projet.mobilier.map((m) => ({ x: m.x, y: m.y })),
   ];
-  // les cotes sortent du bâtiment : on agrandit le cadre de leur décalage (1,6 m) + le texte
-  const boite = avecMesures ? emprise(projet) : null;
-  if (boite) {
-    const d = 2.1;
-    pts.push({ x: boite.min.x - d, y: boite.min.y - d }, { x: boite.max.x + (o.detail ? d : 0), y: boite.max.y + (o.detail ? d : 0) });
-  }
+  // mêmes cotes qu'à l'écran et dans le dossier (moteur lib/cotation), texte de 0,28 m
+  const familles = { ...COTES_ECRAN_DEFAUT, ...(o.familles ?? {}) };
+  const cotation = avecMesures ? coterPlan(projet, { mmEnM: 0.28 / 2.2, familles, nomsPieces: { h: 2.2 }, symbolesEscaliers: false }) : null;
+  if (cotation?.boite) pts.push({ x: cotation.boite.x1, y: cotation.boite.y1 }, { x: cotation.boite.x2, y: cotation.boite.y2 });
   const minX = pts.length ? Math.min(...pts.map((p) => p.x)) : 0;
   const maxX = pts.length ? Math.max(...pts.map((p) => p.x)) : 10;
   const minY = pts.length ? Math.min(...pts.map((p) => p.y)) : 0;
@@ -450,8 +454,8 @@ export function planSVGExport(projet: Projet, o: OptionsExport = { mesures: true
 <rect x="${n(x0)}" y="${n(y0)}" width="${n(L)}" height="${n(H)}" fill="#ffffff"/>
 <text x="${n(x0 + 0.5)}" y="${n(titreY)}" font-size="0.45" font-family="${POLICE}" font-weight="700" fill="#1e2a36">${echapper(projet.nom)}</text>
 <text x="${n(x0 + 0.5)}" y="${n(titreY + 0.45)}" font-size="0.24" font-family="${POLICE}" fill="#4b5a69">Plan du ${echapper(niveauActif(projet).nom ?? "niveau")} · surface des pièces ${formatM(surface, 1)} m² · Ossature</text>
-${dessinerPlan(projet)}
-${avecMesures ? dessinerMesures(projet, { ensemble: true, detail: !!o.detail, pieces: !!o.pieces }, 0.28, { cote: "#4b5a69", coteEnsemble: "#1e2a36", fond: "#ffffff", texte: "#1e2a36", police: POLICE }) : ""}
+${dessinerPlan(projet, 0.28, PALETTE_PAPIER, cotation ? { cotation: { surfaces: familles.surfaces, escaliers: familles.escaliers, pentes: familles.pentes, manuelles: familles.manuelles } } : {})}
+${cotation ? cotesEnSvg(cotation, { trait: "#4b5a69", texte: "#1e2a36", fond: "#ffffff", axes: "#b0413e", police: POLICE }, (0.28 / 2.2) * 0.13) : ""}
 ${avecMesures ? `<g transform="translate(${n(minX)},${n(basY)})">
   <rect x="0" y="0" width="1" height="0.12" fill="#1e2a36"/><rect x="1" y="0" width="1" height="0.12" fill="#ffffff" stroke="#1e2a36" stroke-width="0.02"/>
   <rect x="2" y="0" width="1" height="0.12" fill="#1e2a36"/><rect x="3" y="0" width="1" height="0.12" fill="#ffffff" stroke="#1e2a36" stroke-width="0.02"/>

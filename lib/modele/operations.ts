@@ -6,7 +6,7 @@
  * « annuler / rétablir » très simple : on garde les anciennes versions.
  */
 
-import type { Cote, Famille, Mobilier, Mur, Ouverture, Point, Projet, Selection, Texte } from "./schema";
+import type { Cote, Famille, ModeCote, Mobilier, Mur, Ouverture, Point, Projet, Selection, Texte } from "./schema";
 import {
   arrondi,
   distance,
@@ -39,6 +39,7 @@ import { infosNiveau, migrerNiveaux, niveauActif } from "../niveaux";
 import { typeEscalier, typeGardeCorps, typeLuminaire } from "../catalogue/v2";
 import { geoEscalier, portions } from "../garde-corps";
 import { pointDansPoly, distanceSegment as distanceSegmentPlan } from "../geo/polygones";
+import { attacherPoints } from "../cotation/manuelles";
 
 /** Enchaîne des segments bout à bout en polylignes (pose d'un garde-corps sur un balcon) */
 function chainer(segs: [Point, Point][]): Point[][] {
@@ -593,12 +594,38 @@ export function deposer(projet: Projet, catalogueId: string, point: Point, toler
 export { dimensionsMobilier };
 
 // ---------------------------------------------------------------------------
-// V1.3 : cotes, textes, rasoir, gomme, presse-papiers
+// V1.3 : cotes, textes, outil Couper, gomme, presse-papiers
 // ---------------------------------------------------------------------------
 
 /** Ajoute une cote (ligne de dimension) entre deux points */
 export function ajouterCote(projet: Projet, debut: Point, fin: Point, decalage = 0.4): Projet {
   const cote: Cote = { id: nouvelId("cote"), niveauId: niveauCourant(projet).id, debut, fin, decalage };
+  return { ...projet, cotes: [...projet.cotes, cote] };
+}
+
+/**
+ * Outil Cotation (Q), tous modes : linéaire horizontale ou verticale, alignée, en chaîne, cumulée, angulaire,
+ * rayon, diamètre, cote de niveau, étiquette de surface. Les points cliqués sont attachés aux murs et ouvertures
+ * les plus proches : la cote suit ensuite ces éléments quand on les déplace (cote associative).
+ */
+export function ajouterCoteMode(projet: Projet, mode: ModeCote, points: Point[], o: { decalage?: number; valeur?: number } = {}): Projet {
+  const niveauId = niveauCourant(projet).id;
+  const debut = points[0], fin = points[points.length - 1] ?? points[0];
+  const multi = mode === "chaine" || mode === "cumulee" || mode === "angulaire" || mode === "rayon" || mode === "diametre";
+  const ponctuel = mode === "niveau" || mode === "surface";
+  const attaches = ponctuel ? undefined : attacherPoints(projet, niveauId, points);
+  const cote: Cote = {
+    id: nouvelId("cote"),
+    niveauId,
+    debut,
+    fin,
+    decalage: o.decalage ?? (mode === "angulaire" || mode === "rayon" || mode === "diametre" ? 0 : 0.4),
+    mode,
+    ...(multi ? { points } : {}),
+    ...(attaches && attaches.some(Boolean) ? { attaches } : {}),
+    ...(mode === "niveau" && o.valeur !== undefined ? { valeur: o.valeur } : {}),
+    ...(mode === "surface" ? { pieceId: projet.pieces.find((p) => p.niveauId === niveauId && pointDansPolygone(debut, p.contour))?.id } : {}),
+  };
   return { ...projet, cotes: [...projet.cotes, cote] };
 }
 
@@ -609,7 +636,7 @@ export function ajouterTexte(projet: Projet, position: Point, texte: string, tai
 }
 
 /**
- * Outil Rasoir : coupe un mur en deux au point de distance `d` depuis son début.
+ * Outil Couper : coupe un mur en deux au point de distance `d` depuis son début.
  * Les portes et fenêtres suivent le morceau qui contient leur centre.
  * Renvoie le projet et les identifiants des deux morceaux (ou null si la coupe est trop près d'un bout).
  */
@@ -634,7 +661,7 @@ export function couperMur(projet: Projet, murId: string, d: number): { projet: P
   };
 }
 
-/** Coupe une cote en deux (le Rasoir marche aussi sur les lignes de cote) */
+/** Coupe une cote en deux (l'outil Couper marche aussi sur les lignes de cote) */
 export function couperCote(projet: Projet, coteId: string, p: Point): Projet {
   const c = projet.cotes.find((x) => x.id === coteId);
   if (!c) return projet;

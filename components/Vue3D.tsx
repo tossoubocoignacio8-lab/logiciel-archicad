@@ -25,7 +25,7 @@ type Props = {
   reglages?: Reglages3D;
   onReglages?: (r: Partial<Reglages3D>) => void;
   onSelection: (s: Selection) => void;
-  compact?: boolean; // vue côte à côte avec le plan : commandes réduites
+  actif?: boolean; // false : vue cachée (onglet Plan affiché) ; la scène n'est remise à jour qu'au retour
 };
 
 const REGLAGES_DEFAUT: Reglages3D = { qualite: "auto", coloration: "materiaux", latitude: PORTO_NOVO.latitude, longitude: PORTO_NOVO.longitude, fuseau: PORTO_NOVO.fuseau };
@@ -47,7 +47,7 @@ const aujourdhui = () => {
 const heureTexte = (h: number) => `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
 const virgule = (v: number, d = 1) => v.toFixed(d).replace(".", ",");
 
-export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", accent = "#2563eb", reglages, onReglages, onSelection, compact }: Props) {
+export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", accent = "#2563eb", reglages, onReglages, onSelection, actif = true }: Props) {
   const R = { ...REGLAGES_DEFAUT, ...reglages };
   const conteneur = useRef<HTMLDivElement>(null);
   const etiquette = useRef<HTMLDivElement>(null);
@@ -108,16 +108,26 @@ export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // --- 2. Mise à jour en direct quand le projet change (au plus une reconstruction par image)
-  const premier = useRef(true);
+  // --- 2. Mise à jour en direct quand le projet change (au plus une reconstruction par image).
+  //        Vue cachée : rien n'est recalculé ; au retour sur l'onglet 3D, une seule reconstruction, sans animation.
+  const charge = useRef<{ projet: Projet; coloration: string } | null>(null);
+  const actifAvant = useRef(actif);
   useEffect(() => {
-    if (premier.current) {
-      premier.current = false;
+    if (!charge.current) {
+      charge.current = { projet, coloration: R.coloration };
       return;
     }
-    const id = requestAnimationFrame(() => moteur.current?.charger(projet, { coloration: R.coloration, animer: true }));
+    if (!actif) return;
+    if (charge.current.projet === projet && charge.current.coloration === R.coloration) return;
+    const enDirect = charge.current.coloration === R.coloration && actifAvant.current;
+    charge.current = { projet, coloration: R.coloration };
+    const id = requestAnimationFrame(() => moteur.current?.charger(projet, { coloration: R.coloration, animer: enDirect }));
     return () => cancelAnimationFrame(id);
-  }, [projet, R.coloration]);
+  }, [projet, R.coloration, actif]);
+  useEffect(() => {
+    actifAvant.current = actif;
+    if (actif) moteur.current?.demander();
+  }, [actif]);
 
   // --- Sélection (sans reconstruire la scène)
   useEffect(() => {
@@ -148,8 +158,8 @@ export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", 
 
   // --- Animation de présentation (projet validé)
   useEffect(() => {
-    moteur.current?.setRotationAuto(animation);
-  }, [animation]);
+    moteur.current?.setRotationAuto(animation && actif);
+  }, [animation, actif]);
 
   // --- Informations de performance (rafraîchies quand le panneau des réglages est ouvert)
   useEffect(() => {
@@ -182,12 +192,12 @@ export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", 
   );
 
   return (
-    <div className={`vue3d${compact ? " compacte" : ""}`} data-testid="vue3d">
+    <div className="vue3d" data-testid="vue3d">
       <div ref={conteneur} className="vue3d-toile" />
 
       {/* Vues rapides et visite */}
       <div className="barre3d barre3d-g" role="toolbar" aria-label="Vues rapides">
-        {VUES.filter((v) => !compact || ["iso", "dessus", "recentrer"].includes(v.id)).map((v) => (
+        {VUES.map((v) => (
           <button key={v.id} type="button" title={v.titre} onClick={() => m?.vue(v.id)} data-vue={v.id}>
             {v.nom}
           </button>
@@ -315,7 +325,7 @@ export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", 
       )}
 
       {/* Légende repliable */}
-      {!compact && (
+      {(
         <div className={`legende3d${legende ? " ouverte" : ""}`}>
           <button type="button" onClick={() => setLegende(!legende)} aria-expanded={legende} data-testid="legende-3d">
             Légende {legende ? "▾" : "▸"}
@@ -345,9 +355,7 @@ export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", 
                 : "Cliquez le premier point à mesurer."
             : nomSel
               ? nomSel
-              : compact
-                ? "3D en direct"
-                : "Glisser : tourner · clic droit ou Maj + glisser : déplacer · molette : zoom vers le curseur · clic : sélectionner"}
+              : "Glisser : tourner · clic droit ou Maj + glisser : déplacer · molette : zoom vers le curseur · clic : sélectionner"}
       </div>
       <div ref={etiquette} className="etiquette-mesure" data-testid="mesure-3d" style={{ display: "none" }} />
       {avis && (

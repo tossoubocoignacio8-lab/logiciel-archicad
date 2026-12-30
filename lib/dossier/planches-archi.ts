@@ -9,6 +9,7 @@ import type { Point } from "../modele/schema";
 import { hachuresPolygone, EP, Feuille, fmt, largeurTexte } from "./dessin";
 import { projetDuNiveau } from "./analyse";
 import { dessinerMurs, dessinerPlanNiveau, dessinerOuvertures } from "./plan";
+import { reglagesCotes } from "../cotation";
 import { coupesAutomatiques, dessinerFaces, facesCoupe, facesFacade, materiauxFacade, niveaux, REPERES, type LigneCoupe } from "./elevation";
 import { libelleToiture } from "./toiture";
 import { NORMALE_VOIE } from "./reseaux";
@@ -380,14 +381,14 @@ export function plancheNiveau(ctx: Contexte, niveauId: string, echelle: 50 | 100
     cotes: "detail",
     cotesInterieures: echelle === 50,
     pieces: "complet",
-    alleges: true,
+    alleges: false, // allèges écrites par les cotes d'ouvertures (« FE1 120 × 125, all. 95 »)
     prefixe: `${id}-`,
   });
   dessinerTraitsCoupe(f, ctx.coupes);
   f.nordP(zone.x + 12, zone.y + 14, -(a.projet.repere?.nord ?? 0));
   titreDessin(f, zone.x + zone.w / 2, zone.y + zone.h - 3, titre.replace(/ — 1\/\d+$/, ""), m.brouillon.echelle);
   f.echelleGraphiqueP(zone.x + 6, zone.y + zone.h - 8);
-  f.texteP(zone.x + zone.w - 2, zone.y + 4, `±0,00 = sol fini du ${niveau.nom.toLowerCase()} · HSP = hauteur sous plafond · All. = hauteur d'allège`, 1.9, { ali: "d", col: "#5f6b76" });
+  f.texteP(zone.x + zone.w - 2, zone.y + 4, `Cotes en ${reglagesCotes(a.projet).unite === "cm" ? "centimètres" : "mètres"}, menuiseries en cm (L × H, all. = allège) · ±0,00 = sol fini du rez-de-chaussée · HSP = hauteur sous plafond`, 1.9, { ali: "d", col: "#5f6b76" });
   if (meuble && a.meublesAjoutes) m.brouillon.remarques.push("Mobilier proposé automatiquement (le plan validé n'en comportait pas ou pas dans toutes les pièces).");
   return m.brouillon;
 }
@@ -460,6 +461,26 @@ export function plancheToiture(ctx: Contexte): Brouillon {
   f.cote({ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y0 }, -10, { id: "toit-L" });
   f.cote({ x: b.x0, y: b.y1 }, { x: b.x0, y: b.y0 }, -10, { id: "toit-l" });
   if (toit.debord > 0) f.cote({ x: b.x1, y: (b.y0 + b.y1) / 2 }, { x: mm.x1, y: (b.y0 + b.y1) / 2 }, 0, { attache: false, id: "toit-debord" });
+  // versants : largeur projetée de l'égout au faîtage, dans le sens de la pente, et longueur du rampant
+  if (toit.type !== "terrasse") {
+    toit.pans.forEach((pan, i) => {
+      if (!pan.descente) return;
+      const L = Math.hypot(pan.descente.x, pan.descente.y) || 1;
+      const u = { x: pan.descente.x / L, y: pan.descente.y / L };
+      const proj = pan.pts.map((q) => q.x * u.x + q.y * u.y);
+      const s0 = Math.min(...proj), s1 = Math.max(...proj);
+      if (s1 - s0 < 0.8) return;
+      const c = pan.pts.reduce((acc, q) => ({ x: acc.x + q.x / pan.pts.length, y: acc.y + q.y / pan.pts.length }), { x: 0, y: 0 });
+      const t = c.x * -u.y + c.y * u.x; // position transversale du centre du pan
+      const v = { x: -u.y, y: u.x };
+      const decal = 0.9; // à côté de la flèche de pente
+      const A = { x: u.x * s0 + v.x * (t + decal), y: u.y * s0 + v.y * (t + decal) }, B = { x: u.x * s1 + v.x * (t + decal), y: u.y * s1 + v.y * (t + decal) };
+      f.cote(A, B, 0, { attache: false, id: `toit-versant-${i}`, h: 1.9 });
+      const rampant = (s1 - s0) * Math.sqrt(1 + toit.pente * toit.pente);
+      const q = f.P({ x: (A.x + B.x) / 2 + v.x * 0.6, y: (A.y + B.y) / 2 + v.y * 0.6 });
+      f.texteP(q.x, q.y, `rampant ${fmt(rampant)} m`, 1.7, { ali: "c", halo: true, col: "#2f3a45", id: `toit-rampant-${i}` });
+    });
+  }
   f.nordP(zone.x + 12, zone.y + 14, -(a.projet.repere?.nord ?? 0));
   titreDessin(f, zone.x + (zone.w - 85) / 2, zone.y + zone.h - 3, "Plan de toiture", m.brouillon.echelle);
   const xt = zone.x + zone.w - 82;
@@ -526,8 +547,28 @@ export function plancheFacade(ctx: Contexte, o: Orientation): Brouillon {
   f.cote({ x: xc, y: a.alti.tn }, { x: xc, y: 0 }, -6, { id: `fac-${o}-v0`, h: 1.9 });
   const chF = chaineEtages(a, toit.zArase);
   for (let k = 0; k + 1 < chF.length; k++) f.cote({ x: xc, y: chF[k] }, { x: xc, y: chF[k + 1] }, -6, { id: k ? `fac-${o}-v1-${k}` : `fac-${o}-v1`, h: 1.9 });
-  if (toit.zHaut - toit.zArase > 0.05) f.cote({ x: xc, y: toit.zArase }, { x: xc, y: toit.zHaut }, -6, { id: `fac-${o}-v2`, h: 1.9 });
+  if (toit.zHaut - toit.zArase > 0.05) {
+    // toiture : arase → égout → faîtage (toit en pente), arase → acrotère (terrasse)
+    const zs = toit.type !== "terrasse" && toit.zEgout - toit.zArase > 0.05 && toit.zHaut - toit.zEgout > 0.05 ? [toit.zArase, toit.zEgout, toit.zHaut] : [toit.zArase, toit.zHaut];
+    for (let k = 0; k + 1 < zs.length; k++) f.cote({ x: xc, y: zs[k] }, { x: xc, y: zs[k + 1] }, -6, { id: k ? `fac-${o}-v2-${k}` : `fac-${o}-v2`, h: 1.9 });
+  }
   f.cote({ x: xc, y: a.alti.tn }, { x: xc, y: toit.zHaut }, -13, { id: `fac-${o}-vt`, h: 1.9 });
+  // allèges et linteaux : chaîne verticale sol fini → allège → linteau → plafond, à côté d'une fenêtre par niveau
+  const fenetres = d.faces.filter((fc) => fc.fond === "#e3eef8");
+  const profMin = Math.min(...fenetres.map((fc) => fc.prof));
+  const sols = [...a.niveaux].sort((p, q) => p.altitude - q.altitude);
+  const vues = new Set<string>();
+  for (const fc of fenetres.filter((x) => x.prof <= profMin + 0.6).sort((p, q) => Math.min(...p.pts.map((t) => t[0])) - Math.min(...q.pts.map((t) => t[0])))) {
+    const hs = fc.pts.map((t) => t[0]), zf = fc.pts.map((t) => t[1]);
+    const zb = Math.min(...zf), zt = Math.max(...zf);
+    const niv = [...sols].reverse().find((n) => n.altitude <= zb + 0.01);
+    if (!niv || vues.has(niv.id) || zb - niv.altitude < 0.3) continue;
+    vues.add(niv.id);
+    const x = Math.min(...hs) - 0.25;
+    const plafond = niv.altitude + niv.hauteur;
+    const ch = [niv.altitude, zb, zt, ...(plafond - zt > 0.05 ? [plafond] : [])];
+    for (let k = 0; k + 1 < ch.length; k++) f.cote({ x, y: ch[k] }, { x, y: ch[k + 1] }, 0, { attache: false, id: `fac-${o}-all-${niv.id}-${k}`, h: 1.7 });
+  }
   f.cote({ x: h1, y: a.alti.tn - 0.3 }, { x: h2, y: a.alti.tn - 0.3 }, -4, { id: `fac-${o}-h` });
   // matériaux (étiquettes avec renvois)
   const mats = materiauxFacade(a, toit);
@@ -606,7 +647,11 @@ export function plancheCoupe(ctx: Contexte, c: LigneCoupe): Brouillon {
   f.cote({ x: xc, y: tn }, { x: xc, y: 0 }, -6, { id: `coupe-${c.nom}-v1`, h: 1.9 });
   const chC = chaineEtages(a, toit.zArase);
   for (let k = 0; k + 1 < chC.length; k++) f.cote({ x: xc, y: chC[k] }, { x: xc, y: chC[k + 1] }, -6, { id: k ? `coupe-${c.nom}-v2-${k}` : `coupe-${c.nom}-v2`, h: 1.9 });
-  if (toit.zHaut - toit.zArase > 0.05 && toit.zHaut <= d.zmax + 0.05) f.cote({ x: xc, y: toit.zArase }, { x: xc, y: toit.zHaut }, -6, { id: `coupe-${c.nom}-v3`, h: 1.9 });
+  if (toit.zHaut - toit.zArase > 0.05 && toit.zHaut <= d.zmax + 0.05) {
+    const zs = toit.type !== "terrasse" && toit.zEgout - toit.zArase > 0.05 && toit.zHaut - toit.zEgout > 0.05 ? [toit.zArase, toit.zEgout, toit.zHaut] : [toit.zArase, toit.zHaut];
+    for (let k = 0; k + 1 < zs.length; k++) f.cote({ x: xc, y: zs[k] }, { x: xc, y: zs[k + 1] }, -6, { id: k ? `coupe-${c.nom}-v3-${k}` : `coupe-${c.nom}-v3`, h: 1.9 });
+  }
+  f.cote({ x: xc, y: tn }, { x: xc, y: Math.min(toit.zHaut, d.zmax) }, -13, { id: `coupe-${c.nom}-vt`, h: 1.9 });
   // annotations
   const xt = zone.x + zone.w - 68;
   let y = zone.y + 6;

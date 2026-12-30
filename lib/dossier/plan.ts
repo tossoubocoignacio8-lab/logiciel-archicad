@@ -13,7 +13,9 @@
 
 import type { Mur, Point, Projet } from "../modele/schema";
 import { centrePolygone, coteExterieur, directionMur, morceauxDeMur, ouverturesDuMur, pointSurMur } from "../modele/geometrie";
-import { cotesAutomatiques, cotesPieces } from "../vues/mesures";
+import { coterPlan, reglagesCotes, TOUTES_FAMILLES, AUCUNE_FAMILLE, type Familles } from "../cotation";
+import { cotesSurFeuille } from "../cotation/rendu";
+import { geoEscalier } from "../garde-corps";
 import { couchesDuMur, dimensionsMobilier, empreinteMobilier, formeMobilier, localVersPlan, typeFenetre, typePorte } from "../catalogue";
 import { EP, Feuille, fmt, largeurTexte } from "./dessin";
 import type { Analyse } from "./analyse";
@@ -216,52 +218,39 @@ export function dessinerEtiquettesPieces(f: Feuille, projet: Projet, a: Analyse,
   }
 }
 
-/** Cotes extérieures en chaînes et cotes intérieures des pièces */
-export function dessinerCotes(f: Feuille, projet: Projet, o: OptionsPlan = {}) {
-  if (o.cotes === "aucune") return;
-  const brutes = cotesAutomatiques(projet, { ensemble: true, detail: o.cotes !== "ensemble" });
-  // une chaîne « murs » d'un seul tronçon égal à la cote d'ensemble du même côté fait doublon
-  const xs = brutes.flatMap((c) => [c.p1.x, c.p2.x]), ys = brutes.flatMap((c) => [c.p1.y, c.p2.y]);
-  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const cote = (c: (typeof brutes)[number]) => {
-    const h = Math.abs(c.q1.y - c.q2.y) < 1e-6;
-    return h ? (c.q1.y > cy ? "N" : "S") : c.q1.x > cx ? "E" : "O";
-  };
-  const auto = brutes.filter((c) => {
-    if (c.genre !== "murs") return true;
-    const k = cote(c);
-    const chaine = brutes.filter((d) => d.genre === "murs" && cote(d) === k);
-    const ens = brutes.some((d) => d.genre === "ensemble" && cote(d) === k && Math.abs(d.valeur - c.valeur) < 0.005);
-    return !(chaine.length === 1 && ens);
-  });;
-  const dec = { ouvertures: 7, murs: 13, ensemble: 19 };
-  const h = f.vue.echelle <= 50 ? 2.2 : 1.9;
-  auto.forEach((c, i) => {
-    const u = { x: c.p2.x - c.p1.x, y: c.p2.y - c.p1.y };
-    const L = Math.hypot(u.x, u.y) || 1;
-    const gauche = { x: -u.y / L, y: u.x / L };
-    const cote = (c.q1.x - c.p1.x) * gauche.x + (c.q1.y - c.p1.y) * gauche.y >= 0 ? 1 : -1;
-    f.cote(c.p1, c.p2, cote * dec[c.genre], { h, id: `${o.prefixe ?? ""}cote-${i}`, ep: c.genre === "ensemble" ? EP.fin : undefined });
+/**
+ * Cotes du plan (moteur commun avec l'écran, lib/cotation) :
+ *   "detail"   toutes les familles (3 chaînes extérieures, intérieures, ouvertures, niveaux, HSP, axes, escaliers, pentes, surfaces) ;
+ *   "ensemble" plans techniques : décrochements et cote totale seulement (+ axes si demandé).
+ */
+export function dessinerCotes(f: Feuille, projet: Projet, o: OptionsPlan & { complet?: Projet; axes?: boolean } = {}) {
+  if (o.cotes === "aucune") return null;
+  const complet = o.complet ?? projet;
+  const detail = o.cotes !== "ensemble";
+  const familles: Partial<Familles> = detail
+    ? { ...TOUTES_FAMILLES, interieures: o.cotesInterieures !== false }
+    : { ...AUCUNE_FAMILLE, exterieures: true, axes: !!o.axes, manuelles: true };
+  const r = coterPlan(projet, {
+    mmEnM: 1 / f.k,
+    echelle: f.vue.echelle,
+    reglages: reglagesCotes(complet),
+    familles,
+    complet,
+    chaines: detail ? undefined : ["decrochements", "total"],
+    nomsPieces: o.pieces === "aucun" ? false : { h: f.vue.echelle <= 50 ? 2.8 : 2.2 },
+    prefixe: o.prefixe,
   });
-  // cotes posées par l'utilisateur (outil Cotation)
-  for (const c of projet.cotes) f.cote(c.debut, c.fin, c.decalage * f.k, { h, id: `${o.prefixe ?? ""}cu-${c.id}` });
-  if (o.cotesInterieures) {
-    for (const cp of cotesPieces(projet)) {
-      if (!cp.rectangle || cp.longueur < 1 || cp.largeur < 1) continue;
-      const piece = projet.pieces.find((p) => p.id === cp.pieceId)!;
-      const xs = piece.contour.map((q) => q.x), ys = piece.contour.map((q) => q.y);
-      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-      const ex = (x1 - x0 - cp.longueur) / 2, ey = (y1 - y0 - cp.largeur) / 2;
-      // longueur : ligne sous l'étiquette de la pièce ; largeur : à gauche de l'étiquette (on évite le chevauchement)
-      const c = centrePolygone(piece.contour);
-      const k = f.k;
-      const demiNom = (Math.max(largeurTexte(piece.nom, 2.8, true), largeurTexte("HSP 2,70", 1.9), largeurTexte("00,00 m²", 2.3)) / 2 + 2) / k;
-      const yl = Math.min(y0 + ey + cp.largeur * 0.22, c.y - 11.5 / k);
-      const xl = Math.min(x0 + ex + cp.longueur * 0.2, c.x - demiNom - 1 / k);
-      if (yl > y0 + ey + 0.08)
-      f.cote({ x: x0 + ex, y: yl }, { x: x1 - ex, y: yl }, 0, { h: h * 0.9, attache: false, id: `${o.prefixe ?? ""}ci-x-${cp.pieceId}` });
-      if (xl > x0 + ex + 0.08) f.cote({ x: xl, y: y0 + ey }, { x: xl, y: y1 - ey }, 0, { h: h * 0.9, attache: false, id: `${o.prefixe ?? ""}ci-y-${cp.pieceId}` });
-    }
+  cotesSurFeuille(f, r);
+  return r;
+}
+
+/** Escaliers du niveau : marches (en tirets au-dessus du plan de coupe à 1,10 m) et noyau ; la ligne de foulée est une cote */
+export function dessinerEscaliers(f: Feuille, projet: Projet, complet: Projet) {
+  const niveauId = projet.niveauActif ?? projet.murs[0]?.niveauId;
+  for (const e of (complet.escaliers ?? []).filter((x) => x.niveauId === niveauId)) {
+    const g = geoEscalier(complet, e);
+    for (const m of g.marches) f.poly(m.pts, "murs", EP.tresFin, m.z > 1.11 ? { st: "tirets", col: "#6b737b" } : {});
+    if (g.noyau) f.cercle(g.noyau.c, g.noyau.r, "murs", EP.fin, { fond: "#1f2328" });
   }
 }
 
@@ -276,7 +265,9 @@ export function dessinerPlanNiveau(f: Feuille, projet: Projet, a: Analyse, o: Op
   if (o.meuble) dessinerMobilier(f, projet);
   dessinerMurs(f, projet, o);
   dessinerOuvertures(f, projet, a, o);
-  dessinerEtiquettesPieces(f, projet, a, o);
-  dessinerCotes(f, projet, o);
+  dessinerEscaliers(f, projet, a.projet);
+  // avec les cotes détaillées, surfaces et HSP sont posées par le moteur de cotation (sans chevauchement)
+  dessinerEtiquettesPieces(f, projet, a, o.cotes === "detail" && o.pieces === "complet" ? { ...o, pieces: "nom" } : o);
+  dessinerCotes(f, projet, { ...o, complet: a.projet });
   for (const t of projet.textes) f.texte(t.position, t.texte, Math.max(1.6, t.taille * f.k), { id: `${o.prefixe ?? ""}txt-${t.id}` });
 }

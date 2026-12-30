@@ -111,7 +111,7 @@ export function decrireChangement(avant: Projet, apres: Projet): string {
     return "Projet modifié";
   }
   const murs = diffs.find((d) => d.famille === "murs");
-  // Rasoir : un mur supprimé, deux ajoutés
+  // Outil Couper : un mur supprimé, deux ajoutés
   if (murs && murs.supprimes.length === 1 && murs.ajoutes.length === 2 && diffs.every((d) => d.famille === "murs" || (!d.ajoutes.length && !d.supprimes.length)))
     return "Mur coupé en deux";
   const total = diffs.reduce((s, d) => s + d.ajoutes.length + d.supprimes.length + d.modifies.length, 0);

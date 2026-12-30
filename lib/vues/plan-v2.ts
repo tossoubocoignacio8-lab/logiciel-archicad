@@ -110,7 +110,7 @@ export function dessinerFantome(complet: Projet, niveauId: string, pal: PaletteP
  * Éléments V2 d'un niveau. `vue` = projet réduit au niveau (vueNiveau), `complet` = projet entier
  * (pour les trémies des escaliers du dessous et les garde-corps calculés).
  */
-export function dessinerV2(vue: Projet, complet: Projet, niveauId: string, tailleTexte: number, pal: PalettePlan): string {
+export function dessinerV2(vue: Projet, complet: Projet, niveauId: string, tailleTexte: number, pal: PalettePlan, o: { textesEscaliers?: boolean; pentes?: boolean } = {}): string {
   const parts: string[] = [];
   const trait = 0.015 * pal.epaisseur;
   const doux = melanger(pal.fond, pal.traits, 0.55);
@@ -136,13 +136,14 @@ export function dessinerV2(vue: Projet, complet: Projet, niveauId: string, taill
   // rampes : contour, paliers, flèche de montée et pente
   for (const r of vue.rampes ?? []) {
     const c = calculerRampe(complet, r);
+    const avecPente = o.pentes !== false; // sinon la pente est écrite par le moteur de cotation
     parts.push(`<polygon points="${poly(rectangleSegment(r.debut, r.fin, r.largeur, false))}" fill="${melanger(pal.fond, "#c9b99a", 0.35)}" stroke="${pal.traits}" stroke-width="${n(trait)}"/>`);
     for (const p of c.paliers) parts.push(`<polygon points="${poly(rectangleSegment(p.a, p.b, r.largeur, false))}" fill="${melanger(pal.fond, pal.traits, 0.12)}" stroke="${pal.traits}" stroke-width="${n(trait * 0.7)}"/>`);
     const L = Math.hypot(r.fin.x - r.debut.x, r.fin.y - r.debut.y) || 1;
     const dir = r.zFin >= r.zDebut ? { x: (r.fin.x - r.debut.x) / L, y: (r.fin.y - r.debut.y) / L } : { x: (r.debut.x - r.fin.x) / L, y: (r.debut.y - r.fin.y) / L };
     // la flèche de pente indique le sens de la descente (comme l'écoulement)
     const m = { x: (r.debut.x + r.fin.x) / 2, y: (r.debut.y + r.fin.y) / 2 };
-    parts.push(flechePente(m, { x: -dir.x, y: -dir.y }, c.pente, c.avertissements.some((x) => x.startsWith("Pente")) ? "#c0392b" : pal.texte, tailleTexte, Math.min(L * 0.6, 2)));
+    if (avecPente) parts.push(flechePente(m, { x: -dir.x, y: -dir.y }, c.pente, c.avertissements.some((x) => x.startsWith("Pente")) ? "#c0392b" : pal.texte, tailleTexte, Math.min(L * 0.6, 2)));
   }
 
   // escaliers : marches, ligne de coupe, ligne de foulée avec départ (rond) et flèche
@@ -169,7 +170,7 @@ export function dessinerV2(vue: Projet, complet: Projet, niveauId: string, taill
       parts.push(`<circle cx="${n(f[0].x)}" cy="${n(-f[0].y)}" r="${n(tailleTexte * 0.18)}" fill="${pal.fond}" stroke="${pal.texte}" stroke-width="${n(trait)}"/>`);
     }
     const c = g.marches[Math.floor(g.marches.length / 2)]?.pts;
-    if (c) {
+    if (c && o.textesEscaliers !== false) {
       const m = c.reduce((s, q) => ({ x: s.x + q.x / c.length, y: s.y + q.y / c.length }), { x: 0, y: 0 });
       const ok = !g.avertissements.length;
       parts.push(`<text x="${n(m.x)}" y="${n(-m.y + tailleTexte * 1.4)}" font-size="${n(tailleTexte * 0.62)}" text-anchor="middle" font-family="${POLICE}" fill="${ok ? pal.texteDoux : "#c0392b"}" stroke="${pal.fond}" stroke-width="${n(tailleTexte * 0.12)}" paint-order="stroke">${g.nbContremarches} × ${fmt(g.hauteurMarche * 100, 1)} cm · g ${Math.round(g.giron * 100)}</text>`);
@@ -198,7 +199,7 @@ export function dessinerV2(vue: Projet, complet: Projet, niveauId: string, taill
   }
 
   // flèches de pente des sols extérieurs (balcons, terrasses)
-  for (const f of flechesDalles(vue, niveauId)) parts.push(flechePente(f.p, f.dir, f.pente, pal.texteDoux, tailleTexte * 0.8, 0.9));
+  if (o.pentes !== false) for (const f of flechesDalles(vue, niveauId)) parts.push(flechePente(f.p, f.dir, f.pente, pal.texteDoux, tailleTexte * 0.8, 0.9));
 
   // luminaires : symbole normalisé (cercle barré d'une croix), couleur de la lumière
   for (const l of vue.luminaires ?? []) {

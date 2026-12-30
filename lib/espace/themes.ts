@@ -31,7 +31,20 @@ export const CouleursSchema = z.object({
 export const FORMES = { droit: 0, standard: 8, doux: 14, pilule: 8 } as const;
 export const PAS_GRILLE = [0.05, 0.1, 0.25, 0.5, 1] as const;
 
-export const AFFICHAGE_DEFAUT = { regles: true, repere: true, grille: true, cotesEnsemble: true, cotesDetail: false, cotesPieces: false, guides: true };
+/** Familles de cotes affichées à l'écran (V1.7 : chaque famille s'active séparément dans le menu Affichage) */
+export const COTES_ECRAN_DEFAUT = {
+  exterieures: true,
+  interieures: false,
+  ouvertures: false,
+  niveaux: false,
+  hsp: false,
+  axes: false,
+  escaliers: true,
+  pentes: true,
+  surfaces: true,
+  manuelles: true,
+};
+export const AFFICHAGE_DEFAUT = { regles: true, repere: true, grille: true, guides: true, cotes: COTES_ECRAN_DEFAUT };
 export const VUE3D_DEFAUT = { qualite: "auto" as const, coloration: "materiaux" as const, latitude: 6.4969, longitude: 2.6289, fuseau: 1 };
 
 export const PreferencesSchema = z.object({
@@ -58,10 +71,10 @@ export const PreferencesSchema = z.object({
       regles: z.boolean().default(true),
       repere: z.boolean().default(true),
       grille: z.boolean().default(true),
-      cotesEnsemble: z.boolean().default(true),
-      cotesDetail: z.boolean().default(false),
-      cotesPieces: z.boolean().default(false),
       guides: z.boolean().default(true),
+      cotes: z
+        .object(Object.fromEntries(Object.entries(COTES_ECRAN_DEFAUT).map(([k, v]) => [k, z.boolean().catch(v).default(v)])) as { [K in keyof typeof COTES_ECRAN_DEFAUT]: z.ZodDefault<z.ZodCatch<z.ZodBoolean>> })
+        .default(COTES_ECRAN_DEFAUT),
     })
     .default(AFFICHAGE_DEFAUT),
   /** Exports PNG, SVG et PDF : inclure les cotes, l'échelle et le nord */

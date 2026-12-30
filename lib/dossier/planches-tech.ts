@@ -73,7 +73,7 @@ export function plancheFondations(ctx: Contexte): Brouillon {
     const q = f.P(p.p);
     f.texteP(q.x + 1.6, q.y - 1.6, p.repere, 1.7, { halo: true, id: `fond-${p.repere}` });
   }
-  dessinerCotes(f, pn, { cotes: "ensemble", prefixe: "fond-" });
+  dessinerCotes(f, pn, { cotes: "ensemble", axes: true, complet: a.projet, prefixe: "fond-" });
   // tableau des semelles
   const lignes = [["Repère", "Type", "B (m)", "H (m)", "Long. (m)", "Béton (m³)"]];
   const groupes = new Map<string, { B: number; H: number; L: number; porteur: boolean }>();
@@ -172,7 +172,7 @@ export function plancheStructure(ctx: Contexte): Brouillon {
     f.rectP(q.x - s / 2, q.y - s / 2, s, s, "structure", EP.fin, { fond: "#111111" });
     f.texteP(q.x + s / 2 + 0.6, q.y - s / 2 - 0.5, p.repere, 1.8, { gras: true, halo: true, id: `struct-${p.repere}` });
   }
-  dessinerCotes(f, pn, { cotes: "ensemble", prefixe: "struct-" });
+  dessinerCotes(f, pn, { cotes: "ensemble", axes: true, complet: a.projet, prefixe: "struct-" });
   // nomenclature
   const H = a.alti.hautMurs;
   const lignes = [["Repère", "Élément", "Section (cm)", "Armatures", "Quantité"]];
