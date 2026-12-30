@@ -16,6 +16,11 @@ import type { Mur, Piece, Point, Projet } from "../modele/schema";
 import { centrePolygone, directionMur, longueurMur, ouverturesDuMur, pointDansPolygone, pointSurMur, surfacePolygone } from "../modele/geometrie";
 import { appareils, typeLocal, type Analyse, type Appareil } from "./analyse";
 import { typeLuminaire } from "../catalogue/v2";
+import { amenagementsPlan } from "../parcelle/exterieurs";
+import { surParcelle } from "../parcelle/controles";
+import { regles, MENTION_DEFAUT_IMPLANTATION } from "../regles";
+
+const fr = (v: number) => String(Math.round(v * 100) / 100).replace(".", ",");
 
 // ============================================================================
 // Outils : bords intérieurs d'une pièce, places libres le long des murs
@@ -506,9 +511,17 @@ export function calculerAssainissement(a: Analyse, pl: Plomberie): Assainissemen
     notes.push("Raccordement au réseau public : boîte de branchement en limite de propriété, autorisation du gestionnaire du réseau.");
   } else {
     // fosse entre la façade côté rue et la rue (accès du camion de vidange), sinon sur le côté
-    const u = axeX ? { x: 1, y: 0 } : { x: 0, y: 1 };
+    // V1.8 : sur une vraie parcelle, la fosse et le puisard placés (automatiquement ou à la main) sont repris
+    const places = surParcelle(a.projet) ? amenagementsPlan(a.projet) : [];
+    const fosseP = places.find((x) => x.type === "fosse");
+    const puisardP = places.find((x) => x.type === "puisard");
+    let u = axeX ? { x: 1, y: 0 } : { x: 0, y: 1 };
     let centre = { x: rc.x + nv.x * (1.5 + l / 2), y: rc.y + nv.y * (1.5 + l / 2) };
-    if (!dansParcelle(centre, L / 2 + 0.3)) {
+    if (fosseP) {
+      centre = fosseP.p;
+      const ang = (fosseP.angle * Math.PI) / 180;
+      u = { x: Math.cos(ang), y: Math.sin(ang) };
+    } else if (!dansParcelle(centre, L / 2 + 0.3)) {
       // pas assez de place devant : à côté du bâtiment
       const cote = axeX ? (rc.x - min.x < max.x - rc.x ? -1 : 1) : rc.y - min.y < max.y - rc.y ? -1 : 1;
       centre = axeX ? { x: (cote < 0 ? min.x : max.x) + cote * (1.5 + L / 2), y: rc.y - nv.y * 2 } : { x: rc.x - nv.x * 2, y: (cote < 0 ? min.y : max.y) + cote * (1.5 + L / 2) };
@@ -521,9 +534,14 @@ export function calculerAssainissement(a: Analyse, pl: Plomberie): Assainissemen
       const diametre = a.occupants > 8 ? 2.0 : a.occupants > 5 ? 1.5 : 1.2;
       let pc = { x: sortie.x + u.x * (2.5 + diametre / 2), y: sortie.y + u.y * (2.5 + diametre / 2) };
       if (!dansParcelle(pc, diametre / 2)) pc = { x: centre.x - u.x * (L / 2 + 2.5 + diametre / 2), y: centre.y - u.y * (L / 2 + 2.5 + diametre / 2) };
-      puisard = { centre: pc, diametre, profondeur: 3 };
-      collecteurs.push({ pts: [sortie, pc], diametre: "PVC Ø100" });
-      notes.push("Puisard : à plus de 5 m du bâtiment si possible, à plus de 35 m de tout puits ou forage, fond au-dessus de la nappe.");
+      const D = puisardP ? puisardP.largeur : diametre;
+      if (puisardP) pc = puisardP.p;
+      puisard = { centre: pc, diametre: D, profondeur: 3 };
+      collecteurs.push({ pts: enL(sortie, pc, !axeX), diametre: "PVC Ø100" });
+      const R = regles(a.projet).implantation;
+      notes.push(
+        `Puisard : au moins ${fr(R.puisardBatiment)} m du bâtiment, ${fr(R.puisardLimite)} m des limites et ${fr(R.puisardPuits)} m de tout puits ou forage (${MENTION_DEFAUT_IMPLANTATION.toLowerCase()}), fond au-dessus de la nappe.`,
+      );
     } else {
       const longueur = Math.max(30, pp * 15);
       const n = Math.max(2, Math.ceil(longueur / 15));

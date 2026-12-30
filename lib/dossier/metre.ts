@@ -23,8 +23,10 @@ import { epaisseurStructure, materiauStructure, type Analyse } from "./analyse";
 import type { Structure } from "./structure";
 import type { GeoToiture } from "./toiture";
 import type { Assainissement, Electricite, Plomberie } from "./reseaux";
+import { quantitesExterieurs } from "../parcelle/exterieurs";
+import { surParcelle } from "../parcelle/controles";
 
-export type Lot = "gros-oeuvre" | "toiture" | "menuiserie" | "electricite" | "plomberie" | "finitions";
+export type Lot = "gros-oeuvre" | "toiture" | "menuiserie" | "electricite" | "plomberie" | "finitions" | "exterieurs";
 export const NOMS_LOTS: Record<Lot, string> = {
   "gros-oeuvre": "Gros œuvre",
   toiture: "Toiture",
@@ -32,14 +34,15 @@ export const NOMS_LOTS: Record<Lot, string> = {
   electricite: "Électricité",
   plomberie: "Plomberie et assainissement",
   finitions: "Finitions",
+  exterieurs: "Aménagements extérieurs",
 };
-export const ORDRE_LOTS: Lot[] = ["gros-oeuvre", "toiture", "menuiserie", "electricite", "plomberie", "finitions"];
+export const ORDRE_LOTS: Lot[] = ["gros-oeuvre", "toiture", "menuiserie", "electricite", "plomberie", "finitions", "exterieurs"];
 
 export type Prix = { code: string; lot: Lot; designation: string; unite: string; prix: number };
 export const PRIX_DEFAUT: Prix[] = (prixJSON.elements as Prix[]).map((p) => ({ ...p }));
 export const prixParCode = (code: string) => PRIX_DEFAUT.find((p) => p.code === code);
 
-export type Chapitre = "Terrassements" | "Fondations" | "Maçonnerie" | "Béton armé" | "Acier" | "Toiture" | "Menuiseries" | "Électricité" | "Plomberie" | "Assainissement" | "Enduits" | "Revêtements" | "Peinture";
+export type Chapitre = "Terrassements" | "Fondations" | "Maçonnerie" | "Béton armé" | "Acier" | "Toiture" | "Menuiseries" | "Électricité" | "Plomberie" | "Assainissement" | "Enduits" | "Revêtements" | "Peinture" | "Aménagements extérieurs";
 
 export type LigneMetre = { chapitre: Chapitre; code: string; designation: string; unite: string; quantite: number; detail: string };
 
@@ -349,6 +352,9 @@ export function calculerMetre(a: Analyse, st: Structure, toit: GeoToiture, elec:
   L("Peinture", "FI-PEINT-INT", Math.max(0, enduitInt - faience) + plafonds, "murs (hors faïence) et plafonds");
   L("Peinture", "FI-PEINT-EXT", enduitExt, "façades");
 
+  // ---------------- Aménagements extérieurs (V1.8 : projet sur une parcelle)
+  if (surParcelle(projet)) for (const x of quantitesExterieurs(projet)) L("Aménagements extérieurs", x.code, x.quantite, x.detail, x.designation, x.unite);
+
   return {
     lignes,
     murs: { brut: r2(brut), ouvertures: r2(ouv), beton: r2(betonMur), net: r2(brut - ouv - betonMur), cloisons: r2(cloisons), blocs, nomBloc },
@@ -417,7 +423,8 @@ export function calculerDevis(
   fin.setUTCMonth(fin.getUTCMonth() + validiteMois);
   const utilises = [...new Set(lignes.map((l) => l.code))].map((c) => bord.get(c)).filter((x): x is NonNullable<typeof x> => Boolean(x));
   const prix = etatPrix(utilises, date, o.alerteMois ?? 6);
-  const sousTotaux = ORDRE_LOTS.map((lot) => ({ lot, nom: NOMS_LOTS[lot], montant: lignes.filter((l) => l.lot === lot).reduce((s, l) => s + l.montant, 0) }));
+  // le lot « Aménagements extérieurs » n'apparaît que s'il a des lignes (projet sur une parcelle)
+  const sousTotaux = ORDRE_LOTS.filter((lot) => lot !== "exterieurs" || lignes.some((l) => l.lot === lot)).map((lot) => ({ lot, nom: NOMS_LOTS[lot], montant: lignes.filter((l) => l.lot === lot).reduce((s, l) => s + l.montant, 0) }));
   const total = sousTotaux.reduce((s, l) => s + l.montant, 0);
   const imprevus = Math.round(total * 0.1);
   return { lignes, sousTotaux, total, imprevus, totalGeneral: total + imprevus, date, validiteMois, finValidite: fin.toISOString().slice(0, 10), indice: o.indice ?? "A", prix };

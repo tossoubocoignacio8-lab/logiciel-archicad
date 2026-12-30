@@ -16,6 +16,10 @@ import { niveauRDC } from "../niveaux";
 import { empreinteNiveau } from "../niveaux";
 import { dilater, pointDansPoly, type Poly } from "../geo/polygones";
 import { centrePolygone } from "../modele/geometrie";
+import { altitudeParcelle, coteVoiePlan, parcellePlan, penteParcelle, voiePrincipale } from "../parcelle/geometrie";
+
+/** V1.8 : la parcelle a-t-elle des altitudes aux bornes (terrain en pente) ? */
+export const reliefParcelle = (projet: Projet) => (projet.terrain?.bornes ?? []).filter((b) => typeof b.z === "number").length >= 3;
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -39,6 +43,21 @@ export function boiteBatiment(projet: Projet): Boite | null {
 
 /** Terrain complété : valeurs saisies, sinon une parcelle qui entoure le bâtiment (recul côté rue) */
 export function terrainComplet(projet: Projet, boite: Boite | null = boiteBatiment(projet)): Terrain & { origine: Point } {
+  // V1.8 : parcelle réelle (bornes) — boîte englobante dans le plan, côté de la voie principale
+  if (projet.terrain?.bornes && projet.terrain.bornes.length >= 3) {
+    const pp = parcellePlan(projet);
+    const base = TerrainSchema.parse(projet.terrain);
+    const b1 = pp.bornes[0];
+    return {
+      ...base,
+      origine: { x: r2(pp.boite.min.x), y: r2(pp.boite.min.y) },
+      largeur: Math.max(3, r2(pp.boite.max.x - pp.boite.min.x)),
+      profondeur: Math.max(3, r2(pp.boite.max.y - pp.boite.min.y)),
+      voie: coteVoiePlan(pp),
+      nomVoie: base.nomVoie || voiePrincipale(pp)?.nomVoie || "",
+      reference: base.reference ?? { nom: b1.nom, x: b1.p.x, y: b1.p.y },
+    };
+  }
   const b = boite ?? { min: { x: 0, y: 0 }, max: { x: 10, y: 8 } };
   const w = b.max.x - b.min.x, h = b.max.y - b.min.y;
   const base = TerrainSchema.parse(projet.terrain ?? {});
@@ -65,6 +84,11 @@ export function terrainComplet(projet: Projet, boite: Boite | null = boiteBatime
 export function altitudeTerrain(projet: Projet, t: Terrain & { origine: Point }, p: Point): number {
   const R = regles(projet);
   const base = t.altitudeTN ?? R.niveaux.altitudeTerrainNaturel;
+  // V1.8 : altitudes saisies aux bornes de la parcelle
+  if (projet.terrain?.bornes && projet.terrain.bornes.length >= 3) {
+    const z = altitudeParcelle(parcellePlan(projet), p);
+    if (z !== null) return z;
+  }
   const a = t.altitudes;
   if (!a) return base;
   const u = Math.max(0, Math.min(1, (p.x - t.origine.x) / t.largeur));
@@ -143,12 +167,14 @@ export function terrassement(projet: Projet): Terrassement {
     return Math.max(z0, zP - d * k);
   };
   let deblai = 0, remblai = 0, talus = 0;
+  const contourParcelle = projet.terrain?.bornes?.length ? parcellePlan(projet).contour : null;
   if (plateforme.length) {
     const pas = 0.5;
     const o = t.origine;
     for (let x = o.x + pas / 2; x < o.x + t.largeur; x += pas)
       for (let y = o.y + pas / 2; y < o.y + t.profondeur; y += pas) {
         const p = { x, y };
+        if (contourParcelle && !pointDansPoly(p, { contour: contourParcelle, trous: [] })) continue;
         const dz = altitude(p) - tn(p);
         if (dz < 0) deblai -= dz * pas * pas;
         else remblai += dz * pas * pas;
@@ -174,7 +200,7 @@ export function terrassement(projet: Projet): Terrassement {
     remblai: r2(remblai),
     surfaceTalus: r2(talus),
     soutenements,
-    penteTerrain: penteTerrain(t),
+    penteTerrain: projet.terrain?.bornes?.length ? penteParcelle(parcellePlan(projet)) : penteTerrain(t),
     altitude,
     terrainNaturel: tn,
   };

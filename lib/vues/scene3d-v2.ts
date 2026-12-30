@@ -399,6 +399,27 @@ export function toitures3D(projet: Projet, couleurDe: (couleur: string) => strin
 // ============================================================================
 
 /** Terrain incliné (grille) si des altitudes sont saisies ; null sinon */
+/** Altitude du terrain fini (plateforme autour du bâtiment, talus, puis terrain naturel) — aussi pour la parcelle V1.8 */
+export function altitudeFinie(projet: Projet): (x: number, y: number) => number {
+  const t0 = projet.terrain ?? {};
+  const boite = boiteBatiment(projet);
+  const t = terrainComplet(projet, boite);
+  const R = regles(projet);
+  const zPlate = -R.pentes.seuilExterieur;
+  const bat = boite ? { x0: boite.min.x - 1, x1: boite.max.x + 1, y0: boite.min.y - 1, y1: boite.max.y + 1 } : null;
+  const talus = Math.max(0.2, R.pentes.talusPente);
+  return (x: number, y: number) => {
+    const zn = altitudeTerrain(projet, t, { x, y });
+    if (!bat) return zn;
+    const dx = Math.max(bat.x0 - x, 0, x - bat.x1), dy = Math.max(bat.y0 - y, 0, y - bat.y1);
+    const d = Math.hypot(dx, dy);
+    if (d === 0) return zPlate;
+    if ((t0 as { soutenement?: boolean }).soutenement) return zn;
+    const zt = zPlate + Math.sign(zn - zPlate) * d * talus;
+    return Math.abs(zn - zPlate) <= d * talus ? zn : zt;
+  };
+}
+
 export function terrain3D(projet: Projet): { geo: THREE.BufferGeometry; murs: THREE.BufferGeometry[] } | null {
   const t0 = projet.terrain;
   if (!t0?.altitudes && t0?.altitudeTN === undefined) return null;

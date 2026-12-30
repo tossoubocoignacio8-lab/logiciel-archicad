@@ -13,6 +13,7 @@ import { materiauStructure, nomMateriau, projetDuNiveau } from "./analyse";
 import { bande, dessinerCotes, dessinerEtiquettesPieces, dessinerMobilier, dessinerMurs, dessinerOuvertures, dessinerPlanNiveau } from "./plan";
 import { NOMS_ELEC, type GenreElec } from "./reseaux";
 import { dessinerParcelle } from "./planches-archi";
+import { repereDe } from "../vues/mesures";
 import { blocTexte, legende, mettreEnPage, pageSimple, placer, titreDessin, type Brouillon, type Contexte } from "./contexte";
 
 const VIOLET = "#7b3fa0", BLEU = "#1565c0", ROUGE = "#c62828", VERT = "#2e7d32", BRUN = "#6d4c41";
@@ -28,7 +29,7 @@ function misePlan(ctx: Contexte, id: string, titre: string, categorie: "techniqu
   }
   const m = mettreEnPage(ctx, { id, titre, categorie, indicatif, w: max.x - min.x, h: max.y - min.y, echelles: [100, 50, 200], reserve: 14, reserveDroite: panneau, reserveBas: 12 });
   placer(m.f, min, max, m.zone.x, m.zone.y, m.zone.w - panneau, m.zone.h - 12);
-  m.f.nordP(m.zone.x + 12, m.zone.y + 14, -(ctx.a.projet.repere?.nord ?? 0));
+  m.f.nordP(m.zone.x + 12, m.zone.y + 14, repereDe(ctx.a.projet).nord);
   titreDessin(m.f, m.zone.x + (m.zone.w - panneau) / 2, m.zone.y + m.zone.h - 3, titre, m.brouillon.echelle);
   m.f.echelleGraphiqueP(m.zone.x + 6, m.zone.y + m.zone.h - 8);
   return { ...m, xp: m.zone.x + m.zone.w - panneau + 4, wp: panneau - 6 };
@@ -476,7 +477,7 @@ export function plancheAssainissement(ctx: Contexte): Brouillon {
   }
   lignes.push(["Regards", `${ass.regards.length} regards 40 × 40`, "Aux sorties et changements de direction"]);
   lignes.push(["Collecteurs", "PVC Ø100, pente 2 %", "Enterrés à 0,40 m minimum"]);
-  f.nordP(zone.x + 12, zone.y + 14, -(a.projet.repere?.nord ?? 0));
+  f.nordP(zone.x + 12, zone.y + 14, repereDe(a.projet).nord);
   titreDessin(f, zone.x + (zone.w - 108) / 2, zone.y + zone.h - 3, "Plan d'assainissement", m.brouillon.echelle);
   f.echelleGraphiqueP(zone.x + 6, zone.y + zone.h - 8);
   const xp = zone.x + zone.w - 104;

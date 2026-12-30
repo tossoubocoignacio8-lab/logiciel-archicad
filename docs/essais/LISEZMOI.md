@@ -131,3 +131,25 @@ Les trois variantes de chaque cas sont dans la tolérance (−5 % à +10 %), ave
 ![Bloc Surfaces du rapport pour une maison R+1 de 120 m²](2026-12-19-bilan-surfaces-r1-120m2.png)
 
 ![Capacité restante aujourd'hui (page État des IA, serveur de test)](2026-12-19-capacite-restante.png)
+
+## V1.8 — Projet sur une vraie parcelle (30 décembre 2026)
+
+Six parcelles types testées par `tests/parcelle.ts` : 20 × 25 m (500 m²), 15 × 20 m (300 m²), parcelle d'angle avec deux
+voies et un arbre gardé, trapèze irrégulier saisi par les coordonnées des bornes (repère du géomètre), parcelle en pente
+de 6 %, parcelle trop petite (18 × 20 m pour 150 m² de plain-pied : trois solutions proposées, chacune implantée sans
+erreur). Pour chacune : maison entièrement dans la zone constructible, entrée côté voie, distances de la fosse et du
+puisard respectées, surface dans la tolérance, aucune erreur au rapport.
+
+![Saisie de la parcelle (onglet Ma parcelle)](v1.8-saisie-parcelle.png)
+
+![Maison conçue et implantée : zone constructible, distances aux limites en direct](v1.8-maison-implantee-plan2d.png)
+
+![Variantes d'implantation sans nouvel appel à l'IA](v1.8-variantes-implantation.png)
+
+![3D : parcelle, voie, clôture, portail, aménagements](v1.8-3d-cloture-amenagements.png)
+
+![Plan de situation (parcelle d'angle)](v1.8-plan-de-situation.png)
+
+![Plan de masse : bornes, limites cotées, reculs, tableau des surfaces](v1.8-plan-de-masse.png)
+
+![Plan d'implantation : coordonnées des angles dans le repère du géomètre, rattachement aux bornes](v1.8-plan-implantation-piquetage.png)

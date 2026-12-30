@@ -100,5 +100,24 @@
     "circulationsMax": 15,
     "couloirLargeurMin": 0.9,
     "couloirLargeurMax": 1.2
+  },
+  "implantation": {
+    "_commentaire": "Valeurs par défaut — à vérifier auprès de la mairie ou du règlement du lotissement. Elles varient selon la commune et le lotissement : ce ne sont PAS des valeurs officielles pour le Bénin. Remplacez-les par les règles de votre commune dans « Ma parcelle → Règles d'implantation ».",
+    "reculVoie": 5,
+    "reculVoieSecondaire": 3,
+    "reculLimites": 3,
+    "constructionEnLimite": 1,
+    "cesMax": 60,
+    "hauteurMax": 12,
+    "niveauxMax": 3,
+    "fosseLimite": 1.5,
+    "fosseBatiment": 1.5,
+    "fossePuits": 15,
+    "puisardLimite": 1.5,
+    "puisardBatiment": 3,
+    "puisardPuits": 15,
+    "vidangeMax": 10,
+    "margeArbre": 1,
+    "margeExistant": 2
   }
 }

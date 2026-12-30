@@ -12,7 +12,7 @@ import { garderRouteIA } from "@/lib/securite";
 import { genererProjet, messageErreur } from "@/lib/ia/moteur";
 import { fournisseursActifs, REGLAGES } from "@/lib/ia/config";
 import { utilisateurDe } from "@/lib/ia/suivi";
-import { FAMILLES, ProjetSchema, type Famille } from "@/lib/modele/schema";
+import { FAMILLES, ProjetSchema, TerrainSchema, type Famille } from "@/lib/modele/schema";
 
 // Laisse jusqu'à 300 secondes : relais entre fournisseurs (45 s max chacun en conception, 20 s en retouche) puis un tour de correction.
 // Possible sur l'offre gratuite de Vercel grâce à « Fluid compute » (activé par défaut).
@@ -28,6 +28,8 @@ const RequeteSchema = z.object({
     .object({ famille: z.enum(FAMILLES as [Famille, ...Famille[]]), id: z.string() })
     .nullable()
     .optional(),
+  // V1.8 : la parcelle saisie dans « Ma parcelle » (bornes, limites, nord, existants…) et les règles de la commune
+  parcelle: z.object({ terrain: TerrainSchema, regles: z.record(z.string(), z.number()).optional() }).optional(),
 });
 
 export async function POST(requete: Request) {
@@ -53,8 +55,8 @@ export async function POST(requete: Request) {
     const resultat = await genererProjet(lu.data, utilisateurDe(requete));
     return Response.json(resultat);
   } catch (e) {
-    const { code, message, statut, detail, retourVers } = messageErreur(e);
-    return Response.json({ code, erreur: message, detail, retourVers }, { status: statut });
+    const { code, message, statut, detail, retourVers, donnees } = messageErreur(e);
+    return Response.json({ code, erreur: message, detail, retourVers, donnees }, { status: statut });
   }
 }
 

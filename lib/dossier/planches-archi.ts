@@ -15,6 +15,9 @@ import { libelleToiture } from "./toiture";
 import { NORMALE_VOIE } from "./reseaux";
 import { blocTexte, legende, mettreEnPage, placer, titreDessin, type Brouillon, type Contexte } from "./contexte";
 import type { Orientation } from "../vues/elevations";
+import { surParcelle } from "../parcelle/controles";
+import { dessinerParcelleReelle, plancheImplantationParcelle, plancheMasseParcelle, plancheSituationParcelle } from "./planches-parcelle";
+import { repereDe } from "../vues/mesures";
 
 const NOMS_ORIENT: Record<Orientation, string> = { nord: "Nord", sud: "Sud", est: "Est", ouest: "Ouest" };
 
@@ -42,6 +45,7 @@ export function dessinerTraitsCoupe(f: Feuille, coupes: LigneCoupe[]) {
 // ============================================================================
 
 export function plancheSituation(ctx: Contexte): Brouillon {
+  if (surParcelle(ctx.a.projet)) return plancheSituationParcelle(ctx); // V1.8 : vraie parcelle
   const { a } = ctx;
   const T = a.terrain;
   const autour = 60;
@@ -87,7 +91,7 @@ export function plancheSituation(ctx: Contexte): Brouillon {
   f.ligneP(pc.x, pc.y, pc.x + 18, pc.y - 14, "textes", EP.fin);
   f.texteP(pc.x + 19, pc.y - 15, "TERRAIN DU PROJET", 2.8, { gras: true, col: "#b3261e" });
   // nord, échelle
-  f.nordP(zone.x + 12, zone.y + 14, -(a.projet.repere?.nord ?? 0));
+  f.nordP(zone.x + 12, zone.y + 14, repereDe(a.projet).nord);
   f.echelleGraphiqueP(zone.x + 6, zone.y + zone.h - 10);
   // panneau d'informations
   const x = zone.x + zone.w - 104;
@@ -148,6 +152,10 @@ function portail(ctx: Contexte): { a: Point; b: Point } {
 
 /** Parcelle, clôture, portail, voie et reculs (plans de masse et d'assainissement) */
 export function dessinerParcelle(f: Feuille, ctx: Contexte, o: { cotes?: boolean; reculs?: boolean; voie?: boolean } = {}) {
+  if (surParcelle(ctx.a.projet)) {
+    dessinerParcelleReelle(f, ctx, o); // V1.8 : vraie parcelle
+    return;
+  }
   const T = ctx.a.terrain;
   const P = rectParcelle(ctx);
   const coins = [{ x: P.x0, y: P.y0 }, { x: P.x1, y: P.y0 }, { x: P.x1, y: P.y1 }, { x: P.x0, y: P.y1 }];
@@ -209,6 +217,7 @@ export function dessinerParcelle(f: Feuille, ctx: Contexte, o: { cotes?: boolean
 }
 
 export function plancheMasse(ctx: Contexte): Brouillon {
+  if (surParcelle(ctx.a.projet)) return plancheMasseParcelle(ctx); // V1.8 : vraie parcelle
   const { a, toit } = ctx;
   const T = a.terrain;
   const P = rectParcelle(ctx);
@@ -247,7 +256,7 @@ export function plancheMasse(ctx: Contexte): Brouillon {
   f.niveauP(cb.x - 6, cb.y + 8, 0, "sol fini RDC", "d");
   const cour = f.P({ x: P.x0 + 1.5, y: P.y0 + 2 });
   f.niveauP(cour.x, cour.y, a.alti.tn, "terrain naturel", "d");
-  f.nordP(zone.x + 12, zone.y + 14, -(a.projet.repere?.nord ?? 0));
+  f.nordP(zone.x + 12, zone.y + 14, repereDe(a.projet).nord);
   titreDessin(f, zone.x + (zone.w - 95) / 2, zone.y + zone.h - 3, "Plan de masse", m.brouillon.echelle);
   f.echelleGraphiqueP(zone.x + 6, zone.y + zone.h - 8);
   // tableau des surfaces
@@ -282,6 +291,7 @@ export function plancheMasse(ctx: Contexte): Brouillon {
 // ============================================================================
 
 export function plancheImplantation(ctx: Contexte): Brouillon {
+  if (surParcelle(ctx.a.projet)) return plancheImplantationParcelle(ctx); // V1.8 : vraie parcelle
   const { a } = ctx;
   const T = a.terrain;
   const ref = T.reference;
@@ -336,7 +346,7 @@ export function plancheImplantation(ctx: Contexte): Brouillon {
   f.cote({ x: min.x - 1.2, y: ref.y }, { x: min.x - 1.2, y: min.y }, 0, { attache: false, id: "impl-dy" });
   f.cote({ x: min.x, y: max.y }, { x: max.x, y: max.y }, 8, { id: "impl-L" });
   f.cote({ x: max.x, y: max.y }, { x: max.x, y: min.y }, 8, { id: "impl-l" });
-  f.nordP(zone.x + 12, zone.y + 14, -(a.projet.repere?.nord ?? 0));
+  f.nordP(zone.x + 12, zone.y + 14, repereDe(a.projet).nord);
   titreDessin(f, zone.x + (zone.w - 115) / 2, zone.y + zone.h - 3, "Plan d'implantation", m.brouillon.echelle);
   // tableau des coordonnées
   const rel = (p: Point) => ({ x: p.x - ref.x, y: p.y - ref.y });
@@ -385,7 +395,7 @@ export function plancheNiveau(ctx: Contexte, niveauId: string, echelle: 50 | 100
     prefixe: `${id}-`,
   });
   dessinerTraitsCoupe(f, ctx.coupes);
-  f.nordP(zone.x + 12, zone.y + 14, -(a.projet.repere?.nord ?? 0));
+  f.nordP(zone.x + 12, zone.y + 14, repereDe(a.projet).nord);
   titreDessin(f, zone.x + zone.w / 2, zone.y + zone.h - 3, titre.replace(/ — 1\/\d+$/, ""), m.brouillon.echelle);
   f.echelleGraphiqueP(zone.x + 6, zone.y + zone.h - 8);
   f.texteP(zone.x + zone.w - 2, zone.y + 4, `Cotes en ${reglagesCotes(a.projet).unite === "cm" ? "centimètres" : "mètres"}, menuiseries en cm (L × H, all. = allège) · ±0,00 = sol fini du rez-de-chaussée · HSP = hauteur sous plafond`, 1.9, { ali: "d", col: "#5f6b76" });
@@ -481,7 +491,7 @@ export function plancheToiture(ctx: Contexte): Brouillon {
       f.texteP(q.x, q.y, `rampant ${fmt(rampant)} m`, 1.7, { ali: "c", halo: true, col: "#2f3a45", id: `toit-rampant-${i}` });
     });
   }
-  f.nordP(zone.x + 12, zone.y + 14, -(a.projet.repere?.nord ?? 0));
+  f.nordP(zone.x + 12, zone.y + 14, repereDe(a.projet).nord);
   titreDessin(f, zone.x + (zone.w - 85) / 2, zone.y + zone.h - 3, "Plan de toiture", m.brouillon.echelle);
   const xt = zone.x + zone.w - 82;
   let y = zone.y + 4;

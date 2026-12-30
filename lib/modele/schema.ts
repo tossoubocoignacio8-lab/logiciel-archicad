@@ -273,6 +273,52 @@ export const MeublePersoSchema = z.object({
 });
 
 
+// V1.8 — parcelle réelle : bornes, côtés, éléments existants, aménagements extérieurs
+const Grand = z.coerce.number().min(-10_000_000).max(10_000_000); // coordonnées de géomètre (ex. UTM)
+export const BorneSchema = z.object({ nom: z.string().max(12).default(""), x: Grand, y: Grand, z: z.coerce.number().min(-500).max(9000).optional().catch(undefined) });
+export const TYPES_LIMITE = ["voie", "mitoyen", "libre"] as const;
+export const LimiteSchema = z.object({
+  type: z.enum(TYPES_LIMITE).catch("mitoyen").default("mitoyen"),
+  largeurVoie: metres(8, 2, 80).catch(8),
+  rang: z.enum(["principale", "secondaire"]).catch("principale").default("principale"),
+  nomVoie: z.string().max(80).default(""),
+  enLimite: z.boolean().default(false), // on peut construire en limite de ce côté (mitoyen)
+});
+export const TYPES_EXISTANT = ["arbre", "construction", "puits", "poteau", "eau", "electricite", "servitude"] as const;
+export const ExistantSchema = z.object({
+  id: Id,
+  type: z.enum(TYPES_EXISTANT),
+  nom: z.string().max(60).default(""),
+  x: Grand,
+  y: Grand,
+  rayon: metres(2.5, 0.1, 30).catch(2.5), // arbre : rayon de la couronne ; puits : rayon de la margelle
+  largeur: metres(4, 0.2, 100).catch(4), // construction, servitude (largeur du passage)
+  profondeur: metres(4, 0.2, 100).catch(4),
+  rotation: z.coerce.number().min(-360).max(360).catch(0).default(0),
+  garder: z.boolean().default(true), // arbre à garder, construction conservée (sinon à démolir)
+  hauteur: metres(3, 0.5, 40).catch(3),
+  // servitude de passage : axe de bout en bout
+  x2: Grand.optional().catch(undefined),
+  y2: Grand.optional().catch(undefined),
+});
+export const TYPES_AMENAGEMENT = ["portail", "portillon", "allee", "stationnement", "cour", "terrasse", "fosse", "puisard", "jardin"] as const;
+export const AmenagementSchema = z.object({
+  id: Id,
+  type: z.enum(TYPES_AMENAGEMENT),
+  catalogueId: z.string().max(60).optional().catch(undefined),
+  x: Grand, // centre (repère du géomètre)
+  y: Grand,
+  largeur: metres(3, 0.1, 200).catch(3), // le long de l'axe de l'objet
+  profondeur: metres(3, 0.1, 200).catch(3),
+  rotation: z.coerce.number().min(-360).max(360).catch(0).default(0), // ° dans le repère du géomètre
+  places: z.coerce.number().int().min(0).max(10).optional().catch(undefined),
+  // allée : tracé (repère du géomètre)
+  points: z.array(z.object({ x: Grand, y: Grand })).max(20).optional().catch(undefined),
+  // fosse : volume utile ; puisard : profondeur
+  volume: z.coerce.number().min(0.5).max(60).optional().catch(undefined),
+  auto: z.boolean().default(true), // placé automatiquement (recalculé à chaque implantation)
+});
+
 /**
  * Terrain (parcelle) — sert au plan de situation, au plan de masse et au plan d'implantation.
  * `origine` = angle sud-ouest de la parcelle dans le repère du plan (m). S'il est absent, la parcelle
@@ -300,6 +346,28 @@ export const TerrainSchema = z.object({
   // terrain en pente : altitudes du terrain naturel aux 4 angles de la parcelle (m, par rapport au ±0,00)
   altitudes: z.object({ so: z.coerce.number(), se: z.coerce.number(), ne: z.coerce.number(), no: z.coerce.number() }).optional(),
   soutenement: z.boolean().default(false), // murs de soutènement au lieu de talus
+  // ---------------------------------------------------------------------------
+  // V1.8 — PARCELLE RÉELLE (« Ma parcelle »). Quand `bornes` est présent, la parcelle est un polygone :
+  //   - `bornes` : sommets dans le repère du géomètre (X, Y en m ; altitudes `z` facultatives) ;
+  //   - `limites[i]` : nature du côté bornes[i] → bornes[i+1] (voie, mitoyen, libre) ;
+  //   - `implantation` : position de la borne 1 dans le plan et rotation (°, sens trigonométrique) ;
+  //   - `nord` : angle (°, sens horaire) entre l'axe Y du géomètre et le nord vrai ;
+  //   - `existants` et `amenagements` : dans le repère du géomètre (ils suivent la parcelle).
+  // `largeur`, `profondeur`, `origine` et `voie` sont alors recalculés (voir lib/parcelle).
+  saisie: z.enum(["rectangle", "polygone", "bornes", "dxf"]).catch("rectangle").default("rectangle"),
+  bornes: z.array(BorneSchema).min(3).max(60).optional().catch(undefined),
+  limites: z.array(LimiteSchema).max(60).optional().catch(undefined),
+  cotesPolygone: z.array(z.object({ longueur: z.coerce.number().min(0.1).max(2000), angle: z.coerce.number().min(1).max(359) })).max(60).optional().catch(undefined),
+  implantation: z.object({ x: z.coerce.number().min(-1000).max(1000), y: z.coerce.number().min(-1000).max(1000), rotation: z.coerce.number().min(-360).max(360).default(0) }).optional().catch(undefined),
+  nord: z.coerce.number().min(-360).max(360).catch(0).default(0),
+  existants: z.array(ExistantSchema).max(80).default([]).catch([]),
+  amenagements: z.array(AmenagementSchema).max(80).default([]).catch([]),
+  clotureHauteur: metres(2, 0.5, 4).catch(2),
+  clotureMateriau: z.enum(["parpaing-enduit", "claustra", "grillage"]).catch("parpaing-enduit").default("parpaing-enduit"),
+  places: z.coerce.number().int().min(0).max(10).catch(1).default(1), // places de stationnement
+  orientationSejour: z.enum(["auto", "nord", "sud", "est", "ouest"]).catch("auto").default("auto"), // orientation préférée des pièces de jour
+  voisins3D: z.boolean().default(false), // volumes voisins simplifiés en 3D
+  variante: z.enum(["devant", "centre", "fond", "limite"]).catch("devant").default("devant"), // variante d'implantation retenue
 });
 
 /**
@@ -535,6 +603,10 @@ export type Proposition = z.infer<typeof PropositionSchema>;
 export type MessageDiscussion = z.infer<typeof MessageDiscussionSchema>;
 export type MeublePerso = z.infer<typeof MeublePersoSchema>;
 export type Terrain = z.infer<typeof TerrainSchema>;
+export type Borne = z.infer<typeof BorneSchema>;
+export type Limite = z.infer<typeof LimiteSchema>;
+export type Existant = z.infer<typeof ExistantSchema>;
+export type Amenagement = z.infer<typeof AmenagementSchema>;
 export type Toiture = z.infer<typeof ToitureSchema>;
 export type ReglagesDossier = z.infer<typeof DossierSchema>;
 export type ZoneToiture = z.infer<typeof ZoneToitureSchema>;

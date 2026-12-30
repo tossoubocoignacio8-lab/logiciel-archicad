@@ -2147,3 +2147,256 @@ details.regles summary { cursor: pointer; font-weight: 600; }
 .liste-versions { margin: 4px 0; padding-left: 16px; font-size: 0.88em; display: flex; flex-direction: column; gap: 2px; }
 .bordereau-etat { white-space: nowrap; width: 1%; }
 .prix-enregistre { color: var(--succes, #1e7a3c); font-size: 0.85em; font-weight: 600; }
+
+/* ---------- V1.8 : Ma parcelle ---------- */
+.colonne-parcelle {
+  width: 400px;
+}
+.panneau-parcelle {
+  padding: var(--e3);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.92em;
+}
+.panneau-parcelle h2 {
+  margin: 0;
+  font-size: 1.12em;
+}
+.panneau-parcelle h4 {
+  margin: 10px 0 4px;
+  font-size: 0.95em;
+}
+.panneau-parcelle .aide {
+  margin: 2px 0;
+  color: var(--texte-doux);
+  font-size: 0.92em;
+}
+.panneau-parcelle .aide.alerte,
+.mention-defaut {
+  color: var(--alerte-texte);
+  background: var(--alerte-fond);
+  border-radius: var(--rayon-petit);
+  padding: 6px 8px;
+}
+.parcelle-section {
+  border: var(--bordure-largeur) solid var(--bordure);
+  border-radius: var(--rayon-petit);
+}
+.parcelle-titre {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  font-weight: 600;
+  padding: 8px 10px;
+  cursor: pointer;
+  color: var(--texte);
+}
+.parcelle-contenu {
+  padding: 4px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.choix-saisie {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.choix-saisie button {
+  border: var(--bordure-largeur) solid var(--bordure-forte);
+  background: var(--panneau);
+  border-radius: var(--rayon-petit);
+  padding: 4px 8px;
+  cursor: pointer;
+  color: var(--texte);
+}
+.choix-saisie button.actif {
+  background: var(--accent);
+  color: var(--sur-accent);
+  border-color: var(--accent);
+}
+.grille-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  align-items: end;
+}
+.tableau-saisie {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+}
+.tableau-saisie th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--texte-doux);
+  padding: 2px 3px;
+}
+.tableau-saisie td {
+  padding: 2px 3px;
+  vertical-align: middle;
+}
+.tableau-saisie input,
+.tableau-saisie select,
+.ligne-existant input,
+.details-cote input {
+  width: 100%;
+  min-width: 52px;
+  max-width: 110px;
+  padding: 3px 5px;
+  border: 1px solid var(--bordure-forte);
+  border-radius: 4px;
+  font: inherit;
+}
+.details-cote {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.details-cote input {
+  width: 52px;
+}
+.tableau-cotes .recul {
+  display: block;
+  color: var(--texte-doux);
+  font-size: 0.9em;
+}
+.cadran-nord {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.cadran-nord svg {
+  flex-shrink: 0;
+  color: var(--texte);
+}
+.ligne-existant {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  padding: 4px 0;
+  border-bottom: 1px dashed var(--bordure);
+}
+.ligne-existant input {
+  width: 64px;
+}
+.ajout-existant,
+.variantes-implantation,
+.rotation-maison {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.regle-ligne {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 4px;
+  align-items: end;
+}
+.provenance {
+  font-size: 0.85em;
+  color: var(--texte-doux);
+  white-space: nowrap;
+  padding-bottom: 8px;
+}
+.provenance.saisie {
+  color: var(--accent2-texte);
+  font-weight: 600;
+}
+.tableau-bilan {
+  width: 100%;
+  border-collapse: collapse;
+}
+.tableau-bilan td {
+  padding: 2px 4px;
+  border-bottom: 1px solid var(--bordure);
+}
+.tableau-bilan td:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.tableau-bilan tr.ko td,
+.distances li.ko,
+.problemes-implantation li.erreur {
+  color: var(--danger);
+}
+.distances li.ok {
+  color: var(--succes);
+}
+.distances,
+.problemes-implantation,
+.liste-amenagements {
+  margin: 0;
+  padding-left: 16px;
+}
+.problemes-implantation li.avertissement {
+  color: var(--alerte-texte);
+}
+.resultat.ok {
+  color: var(--succes-texte);
+}
+.parcelle-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.parcelle-trop-petite {
+  margin: var(--e3) var(--e3) 0;
+  padding: 10px;
+  border-radius: var(--rayon-petit);
+  background: var(--alerte-fond);
+  color: var(--alerte-texte);
+}
+.parcelle-trop-petite ul {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.parcelle-trop-petite .bouton {
+  text-align: left;
+  width: 100%;
+  white-space: normal;
+}
+.encart-parcelle {
+  margin: var(--e3) var(--e3) 0;
+  padding: 8px;
+  border-radius: var(--rayon-petit);
+  background: var(--accent-clair);
+  color: var(--sur-accent-clair);
+  font-size: 0.9em;
+}
+.choix-dxf .option,
+.panneau-parcelle .option {
+  display: block;
+  margin: 3px 0;
+}
+.colonne-parcelle {
+  width: 430px;
+}
+.tableau-cotes select {
+  min-width: 128px;
+  max-width: none;
+}
+.tableau-cotes td:nth-child(2) {
+  white-space: nowrap;
+}
+.details-cote select {
+  min-width: 96px;
+}
+.panneau-parcelle .ligne-ajout {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0;
+}
+.panneau-parcelle .ligne-ajout select {
+  flex: 1;
+  min-width: 0;
+}

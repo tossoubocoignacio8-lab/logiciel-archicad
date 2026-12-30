@@ -24,6 +24,8 @@ import { corrigerPlan, verifierPlan, type OptionsVerification, type Rapport } fr
 import { ProjetSchema, verifierProjet, type Projet, type Selection } from "../modele/schema";
 import { migrerProjet, recadrerOuvertures } from "../modele/operations";
 import { genererPlan, NB_VARIANTES, ProgrammeImpossible } from "../generateur/generer";
+import { concevoirSurParcelle, ParcelleTropPetite, resumeParcelle, type VarianteImplantation } from "../parcelle/implanter";
+import { surParcelle } from "../parcelle/controles";
 import { ajusterChambres, chambresDemandees, fusionnerCuisineOuverte, normaliserProgramme, programmeDepuisTexte, ProgrammeSchema, TYPES_PIECE, type ProgrammeNormalise } from "../generateur/programme";
 import {
   DEFAUTS,
@@ -49,6 +51,7 @@ export type DemandeIA = {
   demande: string; // le texte tapé par l'utilisateur
   projet?: Projet; // le projet actuel (mode « modifier »)
   selection?: Selection; // l'élément sélectionné, pour comprendre « ce mur », « cette pièce »
+  parcelle?: Pick<Projet, "terrain" | "regles">; // V1.8 : la parcelle saisie (« Ma parcelle ») et les règles de la commune
 };
 
 /** Ce que le vérificateur a fait après l'IA (affiché dans le « Rapport de vérification ») */
@@ -72,6 +75,8 @@ export type ReponseIA = {
   appels?: number; // requêtes réellement envoyées aux IA (0 : cache ou sans IA)
   essais?: string[]; // journal du relais (« Groq (id) : delai », « OpenRouter (id) : OK en 3,2 s »…)
   dureeMs?: number; // temps total côté serveur
+  implantation?: VarianteImplantation; // V1.8 : variante d'implantation retenue sur la parcelle
+  variantesImplantation?: VarianteImplantation[]; // V1.8 : variantes d'implantation possibles (sans IA)
 };
 
 // ---------------------------------------------------------------------------
@@ -145,10 +150,23 @@ export function validerProgramme(texte: string, demande = ""): { programme: Prog
 }
 
 /** Le projet produit par le générateur, au format de la réponse */
-function depuisGenerateur(programme: ProgrammeNormalise, variante = 0) {
+function depuisGenerateur(programme: ProgrammeNormalise, variante = 0, parcelle?: DemandeIA["parcelle"]) {
+  if (parcelle && surParcelle(parcelle)) {
+    // V1.8 : conception et implantation sur la vraie parcelle (en code, sans IA)
+    try {
+      const r = concevoirSurParcelle(programme, parcelle, variante);
+      const projet = { ...r.projet, nom: programme.nom };
+      return { projet, verification: { rapport: r.rapport, corrections: r.corrections, tours: 0 }, avertissements: r.avertissements, variante: r.variante, implantation: r.implantation, variantesImplantation: r.variantesImplantation };
+    } catch (e) {
+      if (!(e instanceof ParcelleTropPetite)) throw e;
+      const err = new ErreurIA("parcelle_trop_petite", e.message);
+      err.donnees = { programme: e.programme ?? programme, solutions: e.solutions };
+      throw err;
+    }
+  }
   const r = genererPlan(programme, variante);
   const projet = { ...r.projet, nom: programme.nom };
-  return { projet, verification: { rapport: r.rapport, corrections: r.corrections, tours: 0 }, avertissements: r.avertissements, variante: r.variante };
+  return { projet, verification: { rapport: r.rapport, corrections: r.corrections, tours: 0 }, avertissements: r.avertissements, variante: r.variante, implantation: undefined, variantesImplantation: undefined };
 }
 
 const heureParis = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
@@ -163,8 +181,11 @@ async function concevoirParProgramme(d: DemandeIA, utilisateur?: string): Promis
   let programme: ProgrammeNormalise;
   let message: string;
   let retourVers: string | undefined;
+  // V1.8 : le résumé de la parcelle accompagne la demande (dimensions, surface, orientation, voie, zone constructible, existants)
+  const resume = d.parcelle ? resumeParcelle(d.parcelle) : "";
+  const contexte = resume ? `\n\nPARCELLE : ${resume}\nLe programme doit tenir dans la zone constructible (emprise au sol et nombre de niveaux maximaux compris) ; n'indique pas de terrain, il est déjà connu.` : "";
   try {
-    const r = await appelerAvecRelais("conception", CONSIGNE_PROGRAMME, `DEMANDE : ${d.demande.trim()}`, { valider: (t) => validerProgramme(t, d.demande), finAvant, utilisateur });
+    const r = await appelerAvecRelais("conception", CONSIGNE_PROGRAMME, `DEMANDE : ${d.demande.trim()}${contexte}`, { valider: (t) => validerProgramme(t, d.demande), finAvant, utilisateur });
     ({ programme, message } = r.resultat);
     ia = r.ia;
     depuisCache = r.depuisCache;
@@ -183,7 +204,7 @@ async function concevoirParProgramme(d: DemandeIA, utilisateur?: string): Promis
   let tentatives = 1;
   let plan: ReturnType<typeof depuisGenerateur>;
   try {
-    plan = depuisGenerateur(programme);
+    plan = depuisGenerateur(programme, 0, d.parcelle);
   } catch (e) {
     if (!(e instanceof ProgrammeImpossible)) throw e;
     if (!ia) throw new ErreurIA("programme_impossible", e.message);
@@ -192,7 +213,7 @@ async function concevoirParProgramme(d: DemandeIA, utilisateur?: string): Promis
     const r = await appelerAvecRelais(
       "conception",
       CONSIGNE_PROGRAMME,
-      `DEMANDE : ${d.demande.trim()}
+      `DEMANDE : ${d.demande.trim()}${contexte}
 
 TON PROGRAMME PRÉCÉDENT EST IMPOSSIBLE À DESSINER : ${e.message}
 PROGRAMME PRÉCÉDENT : ${JSON.stringify({ pieces: programme.pieces.map((p) => ({ type: p.type, surface: Math.round(p.cible * 10) / 10 })), terrain: programme.terrain })}
@@ -204,14 +225,14 @@ Renvoie un programme corrigé.`,
     appels += r.appels;
     essais.push(...r.essais);
     try {
-      plan = depuisGenerateur(programme);
+      plan = depuisGenerateur(programme, 0, d.parcelle);
     } catch (e2) {
       if (e2 instanceof ProgrammeImpossible) throw new ErreurIA("programme_impossible", e2.message);
       throw e2;
     }
   }
   if (plan.avertissements.length) message = `${message.trim().replace(/[.!?…]?$/, ".")} ${plan.avertissements.join(" ")}`;
-  return { projet: plan.projet, message, tentatives, verification: plan.verification, ia, depuisCache, programme, variante: plan.variante, nbVariantes: NB_VARIANTES, retourVers, appels, essais, dureeMs: Date.now() - debut };
+  return { projet: plan.projet, message, tentatives, verification: plan.verification, ia, depuisCache, programme, variante: plan.variante, nbVariantes: NB_VARIANTES, retourVers, appels, essais, dureeMs: Date.now() - debut, implantation: plan.implantation, variantesImplantation: plan.variantesImplantation };
 }
 
 // ---------------------------------------------------------------------------
@@ -569,11 +590,11 @@ export async function peaufiner(projet: Projet, d: DemandeIA, debut: number): Pr
 }
 
 /** Traduit une erreur en message clair pour l'utilisateur */
-export function messageErreur(e: unknown): { code: string; message: string; statut: number; detail?: string; retourVers?: string } {
+export function messageErreur(e: unknown): { code: string; message: string; statut: number; detail?: string; retourVers?: string; donnees?: unknown } {
   const res = messageErreurSansDetail(e);
   if (e instanceof ErreurIA) {
     const detail = ["surcharge", "cle_invalide", "modele_introuvable", "tous_epuises"].includes(e.code) ? e.message : undefined;
-    return { ...res, detail, retourVers: e.retourVers };
+    return { ...res, detail, retourVers: e.retourVers, donnees: e.donnees };
   }
   return res;
 }
@@ -600,6 +621,8 @@ function messageErreurSansDetail(e: unknown): { code: string; message: string; s
       return { code: e.code, statut: 429, message: `Vous avez atteint la limite quotidienne de demandes à l'IA (${e.message.match(/\d+/)?.[0] ?? "quelques dizaines"} par jour). Elle se renouvelle demain.` + repli };
     case "programme_impossible":
       return { code: e.code, statut: 422, message: `Ce programme ne peut pas être dessiné : ${e.message}` };
+    case "parcelle_trop_petite":
+      return { code: e.code, statut: 422, message: e.message };
     case "modele_introuvable":
       return { code: e.code, statut: 503, message: `Le modèle d'IA demandé n'est pas disponible (${e.message}). Changez-le dans lib/ia/config.ts.` };
     case "delai":

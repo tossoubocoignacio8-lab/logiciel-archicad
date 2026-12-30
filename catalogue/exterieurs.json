@@ -1,0 +1,22 @@
+{
+  "$commentaire": "V1.8 — AMÉNAGEMENTS EXTÉRIEURS (clôtures, portails, allées, stationnement, cour, terrasse, assainissement). « prix » relie l'objet au bordereau des prix (catalogue/prix.json). Dimensions en mètres.",
+  "clotures": [
+    { "id": "parpaing-enduit", "nom": "Clôture en parpaings enduits", "epaisseur": 0.15, "couleur": "#e6dfd2", "prix": "EX-CLOT-PARP", "unite": "ml" },
+    { "id": "claustra", "nom": "Clôture en claustras sur muret", "epaisseur": 0.15, "couleur": "#d9cdb8", "prix": "EX-CLOT-CLAUS", "unite": "ml" },
+    { "id": "grillage", "nom": "Grillage sur poteaux et muret bas", "epaisseur": 0.06, "couleur": "#8c958f", "prix": "EX-CLOT-GRIL", "unite": "ml" }
+  ],
+  "objets": [
+    { "id": "portail-coulissant-4", "type": "portail", "nom": "Portail véhicule coulissant 4,00 m", "largeur": 4, "profondeur": 0.1, "hauteur": 2, "couleur": "#4a5560", "prix": "EX-PORTAIL" },
+    { "id": "portail-battant-3-5", "type": "portail", "nom": "Portail véhicule à deux battants 3,50 m", "largeur": 3.5, "profondeur": 0.1, "hauteur": 2, "couleur": "#4a5560", "prix": "EX-PORTAIL" },
+    { "id": "portillon-1", "type": "portillon", "nom": "Portillon piéton 1,00 m", "largeur": 1, "profondeur": 0.1, "hauteur": 2, "couleur": "#4a5560", "prix": "EX-PORTILLON" },
+    { "id": "allee-paves", "type": "allee", "nom": "Allée en pavés autobloquants", "largeur": 1.2, "profondeur": 4, "couleur": "#b9aa95", "prix": "EX-ALLEE" },
+    { "id": "allee-beton", "type": "allee", "nom": "Allée en béton balayé", "largeur": 1.2, "profondeur": 4, "couleur": "#c9c6bf", "prix": "EX-ALLEE" },
+    { "id": "stationnement-paves", "type": "stationnement", "nom": "Aire de stationnement en pavés (2,50 × 5,00 m par place)", "largeur": 2.5, "profondeur": 5, "couleur": "#b3a58f", "prix": "EX-PARKING" },
+    { "id": "cour-dallee", "type": "cour", "nom": "Cour dallée", "largeur": 5, "profondeur": 4, "couleur": "#d8d0c2", "prix": "EX-COUR" },
+    { "id": "cour-gravier", "type": "cour", "nom": "Cour en gravier", "largeur": 5, "profondeur": 4, "couleur": "#cfc6b4", "prix": "EX-COUR" },
+    { "id": "terrasse-carrelee", "type": "terrasse", "nom": "Terrasse extérieure carrelée sur dallage", "largeur": 4, "profondeur": 3, "couleur": "#d6c2a4", "prix": "EX-TERRASSE" },
+    { "id": "jardin", "type": "jardin", "nom": "Jardin engazonné", "largeur": 6, "profondeur": 5, "couleur": "#b7cf9a", "prix": "EX-JARDIN" },
+    { "id": "fosse-septique", "type": "fosse", "nom": "Fosse septique toutes eaux", "largeur": 2.5, "profondeur": 1.2, "couleur": "#8f99a3", "prix": "PL-FOSSE" },
+    { "id": "puisard", "type": "puisard", "nom": "Puisard maçonné", "largeur": 1.5, "profondeur": 1.5, "couleur": "#7f8a94", "prix": "PL-PUISARD" }
+  ]
+}

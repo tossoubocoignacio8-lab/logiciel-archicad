@@ -14,7 +14,8 @@ export type CodeErreurIA =
   | "reponse_invalide" // la réponse n'est pas du JSON valide (après vérification Zod)
   | "tous_epuises" // aucun fournisseur disponible pour le moment
   | "limite_utilisateur" // limite douce par utilisateur atteinte
-  | "programme_impossible"; // le programme ne peut pas être dessiné
+  | "programme_impossible" // le programme ne peut pas être dessiné
+  | "parcelle_trop_petite"; // V1.8 : la parcelle est trop petite pour le programme (solutions jointes)
 
 export class ErreurIA extends Error {
   constructor(
@@ -28,4 +29,6 @@ export class ErreurIA extends Error {
   }
   /** Quota réel annoncé par le fournisseur dans sa réponse 429 (Gemini : « quotaValue ») */
   quotaAnnonce?: { parJour: boolean; valeur: number };
+  /** « parcelle_trop_petite » : programme retenu et solutions vérifiées (renvoyés à l'interface) */
+  donnees?: unknown;
 }

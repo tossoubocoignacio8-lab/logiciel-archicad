@@ -809,6 +809,72 @@ const cliquerPlan = async (page, x, y) => {
   await page.click('button[role="tab"]:has-text("Plan 2D")');
 
   // 18. Serveur sans clé : message clair et dessin toujours possible
+  // 18. V1.8 — Projet sur une vraie parcelle : saisie, implantation automatique, variantes, distances, alertes, dossier
+  {
+    const ctxP = await navigateur.newContext({ viewport: { width: 1600, height: 950 } });
+    const pp = await ctxP.newPage();
+    const erreursP = [];
+    pp.on("pageerror", (e) => erreursP.push(e.message));
+    await pp.goto(URL1);
+    await pp.click('[data-testid="mode-parcelle"]');
+    await pp.fill('[data-testid="parcelle-largeur"]', "20");
+    await pp.fill('[data-testid="parcelle-profondeur"]', "25");
+    await pp.click('[data-testid="valider-rectangle"]');
+    await pp.waitForSelector('[data-testid="surface-parcelle"]');
+    verifier((await pp.locator('[data-testid="surface-parcelle"]').innerText()).includes("500,00 m²"), "parcelle 20 × 25 m : surface 500,00 m² calculée et affichée");
+    verifier((await pp.locator('[data-testid="zone-constructible"]').count()) === 1 && (await pp.locator("[data-borne]").count()) === 4, "plan 2D : zone constructible en pointillés et 4 bornes numérotées");
+    verifier((await pp.locator('[data-testid="cadran-nord"]').count()) === 1, "cercle du Nord à glisser");
+    // un puits dans un angle du fond
+    await pp.click('[data-section="existants"] .parcelle-titre');
+    await pp.selectOption('[data-testid="type-existant"]', "puits");
+    await pp.click('[data-testid="ajouter-existant"]');
+    const ip = pp.locator('[data-existant-ligne="puits"] input');
+    await ip.nth(0).fill("17");
+    await ip.nth(0).blur();
+    await pp.locator('[data-existant-ligne="puits"] input').nth(1).fill("22");
+    await pp.locator('[data-existant-ligne="puits"] input').nth(1).blur();
+    await pp.screenshot({ path: path.join(captures, "v18-1-saisie-parcelle.png") });
+    await pp.click('[data-testid="concevoir-sur-parcelle"]');
+    verifier((await pp.locator('[data-testid="encart-parcelle"]').count()) === 1, "le résumé de la parcelle accompagne la demande à l'IA");
+    await pp.fill('[data-testid="conception-ia"] textarea', "Maison de plain-pied de 90 m² avec 3 chambres");
+    await pp.click("text=Concevoir le plan");
+    await pp.waitForSelector('[data-testid="bandeau-verification"]', { timeout: 60000 });
+    const proj = await lireProjet(pp);
+    verifier(proj.terrain?.amenagements?.some((a) => a.type === "fosse") && proj.terrain?.amenagements?.some((a) => a.type === "portail"), "fosse septique, portail et aménagements placés automatiquement");
+    await pp.click('[data-testid="mode-parcelle"]');
+    await pp.waitForSelector('[data-testid="bilan-implantation"]');
+    verifier((await pp.locator('[data-testid="implantation-ok"]').count()) === 1, "maison implantée dans la zone constructible, sans alerte");
+    verifier((await pp.locator("[data-distance]").count()) >= 4, "distances aux limites affichées en direct sur le plan");
+    await pp.screenshot({ path: path.join(captures, "v18-2-maison-implantee.png") });
+    // variante « en fond de parcelle » sans nouvel appel à l'IA
+    const avant = (await lireProjet(pp)).murs[0].debut;
+    await pp.click('[data-variante-implantation="fond"]');
+    await pp.waitForTimeout(400);
+    const apres = (await lireProjet(pp)).murs[0].debut;
+    verifier(JSON.stringify(avant) !== JSON.stringify(apres), "variante d'implantation « en fond de parcelle » appliquée sans IA");
+    await pp.screenshot({ path: path.join(captures, "v18-3-variante-fond.png") });
+    // modification à la main : pivoter de 90° → alerte immédiate ou implantation toujours conforme, distances mises à jour
+    const d0 = await pp.locator('[data-testid="distances-texte"]').innerText();
+    await pp.click('[data-rotation="5"]');
+    await pp.waitForTimeout(300);
+    verifier((await pp.locator('[data-testid="distances-texte"]').innerText()) !== d0, "rotation de la maison : distances recalculées en direct");
+    await pp.click('[data-rotation="-5"]');
+    await pp.click('[data-variante-implantation="devant"]');
+    // ajout à la main d'un objet du catalogue des extérieurs → au métré (aménagements) et sur le plan
+    const ouvertExt = await pp.locator('[data-section="exterieurs"] .parcelle-titre').getAttribute("aria-expanded");
+    if (ouvertExt !== "true") await pp.click('[data-section="exterieurs"] .parcelle-titre');
+    const nAm = (await lireProjet(pp)).terrain.amenagements.length;
+    await pp.selectOption('[data-testid="catalogue-exterieurs"]', { index: 0 });
+    await pp.click('[data-testid="ajouter-exterieur"]');
+    const am = (await lireProjet(pp)).terrain.amenagements;
+    verifier(am.length === nAm + 1 && am[am.length - 1].auto === false, "objet du catalogue des extérieurs ajouté à la main");
+    await pp.locator('button[role="tab"]:has-text("3D")').first().click();
+    await pp.waitForTimeout(3500);
+    await pp.screenshot({ path: path.join(captures, "v18-4-3d-cloture.png") });
+    verifier(erreursP.length === 0, `parcours « Ma parcelle » sans erreur JavaScript${erreursP.length ? ` (${erreursP[0]})` : ""}`);
+    await ctxP.close();
+  }
+
   if (!EN_LIGNE) {
   const page2 = await contexte.newPage();
   await page2.goto(URL2);

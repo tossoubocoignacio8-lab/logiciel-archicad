@@ -13,6 +13,7 @@
  */
 
 import type { Mur, Point, Projet, Repere } from "../modele/schema";
+import { parcellePlan } from "../parcelle/geometrie";
 import { directionMur, formatM, longueurMur, ouverturesDuMur, pointDansPolygone, pointSurMur, surfacePolygone, centrePolygone } from "../modele/geometrie";
 
 // ============================================================================
@@ -80,8 +81,10 @@ export function longueurEchelle(zoom: number): number {
 }
 
 /** Repère du projet, avec ses valeurs par défaut */
-export function repereDe(projet: Pick<Projet, "repere">): Repere {
-  return { origine: projet.repere?.origine ?? { x: 0, y: 0 }, nord: projet.repere?.nord ?? 0, guides: projet.repere?.guides ?? [] };
+export function repereDe(projet: Pick<Projet, "repere"> & { terrain?: Projet["terrain"]; regles?: Projet["regles"] }): Repere {
+  // V1.8 : sur une vraie parcelle, le nord vient de la parcelle (nord saisi − rotation de la parcelle sur le plan)
+  const nord = projet.terrain?.bornes && projet.terrain.bornes.length >= 3 ? parcellePlan({ terrain: projet.terrain, regles: projet.regles }).nordPlan : (projet.repere?.nord ?? 0);
+  return { origine: projet.repere?.origine ?? { x: 0, y: 0 }, nord, guides: projet.repere?.guides ?? [] };
 }
 
 /** Coordonnées affichées (par rapport à l'origine choisie) */

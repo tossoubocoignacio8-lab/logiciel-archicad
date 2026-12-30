@@ -36,7 +36,7 @@ import { regles } from "../regles";
 import { union, simplifier } from "../geo/polygones";
 import { placerEclairage } from "../eclairage";
 import { altitudeTerrain, altitudesPourPente, longueurRampePMR, terrainComplet } from "../pentes";
-import type { ResultatPlan } from "./generer";
+import { ProgrammeImpossible, type ResultatPlan } from "./generer";
 
 const PAS = 0.05;
 const COULOIR = 1.1; // couloir et palier : 1,10 m à l’axe, soit 1,00 m entre cloisons
@@ -452,6 +452,22 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
     }
   }
   W = auDessus(W);
+  // V1.8 : terrain donné (zone constructible de la parcelle) — largeur plafonnée, le bâtiment s'approfondit
+  if (p.terrain) {
+    const tourne = p.sejour === "est" || p.sejour === "ouest";
+    const Lmax = (tourne ? p.terrain.profondeur : p.terrain.largeur) - eExt;
+    const Pmax = (tourne ? p.terrain.largeur : p.terrain.profondeur) - eExt;
+    if (W > Lmax + 1e-6) {
+      const aire = W * (Ds + COULOIR + Dn);
+      const Wmin = Math.max(6, ...bandes.map((b) => Math.max(minBande(b.sud), cw + minBande(b.nord))));
+      if (Wmin > Lmax + 1e-6) throw new ProgrammeImpossible(`Le bâtiment à étages ne tient pas dans la largeur disponible de ${r2(Lmax + eExt)} m.`);
+      W = Math.floor(Lmax / 0.05) * 0.05;
+      const k = (aire / W - COULOIR) / (Ds + Dn);
+      Ds = auDessus(Ds * k);
+      Dn = auDessus(Dn * k);
+    }
+    if (Ds + COULOIR + Dn > Pmax + 1e-6) throw new ProgrammeImpossible(`Le bâtiment à étages ne tient pas dans la profondeur disponible de ${r2(Pmax + eExt)} m.`);
+  }
   const aile = p.forme === "L" ? 3.0 : 0;
   const largeurAile = 3.6;
   const yN0 = r2(Ds + COULOIR);

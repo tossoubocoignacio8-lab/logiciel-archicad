@@ -92,6 +92,25 @@ const ReglesSchema = z.object({
     couloirLargeurMin: N,
     couloirLargeurMax: N,
   }),
+  // V1.8 : implantation sur la parcelle (valeurs par défaut — à vérifier auprès de la mairie ou du lotissement)
+  implantation: z.object({
+    reculVoie: N,
+    reculVoieSecondaire: N,
+    reculLimites: N,
+    constructionEnLimite: N, // 1 : autorisée sur les côtés déclarés « constructibles en limite », 0 : interdite
+    cesMax: N, // %
+    hauteurMax: N, // m
+    niveauxMax: N,
+    fosseLimite: N,
+    fosseBatiment: N,
+    fossePuits: N,
+    puisardLimite: N,
+    puisardBatiment: N,
+    puisardPuits: N,
+    vidangeMax: N, // distance maximale fosse — voie (accès du camion de vidange)
+    margeArbre: N, // distance entre le bâtiment et la couronne d'un arbre gardé
+    margeExistant: N, // distance entre le bâtiment et une construction existante gardée
+  }),
 });
 export type Regles = z.infer<typeof ReglesSchema>;
 
@@ -101,6 +120,24 @@ export const REGLES_DEFAUT: Regles = (() => {
   if (!r.success) throw new Error(`catalogue/regles-construction.json invalide : ${r.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join(" ; ")}`);
   return r.data;
 })();
+
+/** V1.8 — règles d'implantation modifiables (« Ma parcelle → Règles d'implantation ») */
+export const REGLES_IMPLANTATION: { cle: string; nom: string; unite: string }[] = [
+  { cle: "implantation.reculVoie", nom: "Recul par rapport à la voie principale", unite: "m" },
+  { cle: "implantation.reculVoieSecondaire", nom: "Recul par rapport à une voie secondaire", unite: "m" },
+  { cle: "implantation.reculLimites", nom: "Recul par rapport aux limites séparatives", unite: "m" },
+  { cle: "implantation.constructionEnLimite", nom: "Construction en limite autorisée (1 = oui, 0 = non)", unite: "" },
+  { cle: "implantation.cesMax", nom: "Coefficient d'emprise au sol maximal", unite: "%" },
+  { cle: "implantation.hauteurMax", nom: "Hauteur maximale du bâtiment", unite: "m" },
+  { cle: "implantation.niveauxMax", nom: "Nombre de niveaux maximal (rez-de-chaussée compris)", unite: "" },
+  { cle: "implantation.fosseLimite", nom: "Fosse septique : distance aux limites", unite: "m" },
+  { cle: "implantation.fosseBatiment", nom: "Fosse septique : distance au bâtiment", unite: "m" },
+  { cle: "implantation.fossePuits", nom: "Fosse septique : distance à un puits", unite: "m" },
+  { cle: "implantation.puisardLimite", nom: "Puisard : distance aux limites", unite: "m" },
+  { cle: "implantation.puisardBatiment", nom: "Puisard : distance au bâtiment", unite: "m" },
+  { cle: "implantation.puisardPuits", nom: "Puisard : distance à un puits", unite: "m" },
+  { cle: "implantation.vidangeMax", nom: "Fosse : distance maximale à la voie (vidange)", unite: "m" },
+];
 
 /** Libellés des règles modifiables dans l'interface (clé « groupe.nom ») */
 export const REGLES_MODIFIABLES: { cle: string; nom: string; unite: string }[] = [
@@ -139,7 +176,10 @@ export const REGLES_MODIFIABLES: { cle: string; nom: string; unite: string }[] =
   { cle: "surfaces.toleranceMoins", nom: "Surface habitable : écart toléré en moins", unite: "%" },
   { cle: "surfaces.tolerancePlus", nom: "Surface habitable : écart toléré en plus", unite: "%" },
   { cle: "surfaces.circulationsMax", nom: "Part maximale des circulations", unite: "%" },
+  ...REGLES_IMPLANTATION,
 ];
+
+export const MENTION_DEFAUT_IMPLANTATION = "Valeurs par défaut — à vérifier auprès de la mairie ou du règlement du lotissement";
 
 /** Les règles d'un projet : valeurs par défaut, remplacées par celles du projet */
 const cacheRegles = new WeakMap<object, Regles>();

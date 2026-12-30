@@ -54,6 +54,11 @@ import { dessinerPlan, PALETTE_PAPIER, type PalettePlan } from "@/lib/vues/plan-
 import { empreintesV2, estFamilleV2, toucherV2 } from "@/lib/vues/plan-v2";
 import { coordonneesAffichees, dessinerMesures, graduations, longueurEchelle, repereDe } from "@/lib/vues/mesures";
 import { AFFICHAGE_DEFAUT } from "@/lib/espace/themes";
+import { dessinerDistances2D, dessinerParcelle2D } from "@/lib/parcelle/vue2d";
+import { surParcelle } from "@/lib/parcelle/controles";
+import { empriseBatiment, translaterProjet } from "@/lib/parcelle/batiment";
+import { amenagementsPlan } from "@/lib/parcelle/exterieurs";
+import { existantsPlan, parcellePlan } from "@/lib/parcelle/geometrie";
 import { dimensionsMobilier, empreinteMobilier, localVersPlan, typeFenetre, typePorte } from "@/lib/catalogue";
 
 /** Type MIME utilisé pour glisser un élément de la bibliothèque vers le plan */
@@ -126,6 +131,10 @@ type Props = {
   /** Menu « Affichage » : règles, repère, grille, cotes, guides */
   affichage?: Affichage;
   onAffichage?: (a: Partial<Affichage>) => void;
+  /** V1.8 « Ma parcelle » : glisser la maison entière, les aménagements et les existants ; distances en direct */
+  modeParcelle?: boolean;
+  /** modifications du projet complet (tous niveaux) : maison entière, parcelle */
+  onAppliquerComplet?: (p: Projet, historique?: boolean) => void;
 };
 
 /** Vue : centre (en mètres) et zoom (pixels par mètre) */
@@ -140,7 +149,9 @@ type Glisser =
   | { type: "ouverture"; famille: "portes" | "fenetres"; id: string; original: Projet; bouge: boolean }
   | { type: "rotation"; id: string; original: Projet; bouge: boolean }
   | { type: "gomme"; effaces: number }
-  | { type: "guide"; id: string | null; axe: "x" | "y"; original: Projet };
+  | { type: "guide"; id: string | null; axe: "x" | "y"; original: Projet }
+  | { type: "maison"; depart: Point; original: Projet; bouge: boolean }
+  | { type: "exterieur"; liste: "amenagements" | "existants"; id: string; depart: Point; original: Projet; bouge: boolean };
 
 const memePoint = (a: Point, b: Point) => Math.abs(a.x - b.x) < 0.02 && Math.abs(a.y - b.y) < 0.02;
 
@@ -203,13 +214,22 @@ export default function Plan2D(props: Props) {
 
   /** Cadre la vue sur tout le projet */
   const cadrer = useCallback(() => {
-    const b = boiteEnglobante(projet);
+    let b = boiteEnglobante(projet);
+    // V1.8 : sur une parcelle, la vue englobe la parcelle et la voie
+    const tout = props.complet ?? projet;
+    if (surParcelle(tout)) {
+      const pp = parcellePlan(tout);
+      const marge = Math.max(0, ...pp.limites.filter((l) => l.type === "voie").map((l) => l.largeurVoie)) + 1;
+      const bb = { min: { x: pp.boite.min.x - marge, y: pp.boite.min.y - marge }, max: { x: pp.boite.max.x + marge, y: pp.boite.max.y + marge } };
+      b = b ? { min: { x: Math.min(b.min.x, bb.min.x), y: Math.min(b.min.y, bb.min.y) }, max: { x: Math.max(b.max.x, bb.max.x), y: Math.max(b.max.y, bb.max.y) } } : bb;
+    }
     if (!b) return setVue({ cx: 5, cy: 4, zoom: 50 });
     const l = Math.max(b.max.x - b.min.x, 2) + 3;
     const h = Math.max(b.max.y - b.min.y, 2) + 3;
     const zoom = Math.max(10, Math.min(200, Math.min(taille.w / l, taille.h / h)));
     setVue({ cx: (b.min.x + b.max.x) / 2, cy: (b.min.y + b.max.y) / 2, zoom });
-  }, [projet, taille]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projet, taille, props.complet]);
 
   // Cadrage automatique au premier affichage
   useEffect(() => {
@@ -513,6 +533,24 @@ export default function Plan2D(props: Props) {
 
     const outilActif: Outil = lectureSeule ? "selection" : outil;
 
+    // V1.8 « Ma parcelle » : on glisse un aménagement, un existant ou la maison entière
+    if (props.modeParcelle && !lectureSeule && (outilActif === "selection" || outilActif === "deplacer")) {
+      const tout = props.complet ?? projet;
+      if (surParcelle(tout)) {
+        const am = amenagementsPlan(tout).reverse().find((a) => pointDansPolygone(brut, a.poly) || Math.hypot(a.p.x - brut.x, a.p.y - brut.y) < px(8));
+        const ex = am ? null : existantsPlan(tout).find((x) => pointDansPolygone(brut, x.poly) || Math.hypot(x.p.x - brut.x, x.p.y - brut.y) < Math.max(0.5, px(8)));
+        if (am || ex) {
+          glisser.current = { type: "exterieur", liste: am ? "amenagements" : "existants", id: (am ?? ex)!.id, depart: brut, original: tout, bouge: false };
+          props.onMessage?.(`${am ? am.nom : ex!.nom || "Élément existant"} : glissez pour le déplacer.`);
+          return;
+        }
+        if (empriseBatiment(tout).some((q) => pointDansPolygone(brut, q))) {
+          glisser.current = { type: "maison", depart: brut, original: tout, bouge: false };
+          return;
+        }
+      }
+    }
+
     if (outilActif === "selection" || outilActif === "deplacer") {
       const p = lectureSeule ? null : poignee(brut);
       if (p) {
@@ -686,6 +724,39 @@ export default function Plan2D(props: Props) {
       props.onDebutGeste();
     }
 
+    if (g.type === "maison" || g.type === "exterieur") {
+      let dx = brut.x - g.depart.x;
+      let dy = brut.y - g.depart.y;
+      if (aimantation) {
+        dx = Math.round(dx / 0.05) * 0.05;
+        dy = Math.round(dy / 0.05) * 0.05;
+      }
+      const appliquerTout = props.onAppliquerComplet ?? props.onAppliquer;
+      if (g.type === "maison") appliquerTout(translaterProjet(g.original, arrondi(dx), arrondi(dy)), false);
+      else {
+        const t = g.original.terrain!;
+        const pp = parcellePlan(g.original);
+        const liste = (t[g.liste] as { id: string; x: number; y: number; x2?: number; y2?: number; points?: Point[] }[]).map((el) => {
+          if (el.id !== g.id) return el;
+          const bouge = (q: Point) => {
+            const pl = pp.versPlan(q);
+            return pp.versGeo({ x: pl.x + dx, y: pl.y + dy });
+          };
+          const c = bouge(el);
+          const res: typeof el & { auto?: boolean } = { ...el, x: c.x, y: c.y, ...(g.liste === "amenagements" ? { auto: false } : {}) };
+          if (el.points) res.points = el.points.map(bouge);
+          if (el.x2 !== undefined && el.y2 !== undefined) {
+            const c2 = bouge({ x: el.x2, y: el.y2 });
+            res.x2 = c2.x;
+            res.y2 = c2.y;
+          }
+          return res;
+        });
+        appliquerTout({ ...g.original, terrain: { ...t, [g.liste]: liste } }, false);
+      }
+      return;
+    }
+
     if (g.type === "corps") {
       let dx = brut.x - g.depart.x;
       let dy = brut.y - g.depart.y;
@@ -840,6 +911,17 @@ export default function Plan2D(props: Props) {
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [projet, tailleTexteArrondie, C, props.complet, props.fantome, cleCotes],
+  );
+  // V1.8 : calques de la parcelle (sous le bâtiment) et des distances aux limites (au-dessus)
+  const toutProjet = props.complet ?? projet;
+  const calqueParcelle = useMemo(
+    () => (surParcelle(toutProjet) ? dessinerParcelle2D(toutProjet, tailleTexteArrondie, { texte: C.texte, fond: C.fond, traits: C.traits, accent: C.accent }) : ""),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [toutProjet.terrain, toutProjet.regles, tailleTexteArrondie, C],
+  );
+  const calqueDistances = useMemo(
+    () => (props.modeParcelle && surParcelle(toutProjet) ? dessinerDistances2D(toutProjet, tailleTexteArrondie, { texte: C.texte, fond: C.fond, traits: C.traits, accent: C.accent }) : ""),
+    [toutProjet, props.modeParcelle, tailleTexteArrondie, C],
   );
   const cotation = useMemo(() => {
     if (!cleCotes.includes("1")) return null;
@@ -1034,6 +1116,9 @@ export default function Plan2D(props: Props) {
     >
       <svg width={taille.w} height={taille.h} viewBox={viewBox} style={{ display: "block" }}>
         <defs>
+          <marker id="fl-dist" viewBox="-5 -5 10 10" markerWidth="6" markerHeight="6" orient="auto-start-reverse" refX="2" refY="0">
+            <path d="M -4 -3 L 2 0 L -4 3" fill="none" stroke="context-stroke" strokeWidth="1.2" />
+          </marker>
           <pattern id="grille-fine" width={pasFin} height={pasFin} patternUnits="userSpaceOnUse">
             <path d={`M ${pasFin} 0 L 0 0 0 ${pasFin}`} fill="none" stroke={C.grille} strokeOpacity={opaciteFine} strokeWidth={px(1)} />
           </pattern>
@@ -1059,8 +1144,11 @@ export default function Plan2D(props: Props) {
           </g>
         )}
 
+        {/* V1.8 : la parcelle (voie, limites, zone constructible, existants, aménagements, clôture, bornes) */}
+        {calqueParcelle && <g data-testid="calque-parcelle" dangerouslySetInnerHTML={{ __html: calqueParcelle }} />}
         {/* le plan lui-même */}
         <g dangerouslySetInnerHTML={{ __html: dessin }} />
+        {calqueDistances && <g data-testid="distances-limites" dangerouslySetInnerHTML={{ __html: calqueDistances }} />}
         {/* cotes automatiques (menu Affichage) */}
         {mesures && <g data-testid="cotes-auto" pointerEvents="none" dangerouslySetInnerHTML={{ __html: mesures }} />}
 

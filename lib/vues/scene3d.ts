@@ -18,6 +18,8 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Mur, Point, Projet, Selection } from "@/lib/modele/schema";
 import { niveauxTries, vueNiveau } from "@/lib/niveaux";
 import { morceauxNiveauV2, terrain3D, toitures3D, tremies3D, type LumiereScene, type MorceauV2 } from "./scene3d-v2";
+import { parcelle3D } from "@/lib/parcelle/vue3d";
+import { parcellePlan } from "@/lib/parcelle/geometrie";
 import { boiteEnglobante, coteExterieur, directionMur, morceauxDeMur, ouverturesDuMur, pointSurMur } from "@/lib/modele/geometrie";
 import { chargerModele, modeleCharge } from "@/lib/catalogue/modeles3d";
 import {
@@ -311,9 +313,23 @@ export function construireScene(projet: Projet, o: OptionsScene): Scene3D {
   }
   groupe.add(toit);
 
+  // V1.8 : projet sur une vraie parcelle (sol et relief, clôture, aménagements, existants, voie)
+  let surLaParcelle = false;
+  try {
+    const p3 = parcelle3D(projet);
+    if (p3) {
+      groupe.add(p3);
+      surLaParcelle = true;
+      // la vue englobe la parcelle (clôture, aménagements) et pas seulement la maison
+      const pp = parcellePlan(projet);
+      for (const q of pp.contour) boite.expandByPoint(new THREE.Vector3(q.x, 0, -q.y));
+    }
+  } catch {
+    /* parcelle incomplète : on garde le sol simple */
+  }
   // Terrain naturel en pente (talus, soutènement)
   try {
-    const t = terrain3D(projet);
+    const t = surLaParcelle ? null : terrain3D(projet);
     if (t) {
       const mesh = new THREE.Mesh(t.geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
       mesh.receiveShadow = true;

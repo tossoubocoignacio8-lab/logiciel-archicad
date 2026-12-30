@@ -2,6 +2,9 @@
  * planches-docs.ts — INDEX, PERSPECTIVES, TABLEAUX, MÉTRÉ, DEVIS ET NOTICE
  */
 
+import { bilanImplantation, surParcelle } from "../parcelle/controles";
+import { parcellePlan } from "../parcelle/geometrie";
+import { MENTION_DEFAUT_IMPLANTATION, REGLES_IMPLANTATION, regles, valeurRegle } from "../regles";
 import { EP, fcfa, fmt, largeurTexte } from "./dessin";
 import { NOMS_CATEGORIES, texteEchelle, type Categorie, type Format } from "./planche";
 import { NOMS_LOTS, ORDRE_LOTS } from "./metre";
@@ -165,8 +168,8 @@ export function plancheSurfaces(ctx: Contexte): Brouillon {
   const autres = [
     ["Indicateur", "Valeur"],
     ["Emprise au sol", `${fmt(S.emprise)} m²`],
-    ["Surface du terrain", `${fmt(ctx.a.terrain.largeur * ctx.a.terrain.profondeur, 0)} m²`],
-    ["Coefficient d'emprise au sol", `${fmt((S.emprise / (ctx.a.terrain.largeur * ctx.a.terrain.profondeur)) * 100, 1)} %`],
+    ["Surface du terrain", `${fmt(surfaceTerrain(ctx), 0)} m²`],
+    ["Coefficient d'emprise au sol", `${fmt((S.emprise / surfaceTerrain(ctx)) * 100, 1)} %`],
     ["Pièces principales", String(ctx.a.nbPiecesPrincipales)],
     ["Occupants prévus", String(ctx.a.occupants)],
   ];
@@ -315,6 +318,19 @@ export function plancheNormes(ctx: Contexte): Brouillon[] {
   ajouter(["Matériaux", `béton ${st.beton} ; ${ctx.metre.murs.nomBloc || "maçonnerie de blocs"} ; ${libelleToitureCourt(toit)}`, "Choix du projet", "Donnée du projet"]);
   ajouter(["Zone", [T.ville, T.pays].filter(Boolean).join(", ") || "non renseignée (onglet Dossier → Terrain)", "—", "—"]);
   ajouter(["Altimétrie", `±0,00 = sol fini du rez-de-chaussée ; terrain naturel à ${fmt(a.alti.tn)} m ; HSP ${fmt(a.alti.hsp)} m`, "Règles « Niveaux » du projet", NOMS_CONFORMITE.indicative]);
+  // V1.8 : règles d'implantation utilisées et leur provenance (projet sur une parcelle)
+  if (surParcelle(a.projet)) {
+    lignes.push(["RÈGLES D'IMPLANTATION (PARCELLE)", "", "", ""]);
+    const R = regles(a.projet);
+    for (const r of REGLES_IMPLANTATION) {
+      const saisie = a.projet.regles?.[r.cle] !== undefined;
+      const v = valeurRegle(R, r.cle);
+      const valeur = r.unite === "" ? (v >= 0.5 ? "oui" : "non") : `${fmt(v, r.unite === "%" ? 0 : 2)} ${r.unite}`;
+      ajouter([r.nom, valeur, saisie ? "Saisie par l'utilisateur (règles de la commune ou du lotissement)" : `Valeur par défaut — ${MENTION_DEFAUT_IMPLANTATION.replace(/^Valeurs par défaut — /, "")}`, saisie ? "Donnée du projet" : NOMS_CONFORMITE.indicative]);
+    }
+    const bi = bilanImplantation(a.projet);
+    if (bi) ajouter(["Contrôles d'implantation", `${bi.problemes.filter((p) => p.gravite === "erreur").length} erreur(s), ${bi.problemes.filter((p) => p.gravite === "avertissement").length} avertissement(s) ; CES ${fmt(bi.ces, 1)} % ; parcelle ${fmt(bi.parcelle.surface, 0)} m²`, "Rapport de vérification du projet", T.implantationVerifiee ? "Parcelle vérifiée par un géomètre" : "Parcelle non vérifiée par un géomètre"]);
+  }
   // règles appliquées
   let domaine = "";
   for (const r of inventaireNormes(a.projet)) {
@@ -339,6 +355,8 @@ export function plancheNormes(ctx: Contexte): Brouillon[] {
 }
 
 const NOMS_CONFORMITE = NIVEAUX_CONFORMITE;
+/** Surface du terrain : celle de la vraie parcelle (V1.8), sinon le rectangle saisi */
+const surfaceTerrain = (ctx: Contexte) => (surParcelle(ctx.a.projet) ? parcellePlan(ctx.a.projet).surface : ctx.a.terrain.largeur * ctx.a.terrain.profondeur);
 function libelleToitureCourt(t: Contexte["toit"]): string {
   return t.type === "terrasse" ? "toiture-terrasse en béton armé" : `toiture ${t.type.replace("-", " ")}, pente ${Math.round(t.pente * 100)} %`;
 }

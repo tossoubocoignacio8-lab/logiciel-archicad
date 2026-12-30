@@ -38,6 +38,7 @@ import { niveauRDC, vueNiveau } from "../niveaux";
 import { departsNiveau, verifierV2 } from "./niveaux";
 import { bilanSurfaces, type BilanSurfaces } from "../surfaces";
 import { regles } from "../regles";
+import { bilanImplantation } from "../parcelle/controles";
 
 export type Gravite = "erreur" | "avertissement";
 export type RefElement = { famille: Famille; id: string };
@@ -74,6 +75,9 @@ export const CONTROLES = [
   { code: "eclairage", libelle: "Un point lumineux par pièce" },
   { code: "surface-cible", libelle: "Surface habitable conforme à la demande" },
   { code: "circulations", libelle: "Circulations limitées (couloirs, paliers)" },
+  // V1.8 : parcelle réelle
+  { code: "implantation", libelle: "Implantation : reculs, emprise au sol, hauteur, existants" },
+  { code: "assainissement", libelle: "Assainissement : distances aux limites, au bâtiment et aux puits" },
 ] as const;
 export type CodeControle = (typeof CONTROLES)[number]["code"];
 
@@ -213,6 +217,13 @@ export function verifierPlan(projet: Projet, options: OptionsVerification = {}):
     }
   } else pb.push(...verifierNiveau(projet, options));
   pb.push(...verifierV2(projet));
+  // V1.8 : implantation sur la parcelle (reculs, emprise, assainissement…)
+  try {
+    const bi = bilanImplantation(projet);
+    if (bi) for (const x of bi.problemes) pb.push({ code: x.code, gravite: x.gravite, message: x.message, elements: [], point: x.point });
+  } catch {
+    /* parcelle incomplète : contrôles d'implantation ignorés */
+  }
   // surfaces : écart à la surface demandée, part des circulations (conseils)
   let surfaces: BilanSurfaces | undefined;
   try {

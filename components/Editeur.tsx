@@ -38,7 +38,10 @@ import PanneauGenieCivil from "./PanneauGenieCivil";
 import PanneauProprietes from "./PanneauProprietes";
 import Bibliotheque from "./Bibliotheque";
 import { ConceptionIA, DemandeIA, type EtatIA } from "./PanneauIA";
-import { genererPlan } from "@/lib/generateur/generer";
+import { genererPlan, NB_VARIANTES } from "@/lib/generateur/generer";
+import PanneauParcelle from "./PanneauParcelle";
+import { concevoirSurParcelle, resumeParcelle, type Solution } from "@/lib/parcelle/implanter";
+import { surParcelle } from "@/lib/parcelle/controles";
 import type { ProgrammeNormalise } from "@/lib/generateur/programme";
 import { VueCoupe, VueFacades } from "./VuesElevation";
 import { Icone, Logo } from "./Icones";
@@ -55,7 +58,7 @@ const OngletDossier = dynamic(() => import("./OngletDossier"), {
 });
 
 type Onglet = VueEditeur;
-type Mode = "dessin" | "ia";
+type Mode = "dessin" | "parcelle" | "ia";
 
 type OngletDroit = "proprietes" | "niveaux" | "verification" | "historique" | "genie";
 type InfosIA = { corrections: string[]; tours: number };
@@ -119,6 +122,7 @@ export default function Editeur() {
   const [ongletDroit, setOngletDroit] = useState<OngletDroit>("proprietes");
   const [infosIA, setInfosIA] = useState<InfosIA | null>(null);
   const [variantes, setVariantes] = useState<Variantes | null>(null);
+  const [tropPetite, setTropPetite] = useState<{ message: string; programme: ProgrammeNormalise; solutions: Solution[] } | null>(null);
   const [focus, setFocus] = useState<{ point: Point; n: number } | null>(null);
   const pressePapiers = useRef<PressePapiers | null>(null);
   const [charge, setCharge] = useState(false);
@@ -355,6 +359,7 @@ export default function Editeur() {
   // --- Appel du moteur IA (route serveur /api/ia)
   const demanderIA = async (modeIA: "concevoir" | "modifier", texte: string) => {
     setEtatIA((e) => ({ ...e, enCours: true, erreur: null, message: null }));
+    setTropPetite(null);
     try {
       const reponse = await fetch("/api/ia", {
         method: "POST",
@@ -364,6 +369,7 @@ export default function Editeur() {
           demande: texte,
           projet: modeIA === "modifier" ? projet : undefined,
           selection: modeIA === "modifier" ? selection : undefined,
+          parcelle: modeIA === "concevoir" && surParcelle(present) ? { terrain: present.terrain, regles: present.regles } : undefined,
         }),
       });
       const donnees = (await reponse.json().catch(() => null)) as {
@@ -378,8 +384,14 @@ export default function Editeur() {
         programme?: ProgrammeNormalise;
         variante?: number;
         nbVariantes?: number;
+        donnees?: { programme: ProgrammeNormalise; solutions: Solution[] };
       } | null;
       if (!reponse.ok || !donnees?.projet) {
+        if (donnees?.code === "parcelle_trop_petite" && donnees.donnees) {
+          setTropPetite({ message: donnees.erreur ?? "Parcelle trop petite.", programme: donnees.donnees.programme, solutions: donnees.donnees.solutions ?? [] });
+          setEtatIA((e) => ({ ...e, enCours: false, erreur: null, message: null }));
+          return;
+        }
         if (donnees?.erreur) {
           const m = heureLocale(donnees.erreur, donnees.retourVers);
           throw new Error(donnees.detail && donnees.code !== "tous_epuises" ? `${m} (détail : ${donnees.detail})` : m);
@@ -425,7 +437,7 @@ export default function Editeur() {
     if (variantes) {
       try {
         const programme = { ...variantes.programme, cible: { valeur: c.valeur, parNiveau } };
-        const r = genererPlan(programme, variantes.variante);
+        const r = generer(programme, variantes.variante);
         appliquerJournal({ ...r.projet, nom: programme.nom, statut: "brouillon" }, parNiveau ? "Surface par niveau" : "Surface au total");
         setInfosIA({ corrections: r.corrections, tours: 0 });
         setVariantes({ ...variantes, programme });
@@ -440,12 +452,37 @@ export default function Editeur() {
     }
   };
 
+  /** Génère un plan (sans IA) : sur la parcelle si elle est saisie, sinon comme avant */
+  const generer = (programme: ProgrammeNormalise, variante: number, terrain?: Projet["terrain"]) =>
+    surParcelle(present) || terrain ? concevoirSurParcelle(programme, { terrain: terrain ?? present.terrain, regles: present.regles }, variante) : genererPlan(programme, variante);
+
+  /** Parcelle trop petite : la solution choisie est appliquée (programme réduit, niveau ajouté, construction en limite) */
+  const appliquerSolution = (s: Solution) => {
+    if (!tropPetite) return;
+    try {
+      const programme = s.programme ?? tropPetite.programme;
+      const r = generer(programme, 0, s.terrain ?? undefined);
+      appliquerJournal({ ...r.projet, nom: programme.nom, statut: "brouillon" }, `Solution : ${s.libelle}`);
+      setInfosIA({ corrections: r.corrections, tours: 0 });
+      setVariantes({ programme, variante: 0, nb: NB_VARIANTES });
+      setTropPetite(null);
+      setVerification(true);
+      setMode("dessin");
+      setOnglet("plan");
+      setOngletDroit("verification");
+      setCadrage((c) => c + 1);
+      message(`Plan dessiné et implanté (sans IA) : ${s.libelle}.`);
+    } catch (e) {
+      message(`Solution impossible : ${(e as Error).message}`, true);
+    }
+  };
+
   // --- « Autre variante » : même programme, autre disposition, générée ici sans IA
   const autreVariante = () => {
     if (!variantes) return;
     const suivante = (variantes.variante + 1) % variantes.nb;
     try {
-      const r = genererPlan(variantes.programme, suivante);
+      const r = generer(variantes.programme, suivante);
       appliquerJournal({ ...r.projet, nom: variantes.programme.nom, statut: "brouillon" }, `Variante ${suivante + 1}/${variantes.nb}`);
       setInfosIA({ corrections: r.corrections, tours: 0 });
       setVariantes({ ...variantes, variante: suivante });
@@ -593,6 +630,8 @@ export default function Editeur() {
                   focus={focus}
                   affichage={prefs.affichage}
                   onAffichage={(a) => modifierPrefs((p) => ({ ...p, affichage: { ...p.affichage, ...a } }))}
+                  modeParcelle={mode === "parcelle"}
+                  onAppliquerComplet={appliquer}
                 />
     </div>
   );
@@ -628,6 +667,9 @@ export default function Editeur() {
         <div className="modes" role="tablist" aria-label="Mode de travail">
           <button type="button" role="tab" aria-selected={mode === "dessin"} className={mode === "dessin" ? "actif" : ""} onClick={() => setMode("dessin")}>
             Je dessine
+          </button>
+          <button type="button" role="tab" aria-selected={mode === "parcelle"} className={mode === "parcelle" ? "actif" : ""} data-testid="mode-parcelle" onClick={() => { setMode("parcelle"); setOnglet((o) => (o === "dossier" ? "plan" : o)); }}>
+            Ma parcelle
           </button>
           <button
             type="button"
@@ -773,8 +815,48 @@ export default function Editeur() {
 
         {/* ===================== Bibliothèque (ou conception par l'IA) ===================== */}
         {/* l'onglet « Dossier » prend toute la largeur (sa propre liste à gauche) */}
-        {onglet === "dossier" ? null : mode === "ia" ? (
+        {onglet === "dossier" ? null : mode === "parcelle" ? (
+          <aside className="colonne-biblio large colonne-parcelle">
+            <PanneauParcelle
+              projet={projet}
+              ro={lectureSeule}
+              onAppliquer={(p, l) => appliquer(p, true, l)}
+              onMessage={message}
+              onConcevoir={() => {
+                setMode("ia");
+                message("Décrivez la maison : elle sera conçue et implantée sur votre parcelle.");
+              }}
+            />
+          </aside>
+        ) : mode === "ia" ? (
           <aside className="colonne-biblio large">
+            {tropPetite && (
+              <div className="parcelle-trop-petite" role="alert" data-testid="parcelle-trop-petite">
+                <strong>Parcelle trop petite pour ce programme</strong>
+                <p>{tropPetite.message}</p>
+                {tropPetite.solutions.length > 0 ? (
+                  <>
+                    <p>Solutions possibles (vérifiées) :</p>
+                    <ul>
+                      {tropPetite.solutions.map((s, i) => (
+                        <li key={i}>
+                          <button type="button" className="bouton" data-solution={s.type} onClick={() => appliquerSolution(s)}>
+                            {s.libelle}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p>Aucune solution automatique : réduisez nettement le programme ou vérifiez les règles d&apos;implantation dans « Ma parcelle ».</p>
+                )}
+              </div>
+            )}
+            {surParcelle(projet) && !tropPetite && (
+              <p className="aide encart-parcelle" data-testid="encart-parcelle">
+                La maison sera conçue et implantée sur votre parcelle : {resumeParcelle(projet)}
+              </p>
+            )}
             <ConceptionIA etat={etatIA} onEnvoyer={(t) => demanderIA("concevoir", t)} />
           </aside>
         ) : prefs.biblioRepliee ? (

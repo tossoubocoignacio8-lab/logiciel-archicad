@@ -69,6 +69,25 @@ qu'on glisse sur le plan, et un **espace de travail personnalisable** (5 thèmes
   (triangle ou nuage), **Fiche de suivi** en tête du dossier avec les zones « Validé par », indice dans chaque cartouche,
   date, validité et indice du devis.
 
+**Nouveau en version 1.8 — PROJET SUR UNE VRAIE PARCELLE** (voir « Ma parcelle » plus bas) :
+- un onglet **Ma parcelle** : rectangle, polygone par côtés et angles, **coordonnées des bornes** du plan du géomètre,
+  ou **levé DXF** (contour reconnu sur un calque, puis confirmé) ; surface calculée ; **Nord** à glisser ou en degrés ;
+  voies (largeur, principale ou secondaire, parcelle d'angle), côtés mitoyens (construction en limite ou non),
+  altitudes aux bornes, éléments existants (arbres, construction, puits, poteau, arrivées d'eau et d'électricité, servitude) ;
+- des **règles d'implantation** (reculs, coefficient d'emprise au sol, hauteur, niveaux, distances de l'assainissement)
+  marquées « Valeurs par défaut — à vérifier auprès de la mairie ou du règlement du lotissement », remplaçables ;
+- l'IA reçoit le résumé de la parcelle, et le **générateur implante la maison** dans la zone constructible : entrée et
+  accès véhicule côté voie, séjour orienté selon le Nord, jardin du côté dégagé, fosse et puisard aux bonnes distances,
+  existants évités ; **variantes d'implantation sans IA** (près de la voie, au centre, en fond de parcelle, en limite) ;
+  parcelle trop petite : message clair et **solutions** (réduire la surface, ajouter un niveau, construire en limite) ;
+- **clôture** (parpaing enduit, claustra, grillage), **portail** et **portillon**, allée, stationnement, cour, terrasse,
+  jardin : en 2D, en 3D et au métré (lot « Aménagements extérieurs ») ;
+- la maison se **déplace et pivote** sur la parcelle, avec les **distances aux limites en direct** et des alertes
+  immédiates (recul, emprise, assainissement) reprises au rapport de vérification ;
+- dossier : **plan de situation, plan de masse et plan d'implantation** construits sur la vraie parcelle, avec les
+  **coordonnées des angles du bâtiment dans le repère du géomètre** et leurs distances aux bornes pour le piquetage ;
+  mention « DOCUMENT INDICATIF » tant que « Parcelle vérifiée par un géomètre » n'est pas cochée.
+
 **Nouveau en version 1.6 — le DOSSIER COMPLET DE PLANS** (voir « Le dossier de plans » plus bas) :
 - après **Valider le projet**, le bouton **Générer le dossier** produit **en code, sans IA** (donc gratuit et illimité)
   une trentaine de planches avec cartouche : situation, masse, implantation, niveaux au 1/50 et au 1/100 (meublés
@@ -566,6 +585,52 @@ variantes, corrections automatiques, validation, versions, import des prix, visa
 dates des prix, les zones « Validé par » (nom, qualité, date, signature) de l'architecte, de l'ingénieur et du client,
 et le journal.
 
+### Ma parcelle (nouveau en 1.8)
+
+L'onglet **Ma parcelle** (en haut, entre « Je dessine » et « L'IA conçoit ») décrit le terrain **avant** la conception.
+Le panneau de gauche se lit de haut en bas :
+
+1. **Forme et surface** — *Rectangle* (largeur de façade × profondeur) ; *Côtés et angles* (longueur de chaque côté et
+   angle intérieur, l'écart de fermeture est affiché) ; *Coordonnées des bornes* (X, Y de chaque borne, telles qu'elles
+   figurent sur le plan du géomètre ; les bornes restent dans ce repère) ; *Levé DXF* : Ossature lit les polylignes
+   fermées et les lignes chaînées, propose en premier le contour posé sur un calque au nom évocateur (`PARCELLE`,
+   `LIMITE`, `CADASTRE`, `BORNES`, `CONTOUR`…) et attend votre **confirmation**. La surface est calculée et affichée.
+2. **Orientation** — faites glisser la flèche du cercle, ou saisissez l'angle du Nord (0° = haut du plan du géomètre).
+   L'orientation des pièces et les ombres de la 3D en dépendent.
+3. **Côtés** — pour chaque côté (B1–B2, B2–B3…) : voie, mitoyen ou libre ; largeur de la voie, voie principale ou
+   secondaire (deux voies = parcelle d'angle) ; « construire en limite » sur un côté mitoyen si le règlement l'autorise.
+4. **Relief** — altitude de chaque borne (le terrain en pente de la V2 en est déduit).
+5. **Éléments existants** — arbre à garder, construction existante (à garder ou à démolir), puits, poteau électrique,
+   arrivée d'eau (par exemple SONEB), arrivée d'électricité (par exemple SBEE), servitude de passage.
+6. **Règles d'implantation** — reculs sur voie (principale, secondaire) et sur limites séparatives, construction en
+   limite, coefficient d'emprise au sol, hauteur et nombre de niveaux maximaux, distances de la fosse septique et du
+   puisard aux limites, au bâtiment et au puits, longueur maximale de vidange. Ce sont des **valeurs par défaut — à
+   vérifier auprès de la mairie ou du règlement du lotissement** : aucune n'est une valeur officielle pour le Bénin.
+   Chaque ligne indique sa provenance (« valeur par défaut » ou « saisie par l'utilisateur ») et ↺ la remet par défaut.
+7. **Aménagements extérieurs** — clôture (hauteur, matériau), nombre de places de stationnement, volumes voisins en 3D,
+   « Placer les aménagements automatiquement ». Chaque aménagement se déplace aussi à la main sur le plan 2D.
+8. **Implantation de la maison** — orientation préférée du séjour, bilan (surface de la parcelle, zone constructible,
+   emprise, coefficient d'emprise, espaces libres), **distances aux limites en direct**, alertes, **variantes
+   d'implantation** (sans nouvel appel à l'IA), rotation (±1°, ±5°, ±90°) et la case **Parcelle vérifiée par un géomètre**.
+
+Le bouton **Concevoir la maison sur cette parcelle** ouvre « L'IA conçoit » : la demande envoyée à l'IA contient le
+résumé de la parcelle (dimensions, surface, orientation, voie, zone constructible, existants). L'IA renvoie le
+programme ; **le générateur en code** dessine la maison à la taille de la zone constructible et l'implante :
+entrée principale et accès véhicule du côté de la voie, séjour orienté selon le Nord (ou votre choix), jardin du côté
+le plus dégagé, fosse septique et puisard aux distances réglées et à portée de la voie pour la vidange, arbres et
+constructions gardés évités. Si le programme ne tient pas, un encadré le dit et propose des solutions en un clic :
+réduire la surface (moins de chambres), ajouter un niveau, ou construire en limite si c'est autorisé.
+
+Sur le plan 2D, la parcelle apparaît sous le dessin : contour, bornes numérotées, zone constructible en pointillés,
+voie, longueur des limites, flèche du Nord, clôture et aménagements. Dans l'onglet Ma parcelle, **glissez la maison**
+pour la déplacer : les distances aux limites et à la voie se mettent à jour, en rouge si un recul n'est pas respecté.
+La 3D montre la parcelle avec son relief, la voie, la clôture, le portail, les aménagements et, en option, des
+volumes voisins simplifiés. Le dossier (onglet Dossier) construit le **plan de situation**, le **plan de masse**
+(tableau : surface de la parcelle, emprise au sol, coefficient d'emprise, espaces libres, reculs mesurés) et le
+**plan d'implantation** (coordonnées X, Y des angles A, B, C… dans le repère du géomètre, distances aux deux bornes les
+plus proches, diagonale de contrôle) ; la planche « Normes, hypothèses et limites » reprend les règles d'implantation
+utilisées et leur provenance. Captures : `docs/essais/v1.8-*.png`.
+
 ### Étages, escaliers, toitures et éclairage (nouveau en V2)
 
 **Les niveaux.** Le panneau **Niveau** en haut du plan 2D (toujours visible) permet de changer d'étage,
@@ -837,6 +902,10 @@ réponse moyen : `node tests/mesure-temps.mjs resultat.json 4` (4 conceptions, 4
 | `app/personnaliser/page.tsx` | La page « Personnaliser mon espace ». |
 | `app/globals.css` | L'apparence : tout passe par des **variables CSS** (`--fond`, `--accent`, `--rayon`…). |
 | `catalogue/*.json` | **Le catalogue** (données, sans code) : `murs.json`, `portes.json`, `fenetres.json`, `materiaux.json`, `sols.json`, `revetements-muraux.json`, `mobilier.json`, `decoration.json`, et `formes.json` (la forme 3D des meubles). `mobilier-monde.json` et `formes-monde.json` sont produits par `outils/generer_catalogue_monde.py`. |
+| `lib/parcelle/*.ts` | **V1.8** : géométrie de la parcelle (bornes, limites, zone constructible), import DXF, implantation automatique et variantes, aménagements extérieurs, contrôles d'implantation, dessin 2D et 3D. |
+| `components/PanneauParcelle.tsx` | Le panneau « Ma parcelle ». |
+| `lib/dossier/planches-parcelle.ts` | Situation, masse et implantation sur la vraie parcelle (piquetage depuis les bornes). |
+| `catalogue/exterieurs.json` | Clôtures, portail, portillon, allée, stationnement, cour, terrasse, jardin, fosse, puisard. |
 | `lib/catalogue/index.ts` | Lit et vérifie le catalogue ; recherche, couleurs, couches des murs, formes des meubles. |
 | `lib/espace/themes.ts` | Les 5 thèmes, le calcul des couleurs et des contrastes, l'import/export. |
 | `lib/espace/useEspace.ts` | Les préférences d'affichage partagées par l'éditeur et la page Personnaliser. |
@@ -1052,6 +1121,13 @@ navigateur (`e2e.cjs`, nécessite Playwright) : il vérifie aussi les règles, l
 guides, la saisie d'une longueur de mur, l'export PDF, les outils 3D, la visite, le nombre d'images par
 seconde en qualité Basse, et l'onglet **Dossier** (génération, perspectives, déplacement d'étiquette, exports
 PDF / DXF / XLSX / IFC, toit-terrasse, notice rédigée par l'IA simulée). Les instructions sont en tête de chaque fichier.
+
+La V1.8 ajoute `tests/parcelle.ts` : saisie (rectangle, côtés et angles, bornes, DXF), zone constructible, puis six
+parcelles types — 20 × 25 m (500 m²), 15 × 20 m (300 m²), parcelle d'angle avec deux voies et un arbre gardé, trapèze
+irrégulier saisi par les coordonnées des bornes, parcelle en pente de 6 %, parcelle trop petite pour 150 m² de
+plain-pied (avec ses trois solutions). Pour chacune : maison entièrement dans la zone constructible, entrée côté voie,
+distances de l'assainissement respectées, surface dans la tolérance, aucune erreur au rapport ; puis les variantes
+d'implantation, les alertes de la modification à la main et les planches du dossier (tableau, piquetage, mention).
 
 Deux suites s'ajoutent depuis l'audit du 19 décembre 2026 : `tests/securite.ts` (origine, limite par minute,
 taille, validation en français, en-têtes) et `tests/audit.ts` (un test par bug trouvé en ligne : chambres de T3,
