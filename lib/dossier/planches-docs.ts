@@ -6,7 +6,7 @@ import { EP, fcfa, fmt, largeurTexte } from "./dessin";
 import { NOMS_CATEGORIES, texteEchelle, type Categorie, type Format } from "./planche";
 import { NOMS_LOTS, ORDRE_LOTS } from "./metre";
 import { blocTexte, couperTexte, pageSimple, type Brouillon, type Contexte } from "./contexte";
-import { inventaireNormes, MENTION_NOTE_DE_CALCUL, NIVEAUX_CONFORMITE } from "../normes";
+import { inventaireNormes, MENTION_NOTE_DE_CALCUL, MENTION_REFERENCES, NIVEAUX_CONFORMITE } from "../normes";
 import { dateFr } from "../prix";
 import { modificationsCourantes, resumeVerification } from "../suivi";
 
@@ -332,7 +332,7 @@ export function plancheNormes(ctx: Contexte): Brouillon[] {
     lignes,
     alignement: ["g", "g", "g", "g"],
     gras: (r) => r[1] === "" && r[2] === "" && r[3] === "" && r[0] === r[0].toUpperCase() && r[0].length > 2,
-    avant: `Ossature annonce ici uniquement les règles que le logiciel applique réellement. « Appliquée » : règle appliquée telle quelle ; « Simplifiée » : appliquée de façon simplifiée ; « Valeur par défaut indicative » : à confirmer. ${MENTION_NOTE_DE_CALCUL}`,
+    avant: `${MENTION_REFERENCES} Ossature annonce ici uniquement les règles que le logiciel applique réellement. « Appliquée » : règle appliquée telle quelle ; « Simplifiée » : appliquée de façon simplifiée ; « Valeur par défaut indicative » : à confirmer. ${MENTION_NOTE_DE_CALCUL}`,
     apres: MENTION_NOTE_DE_CALCUL,
     nomCsv: "Normes et hypothèses",
   });

@@ -142,7 +142,7 @@ export function titreDessin(f: Feuille, x: number, y: number, titre: string, ech
 }
 
 /** Coupe un texte en lignes de largeur maximale `w` mm */
-export function couperTexte(s: string, w: number, h: number): string[] {
+export function couperTexte(s: string, w: number, h: number, gras = false): string[] {
   const res: string[] = [];
   for (const paragraphe of s.split("\n")) {
     if (!paragraphe.trim()) {
@@ -152,7 +152,7 @@ export function couperTexte(s: string, w: number, h: number): string[] {
     let ligne = "";
     for (const mot of paragraphe.split(/\s+/)) {
       const essai = ligne ? `${ligne} ${mot}` : mot;
-      if (largeurTexte(essai, h) > w && ligne) {
+      if (largeurTexte(essai, h, gras) > w && ligne) {
         res.push(ligne);
         ligne = mot;
       } else ligne = essai;
@@ -164,7 +164,7 @@ export function couperTexte(s: string, w: number, h: number): string[] {
 
 /** Bloc de texte (lignes coupées) ; renvoie la hauteur occupée */
 export function blocTexte(f: Feuille, x: number, y: number, w: number, s: string, h = 2.3, o: { gras?: boolean; col?: string; interligne?: number } = {}): number {
-  const lignes = couperTexte(s, w, h);
+  const lignes = couperTexte(s, w, h, o.gras);
   const il = h * (o.interligne ?? 1.45);
   lignes.forEach((l, i) => f.texteP(x, y + h + i * il, l, h, { gras: o.gras, col: o.col }));
   return lignes.length * il + h * 0.4;

@@ -19,8 +19,8 @@ import { genererDossierProgressif, PIECES_DOSSIER, type Dossier } from "@/lib/do
 import { NOMS_CATEGORIES, type Categorie, type Planche } from "@/lib/dossier/planche";
 import { plancheVersSvg } from "@/lib/dossier/svg";
 import { verifierPlanche, type Probleme } from "@/lib/dossier/verification";
-import { NOMS_LOTS, ORDRE_LOTS } from "@/lib/dossier/metre";
-import { ageMois, bordereau, bordereauCsv, dateFr, dateIso, etatPrix, importerBordereauCsv, SOURCE_EXEMPLE } from "@/lib/prix";
+import { dateFr, dateIso } from "@/lib/prix";
+import BordereauPrix from "./BordereauPrix";
 import { creerVersion, journaliser } from "@/lib/suivi";
 import { noticeParDefaut } from "@/lib/dossier/notice";
 import type { Images } from "@/lib/dossier/contexte";
@@ -35,6 +35,8 @@ type Props = {
   projet: Projet;
   ligneCoupe: [Point, Point] | null;
   onAppliquer: (p: Projet) => void;
+  /** modification appliquée à l'état courant du projet */
+  onModifier: (f: (p: Projet) => Projet, libelle?: string) => void;
   onMessage: (texte: string, erreur?: boolean) => void;
 };
 
@@ -57,7 +59,7 @@ function signature3D(projet: Projet): string {
 
 const CATEGORIES: Categorie[] = ["architecture", "technique", "finition", "documents"];
 
-export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onMessage }: Props) {
+export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onModifier, onMessage }: Props) {
   const sig = useMemo(() => signature(projet, ligneCoupe), [projet, ligneCoupe]);
   const [dossier, setDossier] = useState<Dossier | null>(memoire?.dossier ?? null);
   const [sigDossier, setSigDossier] = useState<string | null>(memoire?.sig ?? null);
@@ -75,49 +77,30 @@ export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onMessa
   const exclues = useMemo(() => new Set(reglages.exclues), [reglages.exclues]);
   const valide = projet.statut === "valide";
 
-  const majDossier = useCallback((patch: Partial<ReglagesDossier>) => onAppliquer({ ...projet, dossier: { ...reglages, ...patch } }), [onAppliquer, projet, reglages]);
-  // --- bordereau des prix (V1.7)
-  const importPrixRef = useRef<HTMLInputElement>(null);
-  const aujourdhui = new Date().toISOString().slice(0, 10);
-  const listePrix = useMemo(() => bordereau(reglages), [reglages]);
-  const etatBordereau = useMemo(() => etatPrix(listePrix, aujourdhui, reglages.alertePrixMois), [listePrix, aujourdhui, reglages.alertePrixMois]);
-  // deux cellules validées coup sur coup : la seconde part de la première, même si l'écran n'est pas encore redessiné
-  const prixEnAttente = useRef<{ base: unknown; val: ReglagesDossier } | null>(null);
-  const majPrix = (code: string, patch: { prix?: string; source?: string; ville?: string; date?: string }) => {
-    const r = prixEnAttente.current && prixEnAttente.current.base === projet.dossier ? prixEnAttente.current.val : reglages;
-    const p = bordereau(r).find((x) => x.code === code);
-    if (!p) return;
-    const prix = { ...r.prix };
-    const sourcesPrix = { ...r.sourcesPrix };
-    if (patch.prix !== undefined) {
-      const n = Number(patch.prix.replace(/[\s\u00a0\u202f]/g, "").replace(",", "."));
-      if (!Number.isFinite(n) || n < 0) return onMessage("Prix illisible : saisissez un nombre en FCFA.", true);
-      prix[code] = n;
-    }
-    const s = sourcesPrix[code] ?? { source: p.exemple ? "" : p.source, ville: p.ville, date: p.exemple ? "" : p.date };
-    if (patch.source !== undefined) s.source = patch.source.slice(0, 160);
-    if (patch.ville !== undefined) s.ville = patch.ville.slice(0, 80);
-    if (patch.date !== undefined) {
-      const d = patch.date.trim() ? dateIso(patch.date) : "";
-      if (d === null) return onMessage("Date illisible : utilisez le format JJ/MM/AAAA.", true);
-      s.date = d;
-    }
-    if (patch.source !== undefined || patch.ville !== undefined || patch.date !== undefined || sourcesPrix[code]) sourcesPrix[code] = { ...s };
-    if (prix[code] === undefined && sourcesPrix[code]) prix[code] = p.prix; // une source saisie rend le prix « relevé »
-    const val = { ...r, prix, sourcesPrix };
-    prixEnAttente.current = { base: projet.dossier, val };
-    onAppliquer({ ...projet, dossier: val });
-  };
+  // toutes les modifications du dossier sont appliquées à l'état COURANT du projet (jamais à une copie
+  // affichée plus tôt) : une réponse de l'IA ou une régénération ne peut pas effacer une saisie récente
+  const majDossier = useCallback(
+    (patch: Partial<ReglagesDossier>) => onModifier((p) => ({ ...p, dossier: { ...DossierSchema.parse(p.dossier ?? {}), ...patch } })),
+    [onModifier],
+  );
+  // --- saisie en cours (bordereau des prix) : la régénération du dossier attend la fin de la frappe
+  const derniereSaisie = useRef(0);
+  const signalerSaisie = useCallback(() => {
+    derniereSaisie.current = Date.now();
+  }, []);
   // --- suivi (V1.7)
   const [descVersion, setDescVersion] = useState("");
   const majVisa = (qui: "architecte" | "ingenieur" | "client", patch: Partial<ReglagesDossier["visas"]["client"]>) =>
-    onAppliquer(journaliser({ ...projet, dossier: { ...reglages, visas: { ...reglages.visas, [qui]: { ...reglages.visas[qui], ...patch } } } }, `Visa ${qui === "ingenieur" ? "ingénieur" : qui} modifié`));
+    onModifier((p) => {
+      const d = DossierSchema.parse(p.dossier ?? {});
+      return journaliser({ ...p, dossier: { ...d, visas: { ...d.visas, [qui]: { ...d.visas[qui], ...patch } } } }, `Visa ${qui === "ingenieur" ? "ingénieur" : qui} modifié`);
+    });
   const majTerrain = (patch: Partial<Terrain>) => {
     const base = dossier?.contexte.a.terrain;
-    onAppliquer({ ...projet, terrain: { ...(projet.terrain ?? base ?? ({} as Terrain)), ...patch } as Terrain });
+    onModifier((p) => ({ ...p, terrain: { ...(p.terrain ?? base ?? ({} as Terrain)), ...patch } as Terrain }));
   };
   const toiture: Toiture = useMemo(() => ToitureSchema.parse(projet.toiture ?? {}), [projet.toiture]);
-  const majToiture = (patch: Partial<Toiture>) => onAppliquer({ ...projet, toiture: { ...toiture, ...patch } });
+  const majToiture = (patch: Partial<Toiture>) => onModifier((p) => ({ ...p, toiture: { ...ToitureSchema.parse(p.toiture ?? {}), ...patch } }));
 
   // --- Génération (par étapes, avec indicateur de progression : fluide sur un petit processeur)
   const generer = useCallback(async () => {
@@ -163,9 +146,18 @@ export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onMessa
   }, [projet, sig, exclues, ligneCoupe, onMessage]);
 
   // Une modification du modèle met tout le dossier à jour (après une courte pause de saisie)
+  // Pendant une saisie dans le bordereau, la régénération est mise en attente (1,2 s après la dernière frappe)
   useEffect(() => {
     if (sigDossier === sig) return;
-    const t = setTimeout(() => void generer(), sigDossier === null ? 50 : 700);
+    let t: ReturnType<typeof setTimeout>;
+    const essayer = (delai: number) => {
+      t = setTimeout(() => {
+        const reste = derniereSaisie.current + 1200 - Date.now();
+        if (reste > 0) essayer(reste + 20);
+        else void generer();
+      }, delai);
+    };
+    essayer(sigDossier === null ? 50 : 700);
     return () => clearTimeout(t);
   }, [sig, sigDossier, generer]);
 
@@ -321,7 +313,8 @@ export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onMessa
             data-testid="nouvelle-version"
             onClick={() => {
               const indice = reglages.indice || "A";
-              onAppliquer(creerVersion(projet, { description: descVersion || `Version ${indice}` }));
+              const description = descVersion || `Version ${indice}`;
+              onModifier((p) => creerVersion(p, { description }), `Version ${indice} figée`);
               setDescVersion("");
               onMessage(`Version ${indice} figée : le projet passe à l'indice suivant.`);
             }}
@@ -545,92 +538,15 @@ export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onMessa
 
         <details data-testid="bordereau-prix">
           <summary>Bordereau des prix</summary>
-          <p className="dossier-aide">
-            Chaque prix porte sa valeur (FCFA, fournitures et pose, hors taxes), son unité, sa source, la ville et la date du relevé. Une modification ne vaut que pour ce projet
-            (pour tous les projets : catalogue/prix.json).
-          </p>
-          {etatBordereau.alertes.map((t) => (
-            <p key={t} className="dossier-alerte" data-testid="alerte-prix">
-              {t}
-            </p>
-          ))}
-          <div className="ligne-boutons">
-            <button type="button" className="bouton petit" data-testid="exporter-bordereau" onClick={() => telecharger(bordereauCsv(listePrix), nomExport(projet, "bordereau-prix", "csv"), "text/csv;charset=utf-8")}>
-              Exporter en CSV
-            </button>
-            <button type="button" className="bouton petit" onClick={() => importPrixRef.current?.click()}>
-              Importer un CSV
-            </button>
-            <input
-              ref={importPrixRef}
-              type="file"
-              accept=".csv,text/csv"
-              hidden
-              data-testid="importer-bordereau"
-              onChange={async (e) => {
-                const fichier = e.target.files?.[0];
-                e.target.value = "";
-                if (!fichier) return;
-                const r = importerBordereauCsv(await fichier.text(), reglages);
-                onAppliquer(journaliser({ ...projet, dossier: { ...reglages, prix: r.prix, sourcesPrix: r.sourcesPrix } }, `Bordereau des prix importé (${r.lus} prix, fichier ${fichier.name.slice(0, 60)})`));
-                onMessage(`${r.lus} prix importés.${r.erreurs.length ? ` ${r.erreurs.length} ligne(s) ignorée(s) : ${r.erreurs.slice(0, 3).join(" ")}` : ""}`, r.erreurs.length > 0 && r.lus === 0);
-              }}
-            />
-            <button
-              type="button"
-              className="bouton petit"
-              onClick={() => onAppliquer(journaliser({ ...projet, dossier: { ...reglages, prix: {}, sourcesPrix: {} } }, "Retour aux prix par défaut du catalogue"))}
-            >
-              Revenir aux prix par défaut
-            </button>
-          </div>
-          <Champ
-            libelle="Alerte si un prix a plus de (mois)"
-            nombre
-            valeur={String(reglages.alertePrixMois)}
-            onValider={(v) => majDossier({ alertePrixMois: Math.max(1, Math.min(60, Math.round(Number(v.replace(",", ".")) || 6))) })}
+          <BordereauPrix
+            prix={reglages.prix}
+            sourcesPrix={reglages.sourcesPrix}
+            alertePrixMois={reglages.alertePrixMois}
+            nomFichier={nomExport(projet, "bordereau-prix", "csv")}
+            onModifier={onModifier}
+            onMessage={onMessage}
+            onSaisie={signalerSaisie}
           />
-          <div className="bordereau-defile">
-            <table className="bordereau" data-testid="table-bordereau">
-              <thead>
-                <tr>
-                  <th>Désignation</th>
-                  <th>Unité</th>
-                  <th>Prix (FCFA)</th>
-                  <th>Source</th>
-                  <th>Ville</th>
-                  <th>Date</th>
-                </tr>
-              </thead>
-              {ORDRE_LOTS.map((lot) => (
-                <tbody key={lot}>
-                  <tr className="bordereau-lot">
-                    <td colSpan={6}>{NOMS_LOTS[lot]}</td>
-                  </tr>
-                  {listePrix
-                    .filter((p) => p.lot === lot)
-                    .map((p) => (
-                      <tr key={p.code} data-code={p.code} className={p.exemple ? "exemple" : p.modifie ? "modifie" : undefined}>
-                        <td title={p.code}>{p.designation}</td>
-                        <td>{p.unite}</td>
-                        <td>
-                          <CelluleBordereau valeur={String(p.prix)} nombre onValider={(v) => majPrix(p.code, { prix: v })} etiquette={`Prix de ${p.designation}`} />
-                        </td>
-                        <td>
-                          <CelluleBordereau valeur={p.exemple ? "" : p.source} indication={p.exemple ? SOURCE_EXEMPLE : ""} onValider={(v) => majPrix(p.code, { source: v })} etiquette={`Source de ${p.designation}`} />
-                        </td>
-                        <td>
-                          <CelluleBordereau valeur={p.ville} onValider={(v) => majPrix(p.code, { ville: v })} etiquette={`Ville de ${p.designation}`} />
-                        </td>
-                        <td className={p.date && ageMois(p.date, aujourdhui) > reglages.alertePrixMois ? "ancien" : undefined}>
-                          <CelluleBordereau valeur={p.exemple ? "" : p.date ? dateFr(p.date) : ""} indication={p.exemple ? dateFr(p.date) : "JJ/MM/AAAA"} onValider={(v) => majPrix(p.code, { date: v })} etiquette={`Date du prix de ${p.designation}`} />
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              ))}
-            </table>
-          </div>
         </details>
 
         {dossier && (
@@ -754,28 +670,6 @@ export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onMessa
 }
 
 /** Champ texte validé à la sortie (pas de régénération à chaque touche) */
-/** Cellule modifiable du bordereau (validée à la sortie du champ ou par Entrée) */
-function CelluleBordereau({ valeur, onValider, nombre, indication, etiquette }: { valeur: string; onValider: (v: string) => void; nombre?: boolean; indication?: string; etiquette: string }) {
-  const [v, setV] = useState<string | null>(null);
-  return (
-    <input
-      type="text"
-      aria-label={etiquette}
-      inputMode={nombre ? "decimal" : undefined}
-      placeholder={indication}
-      value={v ?? valeur}
-      onChange={(e) => setV(e.target.value)}
-      onBlur={() => {
-        if (v !== null && v.trim() !== valeur) onValider(v.trim());
-        setV(null);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-      }}
-    />
-  );
-}
-
 function Champ({ libelle, valeur, onValider, nombre, modifie }: { libelle: string; valeur: string; onValider: (v: string) => void; nombre?: boolean; modifie?: boolean }) {
   const [v, setV] = useState<string | null>(null);
   return (

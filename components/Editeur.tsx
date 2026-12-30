@@ -176,6 +176,8 @@ export default function Editeur() {
 
   // --- Actions sur le projet
   const appliquer = useCallback((p: Projet, historique = true, libelle?: string) => envoyer({ type: "appliquer", projet: p, historique, libelle }), []);
+  /** Modification appliquée à l'état courant du projet (saisies rapides, calculs en arrière-plan) */
+  const modifier = useCallback((f: (p: Projet) => Projet, libelle?: string) => envoyer({ type: "modifier", f, libelle }), []);
   /** Action importante : enregistrée dans l'historique et dans le journal du projet (date et heure) */
   const appliquerJournal = useCallback(
     (p: Projet, libelle: string) => appliquer(journaliser({ ...p, journal: p.journal ?? completRef.current.journal }, libelle), true, libelle),
@@ -238,14 +240,24 @@ export default function Editeur() {
     if (!charge) return;
     setSauvegarde("attente");
     const id = setTimeout(() => setSauvegarde(sauverProjetLocal(projet) ? "ok" : "erreur"), 400);
-    // page rechargée ou fermée avant les 0,4 s : on sauvegarde tout de suite (sinon le dernier geste est perdu)
-    const maintenant = () => sauverProjetLocal(projet);
-    window.addEventListener("pagehide", maintenant);
-    return () => {
-      clearTimeout(id);
-      window.removeEventListener("pagehide", maintenant);
-    };
+    return () => clearTimeout(id);
   }, [projet, charge]);
+  // page rechargée ou fermée avant les 0,4 s : on sauvegarde tout de suite le DERNIER état (sinon le dernier geste est perdu)
+  const aSauver = useRef<Projet | null>(null);
+  aSauver.current = charge ? projet : null;
+  useEffect(() => {
+    const maintenant = () => {
+      // une saisie en cours (champ du bordereau, etc.) est validée par la perte du focus avant la sauvegarde
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      if (aSauver.current) sauverProjetLocal(aSauver.current);
+    };
+    window.addEventListener("pagehide", maintenant);
+    window.addEventListener("beforeunload", maintenant);
+    return () => {
+      window.removeEventListener("pagehide", maintenant);
+      window.removeEventListener("beforeunload", maintenant);
+    };
+  }, []);
 
   useEffect(() => {
     if (charge) sauverCoupeLocale(ligneCoupe);
@@ -836,7 +848,7 @@ export default function Editeur() {
               </div>
             )}
             {onglet === "facades" && <VueFacades projet={projet} />}
-            {onglet === "dossier" && <OngletDossier projet={projet} ligneCoupe={ligneCoupe} onAppliquer={appliquer} onMessage={message} />}
+            {onglet === "dossier" && <OngletDossier projet={projet} ligneCoupe={ligneCoupe} onAppliquer={appliquer} onModifier={modifier} onMessage={message} />}
             {onglet === "coupe" && (
               <VueCoupe
                 projet={projet}

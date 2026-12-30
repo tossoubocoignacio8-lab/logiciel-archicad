@@ -20,6 +20,9 @@ export type Historique = { etapes: Etape[]; index: number };
 
 export type ActionHistorique =
   | { type: "appliquer"; projet: Projet; historique: boolean; libelle?: string }
+  // modification calculée sur l'état COURANT (et non sur une copie affichée plus tôt) : deux saisies
+  // rapprochées, ou une saisie pendant un calcul en arrière-plan, ne s'écrasent jamais
+  | { type: "modifier"; f: (p: Projet) => Projet; libelle?: string }
   | { type: "geste"; libelle?: string } // début d'un glisser : nouvelle étape, mise à jour en continu
   | { type: "annuler" }
   | { type: "retablir" }
@@ -42,6 +45,12 @@ export function reducteurHistorique(h: Historique, a: ActionHistorique): Histori
         return { etapes, index: h.index };
       }
       const etapes = [...h.etapes.slice(0, h.index + 1), { projet: a.projet, libelle: a.libelle }].slice(-LIMITE_HISTORIQUE);
+      return { etapes, index: etapes.length - 1 };
+    }
+    case "modifier": {
+      const suivant = a.f(present);
+      if (suivant === present) return h;
+      const etapes = [...h.etapes.slice(0, h.index + 1), { projet: suivant, libelle: a.libelle }].slice(-LIMITE_HISTORIQUE);
       return { etapes, index: etapes.length - 1 };
     }
     case "geste": {

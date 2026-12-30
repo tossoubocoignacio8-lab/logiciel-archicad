@@ -6,8 +6,9 @@ import { readFileSync } from "node:fs";
 import { verifierProjet, DossierSchema, type Projet } from "../lib/modele/schema";
 import { genererDossier, PIECES_DOSSIER } from "../lib/dossier";
 import { verifierPlanche } from "../lib/dossier/verification";
-import { INVENTAIRE, inventaireNormes, MENTION_NOTE_DE_CALCUL, referencesCitees, remplirValeur } from "../lib/normes";
-import { ageMois, bordereau, bordereauCsv, dateFr, dateIso, etatPrix, importerBordereauCsv, SOURCE_EXEMPLE, DATE_CREATION_PRIX } from "../lib/prix";
+import { INVENTAIRE, inventaireNormes, MENTION_NOTE_DE_CALCUL, MENTION_REFERENCES, referencesCitees, remplirValeur } from "../lib/normes";
+import { ageMois, bordereau, bordereauCsv, dateFr, dateIso, erreurSaisiePrix, etatPrix, importerBordereauCsv, modifierPrix, SOURCE_EXEMPLE, DATE_CREATION_PRIX } from "../lib/prix";
+import { historiqueInitial, reducteurHistorique } from "../lib/historique";
 import { creerVersion, indiceSuivant, journaliser, modificationsCourantes } from "../lib/suivi";
 /** déplace un mur (et ses extrémités seulement) : suffit pour le repérage des révisions */
 function deplacerMur(p: Projet, id: string, d: { x: number; y: number }): Projet {
@@ -48,6 +49,8 @@ console.log("\n— Normes, hypothèses et limites");
   ok(n.length >= 1, `planche « Normes, hypothèses et limites » générée (${n.map((p) => p.numero).join(", ")})`);
   const tout = n.flatMap(textes).join(" ");
   ok(tout.includes(MENTION_NOTE_DE_CALCUL) || tout.replace(/\s+/g, " ").includes("ne constituent pas une note de calcul"), "mention finale « Ces règles simplifiées ne constituent pas une note de calcul… »");
+  ok(tout.replace(/\s+/g, " ").includes(MENTION_REFERENCES) && MENTION_REFERENCES === "Références françaises et européennes utilisées par défaut. Les règles applicables au Bénin restent à vérifier et à compléter.", "mention en tête : « Références françaises et européennes utilisées par défaut… Bénin… »");
+  ok(tout.indexOf("Références françaises") < tout.indexOf("HYPOTHÈSES DU PROJET"), "la mention Bénin est en tête de la planche, avant le tableau");
   ok(MENTION_NOTE_DE_CALCUL === "Ces règles simplifiées ne constituent pas une note de calcul. Une note de calcul doit être établie et signée par un ingénieur qualifié.", "texte exact de la mention");
   ok(/HYPOTHÈSES DU PROJET/.test(tout) && /Sol/.test(tout) && /bar/.test(tout) && /Matériaux/.test(tout) && /Zone/.test(tout) && /kN/.test(tout), "hypothèses du projet : sol, charges, matériaux, zone");
   ok(/Appliquée/.test(tout) && /Simplifiée/.test(tout) && /Valeur par défaut indicative/.test(tout), "les trois niveaux de conformité apparaissent");
@@ -118,6 +121,30 @@ console.log("\n— Source et date des prix");
   ok(Object.keys(r.prix).length === 2, "les lignes d'exemple ré-importées telles quelles restent des exemples");
   const r2 = importerBordereauCsv(`code;prix;source;ville;date\n${code1};"350 000";Quincaillerie Y;Parakou;12/12/2026\nINCONNU;5;a;b;c\n${code2};abc;;;\n`, {});
   ok(r2.prix[code1] === 350000 && r2.sourcesPrix[code1].date === "2026-12-12" && r2.lus === 1 && r2.erreurs.length === 2, "import CSV : espaces dans les nombres, dates JJ/MM/AAAA, lignes erronées signalées");
+}
+
+// ============================================================================
+console.log("\n— V1.7.1 : saisies du bordereau appliquées à l'état courant");
+// ============================================================================
+{
+  ok(erreurSaisiePrix({ prix: "12 500" }) === null && erreurSaisiePrix({ prix: "abc" }) !== null && erreurSaisiePrix({ date: "31/13" }) !== null && erreurSaisiePrix({ date: "" }) === null, "contrôle des saisies (prix, date)");
+  const codes = bordereau(null).slice(0, 10).map((p) => p.code);
+  // 10 prix saisis coup sur coup : chaque saisie est calculée sur l'état COURANT (action « modifier »)
+  let h = historiqueInitial(base);
+  const saisir = (code: string, patch: Parameters<typeof modifierPrix>[2]) =>
+    (h = reducteurHistorique(h, { type: "modifier", f: (p) => { const d = DossierSchema.parse(p.dossier ?? {}); const r = modifierPrix(d, code, patch); return r ? { ...p, dossier: { ...d, ...r } } : p; } }));
+  codes.forEach((c, i) => {
+    saisir(c, { prix: String(1000 + i) });
+    saisir(c, { source: `Source ${i}` });
+    saisir(c, { ville: "Cotonou" });
+    saisir(c, { date: `0${(i % 9) + 1}/12/2026` });
+  });
+  // une modification calculée sur une copie ancienne (comme une régénération) n'efface rien : elle passe aussi par l'état courant
+  h = reducteurHistorique(h, { type: "modifier", f: (p) => ({ ...p, dossier: { ...DossierSchema.parse(p.dossier ?? {}), notice: "Notice de l'IA" } }) });
+  const fin = DossierSchema.parse(h.etapes[h.index].projet.dossier);
+  ok(codes.every((c, i) => fin.prix[c] === 1000 + i && fin.sourcesPrix[c].source === `Source ${i}` && fin.sourcesPrix[c].ville === "Cotonou" && fin.sourcesPrix[c].date === `2026-12-0${(i % 9) + 1}`), "10 prix, sources, villes et dates conservés après 40 saisies rapprochées");
+  ok(fin.notice === "Notice de l'IA", "une mise à jour du dossier arrivée ensuite ne les efface pas");
+  ok(modifierPrix(fin, codes[0], { prix: "x" }) === null && modifierPrix(fin, "INCONNU", { prix: "1" }) === null, "saisie illisible ou code inconnu : rien n'est modifié");
 }
 
 // ============================================================================

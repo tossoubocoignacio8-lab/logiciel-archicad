@@ -541,6 +541,15 @@ dates JJ/MM/AAAA ou AAAA-MM-JJ). Alertes : prix d'exemple encore utilisés, prix
 Le devis affiche la source et la date de chaque ligne, et en tête « Prix relevés entre le … et le … Sources : … »,
 sa date, sa validité (3 mois par défaut, réglable) et l'indice.
 
+**Correctif 1.7.1 (bordereau).** Chaque saisie du bordereau est enregistrée tout de suite dans le projet (à la
+sortie du champ, ou après 0,6 s de pause de frappe), et la ligne affiche « ✓ Enregistré ». L'enregistrement est
+calculé sur l'état courant du projet : une régénération du dossier, une réponse de l'IA ou deux saisies très
+rapprochées ne peuvent plus s'écraser. La régénération attend 1,2 s après la dernière frappe, et le tableau du
+bordereau n'est pas redessiné quand elle se termine : un champ en cours de saisie n'est jamais réinitialisé.
+Recharger ou fermer la page juste après une saisie ne la perd pas. La planche « Normes, hypothèses et limites »
+commence par : « Références françaises et européennes utilisées par défaut. Les règles applicables au Bénin restent
+à vérifier et à compléter. »
+
 **Suivi.** Onglet Dossier → **Suivi du projet** : « Créer une nouvelle version » fige la version en cours (indice, date
 et heure, description, auteur, résultat de la vérification, dates des prix) et passe à l'indice suivant (A → B → C…).
 Les murs, portes, fenêtres et pièces modifiés depuis la dernière version figée portent un **repère de révision**

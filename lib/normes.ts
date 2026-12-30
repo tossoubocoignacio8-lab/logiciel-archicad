@@ -32,6 +32,8 @@ const InventaireSchema = z.object({
 export type RegleNorme = z.infer<typeof RegleSchema> & { domaine: string };
 
 export const INVENTAIRE = InventaireSchema.parse(brut);
+/** Mention de tête de la planche Normes (V1.7.1) : les références du Bénin restent à ajouter */
+export const MENTION_REFERENCES = "Références françaises et européennes utilisées par défaut. Les règles applicables au Bénin restent à vérifier et à compléter.";
 export const MENTION_NOTE_DE_CALCUL = INVENTAIRE.mentionFinale;
 
 const nombre = (v: unknown) => (typeof v === "number" ? String(Math.round(v * 1000) / 1000).replace(".", ",") : typeof v === "boolean" ? (v ? "oui" : "non") : String(v));

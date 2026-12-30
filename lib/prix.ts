@@ -164,3 +164,35 @@ export function importerBordereauCsv(texte: string, d?: ReglagesPrix | null): { 
 
 /** Réglages de prix du projet (raccourci) */
 export const reglagesPrix = (projet: Pick<Projet, "dossier">): ReglagesPrix => projet.dossier ?? {};
+
+export type ModifPrix = { prix?: string; source?: string; ville?: string; date?: string };
+
+/** Contrôle une saisie du bordereau (avant tout enregistrement) : message d'erreur ou null */
+export function erreurSaisiePrix(patch: ModifPrix): string | null {
+  if (patch.prix !== undefined) {
+    const n = Number(patch.prix.replace(/[\s\u00a0\u202f]/g, "").replace(",", "."));
+    if (!patch.prix.trim() || !Number.isFinite(n) || n < 0) return "Prix illisible : saisissez un nombre en FCFA.";
+  }
+  if (patch.date !== undefined && patch.date.trim() && dateIso(patch.date) === null) return "Date illisible : utilisez le format JJ/MM/AAAA.";
+  return null;
+}
+
+/**
+ * Applique une saisie du bordereau à des réglages de prix (fonction pure, appelée sur l'état COURANT du projet).
+ * Une source, une ville ou une date saisie rend le prix « relevé » (il n'est plus un prix d'exemple).
+ */
+export function modifierPrix(d: ReglagesPrix | null | undefined, code: string, patch: ModifPrix): { prix: Record<string, number>; sourcesPrix: Record<string, SourcePrix> } | null {
+  if (erreurSaisiePrix(patch)) return null;
+  const p = bordereau(d).find((x) => x.code === code);
+  if (!p) return null;
+  const prix = { ...(d?.prix ?? {}) };
+  const sourcesPrix = { ...(d?.sourcesPrix ?? {}) };
+  if (patch.prix !== undefined) prix[code] = Number(patch.prix.replace(/[\s\u00a0\u202f]/g, "").replace(",", "."));
+  const s = { ...(sourcesPrix[code] ?? { source: p.exemple ? "" : p.source, ville: p.ville, date: p.exemple ? "" : p.date }) };
+  if (patch.source !== undefined) s.source = patch.source.trim().slice(0, 160);
+  if (patch.ville !== undefined) s.ville = patch.ville.trim().slice(0, 80);
+  if (patch.date !== undefined) s.date = patch.date.trim() ? (dateIso(patch.date) ?? "") : "";
+  if (patch.source !== undefined || patch.ville !== undefined || patch.date !== undefined || sourcesPrix[code]) sourcesPrix[code] = s;
+  if (prix[code] === undefined && sourcesPrix[code]) prix[code] = p.prix;
+  return { prix, sourcesPrix };
+}

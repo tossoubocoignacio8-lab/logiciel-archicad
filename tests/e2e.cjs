@@ -603,22 +603,44 @@ const cliquerPlan = async (page, x, y) => {
     // V1.7 — bordereau des prix : alerte, saisie de la source et de la date, export et import CSV
     await page.click('summary:has-text("Bordereau des prix")');
     verifier((await page.locator('[data-testid="alerte-prix"]').count()) >= 1 && /exemple/.test(await page.locator('[data-testid="alerte-prix"]').first().innerText()), "bordereau : alerte « prix d'exemple non vérifiés encore utilisés »");
-    const ligne1 = page.locator('[data-testid="table-bordereau"] tr[data-code]').first();
+    // V1.7.1 — 10 prix saisis rapidement PENDANT une régénération du dossier, sans aucune attente entre les saisies
+    const lignesPrix = page.locator('[data-testid="table-bordereau"] tr[data-code]');
+    const ligne1 = lignesPrix.first();
     const code1 = await ligne1.getAttribute("data-code");
-    // le dossier se régénère en arrière-plan : on attend la fin, puis chaque saisie est confirmée dans le projet
-    await page.waitForFunction(() => document.querySelector('[data-testid="resume-dossier"]') && !document.querySelector('[data-testid="progression-dossier"]'), null, { timeout: 90000 });
-    const saisir = async (n, texte, ok) => {
-      for (let essai = 0; essai < 3; essai++) {
-        await ligne1.locator("input").nth(n).fill(texte);
-        await ligne1.locator("input").nth(n).press("Enter");
-        const r = await page.waitForFunction(ok, code1, { timeout: 5000 }).then(() => true, () => false);
-        if (r) return;
-      }
-    };
-    await saisir(1, "Devis entreprise essai", (c) => JSON.parse(localStorage.getItem("ossature:projet:v1"))?.dossier?.sourcesPrix?.[c]?.source === "Devis entreprise essai");
-    await saisir(3, "01/01/2026", (c) => JSON.parse(localStorage.getItem("ossature:projet:v1"))?.dossier?.sourcesPrix?.[c]?.date === "2026-01-01");
-    const pjPrix = await lireProjet(page);
-    verifier(pjPrix.dossier.sourcesPrix?.[code1]?.source === "Devis entreprise essai" && pjPrix.dossier.sourcesPrix[code1].date === "2026-01-01", "bordereau : source et date d'un prix enregistrées dans le projet");
+    const attendus = [];
+    for (let i = 0; i < 10; i++) attendus.push({ code: await lignesPrix.nth(i).getAttribute("data-code"), prix: 1000 + i * 111, source: i === 0 ? "Devis entreprise essai" : `Relevé essai ${i}`, ville: i % 2 ? "Parakou" : "Cotonou", date: i === 0 ? "2026-01-01" : `2026-12-${String(i + 1).padStart(2, "0")}` });
+    await page.click('[data-testid="generer-dossier"]'); // régénération lancée (perspectives, puis planches)
+    const enRegeneration = (await page.locator('[data-testid="progression-dossier"]').count()) > 0;
+    for (let i = 0; i < 10; i++) {
+      const champs = lignesPrix.nth(i).locator("input");
+      const a = attendus[i];
+      await champs.nth(0).fill(String(a.prix));
+      await champs.nth(0).press("Tab");
+      await champs.nth(1).fill(a.source);
+      await champs.nth(1).press("Tab");
+      await champs.nth(2).fill(a.ville);
+      await champs.nth(2).press("Tab");
+      await champs.nth(3).fill(a.date.split("-").reverse().join("/"));
+      await champs.nth(3).press(i % 2 ? "Enter" : "Tab");
+    }
+    const regenerationPendant = enRegeneration || (await page.locator('[data-testid="progression-dossier"]').count()) > 0;
+    verifier(regenerationPendant, "les saisies ont été faites pendant la régénération du dossier");
+    const conserves = (pj) => attendus.filter((a) => pj?.dossier?.prix?.[a.code] === a.prix && pj.dossier.sourcesPrix?.[a.code]?.source === a.source && pj.dossier.sourcesPrix[a.code].ville === a.ville && pj.dossier.sourcesPrix[a.code].date === a.date).length;
+    const nbEnregistre = await page.locator('[data-testid="prix-enregistre"]').count();
+    verifier(nbEnregistre >= 10, `indicateur « Enregistré » sur les ${nbEnregistre} lignes modifiées`);
+    const sourcesEcran = await Promise.all(attendus.map((a, i) => lignesPrix.nth(i).locator("input").nth(1).inputValue()));
+    verifier(sourcesEcran.every((v, i) => v === attendus[i].source), "aucun champ réinitialisé pendant la régénération (les 10 sources restent affichées)");
+    // rechargement IMMÉDIAT de la page (sans attendre la sauvegarde automatique de 0,4 s)
+    await page.reload();
+    await page.waitForSelector('button[role="tab"]:has-text("Dossier")');
+    await page.click('button[role="tab"]:has-text("Dossier")');
+    await page.click('summary:has-text("Bordereau des prix")');
+    const apres = await lireProjet(page);
+    verifier(conserves(apres) === 10, `10 prix saisis pendant la régénération : valeur, source, ville et date conservées après rechargement (${conserves(apres)}/10)`);
+    const prixEcran = await Promise.all(attendus.map((a, i) => lignesPrix.nth(i).locator("input").nth(0).inputValue()));
+    verifier(prixEcran.every((v, i) => Number(v) === attendus[i].prix), "après rechargement de la page : les 10 prix sont affichés dans le bordereau");
+    await page.waitForSelector('[data-testid="resume-dossier"]', { timeout: 120000 });
+    await page.waitForFunction(() => !document.querySelector('[data-testid="progression-dossier"]'), null, { timeout: 120000 });
     verifier(/plus de 6 mois/.test(await page.locator('[data-testid="bordereau-prix"]').innerText()), "bordereau : alerte d'ancienneté (prix relevé il y a plus de 6 mois)");
     const csvPrix = (await telecharge("exporter-bordereau")).toString();
     verifier(csvPrix.includes("Devis entreprise essai") && csvPrix.includes("2026-01-01") && csvPrix.split("\n").length > 50, "bordereau exporté en CSV");
