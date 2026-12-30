@@ -32,7 +32,7 @@ le 18 décembre à Porto-Novo.
 | 3D | `avant-v1.5-3d.png` | `apres-v1.5-3d.png` : arêtes nettes, ombres du soleil, vitrages transparents, vues rapides et outils |
 | 3D par catégorie | — | `apres-v1.5-3d-categories.png` (avec la légende) |
 | Coupe 3D | — | `apres-v1.5-3d-coupe.png` |
-| Plan + 3D | — | `apres-v1.5-plan-et-3d.png` |
+| Plan + 3D | — | `apres-v1.5-plan-et-3d.png` (onglet retiré en version 1.7, capture gardée pour l'historique) |
 
 Performances mesurées (test e2e, Chromium sans carte graphique, rendu logiciel SwiftShader, fenêtre 1366 × 768) :
 qualité Basse ≈ 30 images/s en rotation continue ; projet d'exemple : 18 appels de dessin ; maison de 120 m² :
@@ -45,6 +45,21 @@ qualité Basse ≈ 30 images/s en rotation continue ; projet d'exemple : 18 appe
 31 planches A3 (index, architecture, plans techniques indicatifs, finitions, perspectives 3D, surfaces, métré,
 devis estimatif de 17,4 millions de FCFA imprévus compris avec les prix par défaut, notice). Génération des planches :
 0,7 s ; perspectives 3D : quelques secondes en rendu logiciel. PDF vectoriel de 440 ko.
+
+## Version 1.7 — cotations, normes, prix sourcés et suivi (R+1 4 chambres)
+
+Captures produites par `npx tsx tests/captures-v17.ts docs/essais` sur le projet R+1 de 4 chambres
+(`audit-2026-12-19/projets/projet-r1-4ch.json`), avec deux versions figées (A, B), quelques prix relevés
+(sources d'essai, dont un de plus de 6 mois) et une fenêtre modifiée après l'indice B.
+
+| Fichier | Contenu |
+|---|---|
+| `v1.7-plan-cote.png` | Plan du RDC au 1/50 : 3 chaînes extérieures, cotes intérieures, ouvertures « l × h, all. », repères PO/FE, niveaux, HSP, surfaces, escalier, repère de révision C |
+| `v1.7-facade-cotee.png` | Façade cotée : chaîne verticale des niveaux et de la toiture, sol → allège → linteau → plafond |
+| `v1.7-planche-normes.png` | Planche « Normes, hypothèses et limites » (hypothèses du projet, règles, références, conformité) |
+| `v1.7-devis-avec-sources.png` | Devis : date, indice, validité, période des relevés, sources, alertes, source et date par ligne |
+| `v1.7-fiche-de-suivi.png` | Fiche de suivi : versions A et B, indice C en cours, vérification, prix, visas, journal |
+| `v1.7-projet-suivi.json` | Le projet utilisé (à recharger avec « Ouvrir ») |
 
 ## Version 2 — bâtiments à étages, escaliers, garde-corps, toitures, éclairage, pentes
 

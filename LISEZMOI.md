@@ -24,7 +24,7 @@ qu'on glisse sur le plan, et un **espace de travail personnalisable** (5 thèmes
 
 **Nouveau en version 1.3** :
 - une **nouvelle barre d'outils** (colonne d'icônes, bulles avec raccourci, variantes par appui long ou clic droit),
-  de nouveaux outils (**Cotation**, **Texte**, **Main**, **Zoom**, **Rasoir**, **Gomme**), copier/couper/coller
+  de nouveaux outils (**Cotation**, **Texte**, **Main**, **Zoom**, **Couper** — ex-« Rasoir » —, **Gomme**), copier/couper/coller
   et un panneau **Historique** (150 étapes nommées) ;
 - une **IA minutieuse** : chaque plan est contrôlé par un **vérificateur géométrique** (chevauchements, fenêtres
   dans les murs extérieurs, dégagements, accès, surfaces…), corrigé automatiquement, puis renvoyé à l'IA
@@ -49,10 +49,25 @@ qu'on glisse sur le plan, et un **espace de travail personnalisable** (5 thèmes
 - une **3D plus claire et plus nette** : arêtes soulignées, couleurs par matériau ou par catégorie (avec légende),
   vitrages transparents, soleil réglable (heure, jour, latitude ; Porto-Novo par défaut) avec ombres douces,
   vues rapides animées, **mode Visite** à la première personne, coupe animée, rayons X, mesure en 3D,
-  trois niveaux de qualité choisis automatiquement, et un onglet **Plan + 3D** côte à côte ;
+  trois niveaux de qualité choisis automatiquement (l'onglet « Plan + 3D » de cette version a été retiré en 1.7) ;
 - des **mesures dans « Je dessine »** : règles graduées, guides, repère d'origine déplaçable, coordonnées du curseur,
   cotations automatiques (ensemble, chaînes, pièces), saisie au clavier de la longueur d'un mur, échelle et nord,
   menu **Affichage**, et export **PDF** du plan.
+
+**Nouveau en version 1.7 — corrections suite aux premiers retours d'un testeur** (voir « Nouveautés 1.7 » plus bas) :
+- **toutes les cotations** (inspirées de l'ISO 129-1) : 3 chaînes extérieures, cotes intérieures, ouvertures
+  (« 120 × 125, all. 95 » et repère PO1/FE1), repères de niveau, HSP, quadrillage d'axes, escaliers, pentes,
+  surfaces ; chaînes verticales sur façades et coupes ; toiture ; outil **Cotation (Q)** à 10 modes, cotes associatives ;
+  réglages (unité, décimales, obliques ou flèches, taille du texte) ; menu **Affichage** par famille ; mêmes cotes
+  dans le PDF et le DXF (calque **COTATIONS**), sans chevauchement ;
+- l'onglet **Plan + 3D** est retiré ; l'outil Rasoir devient **Couper** (C) et l'outil Coupe devient **Ligne de coupe** (S) ;
+- une planche **Normes, hypothèses et limites** : seules les règles réellement appliquées, avec leur valeur, la
+  référence dont elles s'inspirent et leur niveau (appliquée, simplifiée, valeur par défaut indicative) ;
+- des **prix sourcés et datés** : page **Bordereau des prix** (source, ville, date, import et export CSV),
+  alertes (prix d'exemple, prix de plus de 6 mois), période et sources en tête du devis ;
+- le **suivi du projet** : versions A, B, C… (« Créer une nouvelle version »), journal daté, repères de révision
+  (triangle ou nuage), **Fiche de suivi** en tête du dossier avec les zones « Validé par », indice dans chaque cartouche,
+  date, validité et indice du devis.
 
 **Nouveau en version 1.6 — le DOSSIER COMPLET DE PLANS** (voir « Le dossier de plans » plus bas) :
 - après **Valider le projet**, le bouton **Générer le dossier** produit **en code, sans IA** (donc gratuit et illimité)
@@ -113,12 +128,12 @@ Main ↔ Zoom). L'outil actif est surligné de la couleur d'accent du thème.
 | **Porte** / **Fenêtre** | D / F | Cliquez sur un mur pour y poser une porte ou une fenêtre (du type choisi). |
 | **Pièce** | R | Cliquez les coins, puis le premier point (ou double-clic / Entrée) pour la fermer. |
 | **Mobilier** | B | Chaque clic pose le meuble choisi dans les variantes (lit, canapé, table…). |
-| **Cotation** | Q | Deux clics : une ligne de cote avec sa longueur. |
+| **Cotation** | Q | Une barre de **10 modes** apparaît : alignée, horizontale, verticale (2 clics), chaîne et cumulée (clics successifs, Entrée pour finir), angulaire (3 clics), rayon et diamètre (centre puis point), niveau et surface (1 clic). Les points posés sur un mur ou une ouverture y restent **attachés** : la cote suit quand le mur bouge. |
 | **Texte** | T | Un clic, puis tapez le texte (annotation sur le plan). |
 | **Main** | H (ou Espace maintenu) | Déplace la vue. |
 | **Zoom** | Z | Clic = zoom avant, Alt+clic = zoom arrière. |
-| **Coupe** | S | Deux points : la ligne de coupe A–A' apparaît et l'onglet « Coupe » s'ouvre. |
-| **Rasoir** | C | Cliquez sur un mur (ou une cote) : il est coupé en deux à cet endroit. Les ouvertures suivent leur morceau. |
+| **Ligne de coupe** | S | « Tracer une ligne de coupe » : deux points, la ligne A–A' apparaît et l'onglet « Coupe » s'ouvre. |
+| **Couper** | C | « Couper un mur en deux » : cliquez sur un mur (ou une cote), il est coupé en deux à cet endroit. Les ouvertures suivent leur morceau. |
 | **Gomme** | E | Cliquez sur un élément pour l'effacer, ou glissez pour effacer tout ce que vous touchez (une seule étape d'historique). |
 
 **Autres raccourcis** :
@@ -342,11 +357,11 @@ Tout change **immédiatement** (aperçu en direct) et reste enregistré dans ce 
 
 - **Plan 2D** : noms des pièces et surfaces en m², règles, cotes (voir plus haut).
 - **3D** : la maquette en volume (détails ci-dessous).
-- **Plan + 3D** : le plan et la 3D côte à côte ; la 3D se met à jour en direct pendant que vous dessinez
-  (les nouveaux éléments apparaissent avec une petite animation).
+- (L'ancien onglet **Plan + 3D** a été retiré en 1.7 ; un projet ou un lien qui s'ouvrait dessus s'ouvre sur le Plan.
+  Passer du Plan à la 3D est instantané : la 3D reste chargée une fois ouverte.)
 - **Façades** : nord, sud, est et ouest, générées depuis le modèle, avec les **repères de niveaux** à droite
   (±0,00, altitude et nom de chaque étage, sommet).
-- **Coupe** : selon la ligne tracée avec l'outil Coupe (mêmes repères de niveaux).
+- **Coupe** : selon la ligne tracée avec l'outil Ligne de coupe (mêmes repères de niveaux).
 
 ### La vue 3D (nouveau en 1.5)
 
@@ -488,6 +503,52 @@ acier, agglos) ; les réseaux sont des tracés de principe ; les prix sont des e
 d'un bureau d'études, un permis de construire et le contrôle d'un professionnel.
 
 Exemple : `docs/essais/dossier-T3-type.pdf` (dossier complet du T3 type, 31 planches A3).
+
+### Nouveautés 1.7 : cotations, normes, prix et suivi
+
+**Cotations.** Le moteur de cotation (lib/cotation) pose les cotes en évitant les noms de pièces, les meubles et
+les autres textes ; un texte qui ne trouve pas de place est omis plutôt que de chevaucher. Familles :
+
+| Famille | Ce qui est coté |
+|---|---|
+| Extérieures | 3 chaînes par façade : ouvertures et trumeaux, décrochements et murs, longueur totale |
+| Intérieures | chaînes à travers les pièces : épaisseurs des murs et distances libres |
+| Ouvertures | « largeur × hauteur, all. allège » en cm et repère encadré (PO1, FE1… comme le tableau des menuiseries) |
+| Niveaux | repères ± 0,00 (sol fini du RDC), seuils extérieurs (− 0,15), rampes |
+| HSP | hauteur sous plafond dans chaque pièce |
+| Axes | quadrillage des murs porteurs (A, B, C… / 1, 2, 3…) et chaîne des entraxes |
+| Escaliers | ligne de foulée, flèche de montée, « N marches · h × g » |
+| Pentes | rampes et pentes d'écoulement des dalles |
+| Surfaces | surface de chaque pièce et « Surface habitable du niveau » |
+| Manuelles | cotes posées avec l'outil Q |
+
+Façades : chaîne verticale terrain → niveaux → égout → faîtage, et sol → allège → linteau → plafond. Coupes : chaîne
+des niveaux, égout et hauteur totale. Toiture : longueur de chaque versant et rampant. Plan de masse et plans
+techniques : cotes d'ensemble et axes. Réglages (unité m ou cm, décimales, obliques ou flèches, taille du texte)
+dans le projet (`cotation`). Menu **Affichage** : une case par famille.
+
+**Normes et hypothèses.** L'inventaire des règles est dans `catalogue/normes-hypotheses.json` (modifiable : on y
+ajoutera les références béninoises). Chaque règle donne sa valeur ou sa formule (lue dans les règles du projet),
+la référence dont elle s'inspire et son niveau de conformité. La planche « Normes, hypothèses et limites » reprend
+les hypothèses du projet (sol, charges, matériaux, zone) et se termine par : « Ces règles simplifiées ne constituent
+pas une note de calcul. Une note de calcul doit être établie et signée par un ingénieur qualifié. » Les planches
+techniques, le métré et le devis y renvoient dans leur cartouche (« Voir planche Normes et hypothèses (D…) »).
+
+**Prix.** Onglet Dossier → **Bordereau des prix** : chaque prix porte sa valeur en FCFA, son unité, sa source, la ville
+et la date du relevé. Les prix du catalogue sans source sont marqués « Prix d'exemple, non vérifiés » et datés de la
+création du fichier. **Exporter en CSV** / **Importer un CSV** (colonnes `code;prix;source;ville;date`, séparateur « ; »,
+dates JJ/MM/AAAA ou AAAA-MM-JJ). Alertes : prix d'exemple encore utilisés, prix de plus de 6 mois (seuil réglable).
+Le devis affiche la source et la date de chaque ligne, et en tête « Prix relevés entre le … et le … Sources : … »,
+sa date, sa validité (3 mois par défaut, réglable) et l'indice.
+
+**Suivi.** Onglet Dossier → **Suivi du projet** : « Créer une nouvelle version » fige la version en cours (indice, date
+et heure, description, auteur, résultat de la vérification, dates des prix) et passe à l'indice suivant (A → B → C…).
+Les murs, portes, fenêtres et pièces modifiés depuis la dernière version figée portent un **repère de révision**
+(triangle avec l'indice, ou nuage, au choix). Le **journal** garde les actions importantes (génération par l'IA,
+variantes, corrections automatiques, validation, versions, import des prix, visas) avec la date et l'heure. La
+**Fiche de suivi**, en tête du dossier, reprend l'historique des versions, la vérification de chaque version, les
+dates des prix, les zones « Validé par » (nom, qualité, date, signature) de l'architecte, de l'ingénieur et du client,
+et le journal.
 
 ### Étages, escaliers, toitures et éclairage (nouveau en V2)
 
@@ -981,6 +1042,13 @@ taille, validation en français, en-têtes) et `tests/audit.ts` (un test par bug
 surface inventée par l'IA, balcon / forme en L / pente imposés par le texte, surfaces du dossier, OBJ corrompu,
 contraste des couleurs par défaut).
 
+Version 1.7 : `tests/cotation.ts` (chaque famille de cotes sur le R+1 4 chambres, au 1/50 et au 1/100 : valeurs au
+centimètre, chaînes fermées, aucun chevauchement, cotes associatives, 10 modes de l'outil Q) et `tests/suivi.ts`
+(planche Normes et sa mention, source et date sur chaque ligne du devis, alerte d'ancienneté des prix, import et
+export CSV, fiche de suivi avec 2 versions, repères de révision). Le test e2e vérifie aussi l'absence de l'onglet
+Plan + 3D, les noms Couper et Ligne de coupe, le bordereau et le bouton « Créer une nouvelle version ».
+`npx tsx tests/captures-v17.ts docs/essais` refait les captures de la version 1.7.
+
 **Audit en ligne** (vraies IA, vrai navigateur, sur https://logiciel-archicad.vercel.app) — scripts relancables :
 
 ```bash
@@ -1025,8 +1093,10 @@ python outils/verifier_ifc.py mon-projet.ifc
   garde-corps, pentes), pas une vérification réglementaire complète (PMR détaillé, sécurité incendie…).
   L'alignement structurel compare les murs porteurs (≥ 15 cm) et les poteaux d'un niveau à ceux du dessous ;
   il ne calcule pas les poutres ni les charges.
-- **Cotations** : les chaînes de cotes ne concernent que les murs horizontaux et verticaux ; les cotes posées à la
-  main ne suivent pas les murs quand ceux-ci bougent.
+- **Cotations** : les chaînes automatiques ne concernent que les murs horizontaux et verticaux ; un texte de cote
+  qui ne trouve aucune place libre est omis plutôt que de chevaucher (le nombre d'omissions est compté par les tests).
+- **Normes** : les règles appliquées sont simplifiées ; voir la planche « Normes, hypothèses et limites ». Ces règles
+  ne constituent pas une note de calcul.
 - **3D** : matériaux par couleur et rugosité ; façades « N, S, E, O » nommées d'après le haut du plan ; la visite
   ne monte pas les escaliers ; en mode Nuit, seules quelques lumières sont réelles (2 en qualité Basse), les autres
   sont des halos ; les ombres des lampes ne sont pas calculées.

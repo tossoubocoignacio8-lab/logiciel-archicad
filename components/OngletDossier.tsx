@@ -81,11 +81,14 @@ export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onMessa
   const aujourdhui = new Date().toISOString().slice(0, 10);
   const listePrix = useMemo(() => bordereau(reglages), [reglages]);
   const etatBordereau = useMemo(() => etatPrix(listePrix, aujourdhui, reglages.alertePrixMois), [listePrix, aujourdhui, reglages.alertePrixMois]);
+  // deux cellules validées coup sur coup : la seconde part de la première, même si l'écran n'est pas encore redessiné
+  const prixEnAttente = useRef<{ base: unknown; val: ReglagesDossier } | null>(null);
   const majPrix = (code: string, patch: { prix?: string; source?: string; ville?: string; date?: string }) => {
-    const p = listePrix.find((x) => x.code === code);
+    const r = prixEnAttente.current && prixEnAttente.current.base === projet.dossier ? prixEnAttente.current.val : reglages;
+    const p = bordereau(r).find((x) => x.code === code);
     if (!p) return;
-    const prix = { ...reglages.prix };
-    const sourcesPrix = { ...reglages.sourcesPrix };
+    const prix = { ...r.prix };
+    const sourcesPrix = { ...r.sourcesPrix };
     if (patch.prix !== undefined) {
       const n = Number(patch.prix.replace(/[\s\u00a0\u202f]/g, "").replace(",", "."));
       if (!Number.isFinite(n) || n < 0) return onMessage("Prix illisible : saisissez un nombre en FCFA.", true);
@@ -101,7 +104,9 @@ export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onMessa
     }
     if (patch.source !== undefined || patch.ville !== undefined || patch.date !== undefined || sourcesPrix[code]) sourcesPrix[code] = { ...s };
     if (prix[code] === undefined && sourcesPrix[code]) prix[code] = p.prix; // une source saisie rend le prix « relevé »
-    majDossier({ prix, sourcesPrix });
+    const val = { ...r, prix, sourcesPrix };
+    prixEnAttente.current = { base: projet.dossier, val };
+    onAppliquer({ ...projet, dossier: val });
   };
   // --- suivi (V1.7)
   const [descVersion, setDescVersion] = useState("");

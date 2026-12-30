@@ -370,7 +370,7 @@ export function plancheSuivi(ctx: Contexte): Brouillon {
   const dateHeure = (iso: string) => (iso.length >= 10 ? `${dateFr(iso.slice(0, 10))}${iso.length >= 16 ? " " + iso.slice(11, 16) : ""}` : iso);
   for (const v of d.versions) ligne([v.indice, dateHeure(v.date), v.description, v.auteur || "—", v.verification?.resume ?? "—", v.prix ? periode(v.prix.debut, v.prix.fin) + (v.prix.exemples ? ` (${v.prix.exemples} d'exemple)` : "") : "—"]);
   ligne([`${d.indice || "A"} (en cours)`, ctx.infos.date, d.versions.length ? `Modifications depuis l'indice ${d.versions.at(-1)!.indice} : ${modificationsCourantes(a.projet).length} élément(s), repérés sur les plans` : "Première version du dossier", d.auteur || "—", enCours.resume, periode(devis.prix.debut, devis.prix.fin) + (devis.prix.exemples.length ? ` (${devis.prix.exemples.length} d'exemple)` : "")]);
-  const ht = f.tableauP(zone.x, y, lg, lignes, { titre: "Historique des versions", h: 2.1 });
+  const ht = f.tableauP(zone.x, y, lg, lignes, { titre: "Historique des versions", h: 2.1, alignement: ["g", "g", "g", "g", "g", "g"] });
   pg.brouillon.tableaux.push({ nom: "Versions", lignes });
   y += ht + 8;
   // 2. prix
@@ -400,7 +400,7 @@ export function plancheSuivi(ctx: Contexte): Brouillon {
   const journal = (a.projet.journal ?? []).slice(-Math.max(3, Math.floor((zone.y + zone.h - y - 10) / 4.4) - 1)).reverse();
   if (journal.length && y < zone.y + zone.h - 20) {
     const lj = [["Date et heure", "Action"], ...journal.map((e) => [dateHeure(e.date), e.action.length > 150 ? e.action.slice(0, 148) + "…" : e.action])];
-    f.tableauP(zone.x, y, [36, Math.min(W - 36, 300)], lj, { titre: "Journal des actions importantes (les plus récentes)", h: 2.0 });
+    f.tableauP(zone.x, y, [36, Math.min(W - 36, 300)], lj, { titre: "Journal des actions importantes (les plus récentes)", h: 2.0, alignement: ["g", "g"] });
     pg.brouillon.tableaux.push({ nom: "Journal", lignes: [["Date et heure", "Action"], ...(a.projet.journal ?? []).map((e) => [dateHeure(e.date), e.action])] });
   }
   return pg.brouillon;

@@ -124,7 +124,7 @@ const cliquerPlan = async (page, x, y) => {
   for (const [x, y] of [[5, 0], [7, 0], [7, 2], [5, 2], [5, 0]]) await cliquerPlan(page, x, y);
   projet = await lireProjet(page);
   verifier(projet.pieces.length === 2, "une deuxième pièce a été créée");
-  verifier((await page.content()).includes("4,0 m²"), "sa surface (4,0 m²) est affichée");
+  verifier(/4,00? m²/.test(await page.content()), "sa surface (4,00 m²) est affichée");
 
   // 7. Déplacer le mur est avec l'outil Déplacer (les murs voisins suivent)
   // (groupe Sélection/Déplacer : clic droit → menu des variantes)
@@ -559,7 +559,7 @@ const cliquerPlan = async (page, x, y) => {
     await page.waitForSelector('[data-testid="resume-dossier"]', { timeout: 90000 });
     const nb = await page.locator('[data-testid="liste-planches"] li').count();
     verifier(nb >= 30, `dossier généré dans le navigateur : ${nb} planches (${Math.round((Date.now() - t0) / 100) / 10} s avec les perspectives 3D)`);
-    verifier((await page.locator('[data-testid="onglet-dossier"] input[type="checkbox"][data-testid^="piece-"]').count()) === 23 && (await page.locator('[data-testid="piece-devis"]').isChecked()), "23 pièces cochables, toutes cochées par défaut");
+    verifier((await page.locator('[data-testid="onglet-dossier"] input[type="checkbox"][data-testid^="piece-"]').count()) === 25 && (await page.locator('[data-testid="piece-devis"]').isChecked()) && (await page.locator('[data-testid="piece-normes"]').isChecked()) && (await page.locator('[data-testid="piece-suivi"]').isChecked()), "25 pièces cochables (dont fiche de suivi et normes), toutes cochées par défaut");
     verifier((await page.locator('[data-testid="apercu-planche"] svg text').count()) > 20, "aperçu de la planche ouverte");
     await page.click('[data-testid="liste-planches"] li >> text=Perspectives');
     await page.waitForTimeout(300);
@@ -600,6 +600,56 @@ const cliquerPlan = async (page, x, y) => {
     await page.click('[data-testid="notice-ia"]');
     await page.waitForFunction((enLigne) => { const v = document.querySelector('[data-testid="notice-dossier"]')?.value ?? ""; return enLigne ? v.length > 300 && !document.querySelector('[data-testid="notice-ia"]')?.disabled : v.includes("IA simulée"); }, EN_LIGNE, { timeout: EN_LIGNE ? 120000 : 30000 });
     verifier(true, "notice descriptive rédigée par l'IA en une requête, puis modifiable");
+    // V1.7 — bordereau des prix : alerte, saisie de la source et de la date, export et import CSV
+    await page.click('summary:has-text("Bordereau des prix")');
+    verifier((await page.locator('[data-testid="alerte-prix"]').count()) >= 1 && /exemple/.test(await page.locator('[data-testid="alerte-prix"]').first().innerText()), "bordereau : alerte « prix d'exemple non vérifiés encore utilisés »");
+    const ligne1 = page.locator('[data-testid="table-bordereau"] tr[data-code]').first();
+    const code1 = await ligne1.getAttribute("data-code");
+    // le dossier se régénère en arrière-plan : on attend la fin, puis chaque saisie est confirmée dans le projet
+    await page.waitForFunction(() => document.querySelector('[data-testid="resume-dossier"]') && !document.querySelector('[data-testid="progression-dossier"]'), null, { timeout: 90000 });
+    const saisir = async (n, texte, ok) => {
+      for (let essai = 0; essai < 3; essai++) {
+        await ligne1.locator("input").nth(n).fill(texte);
+        await ligne1.locator("input").nth(n).press("Enter");
+        const r = await page.waitForFunction(ok, code1, { timeout: 5000 }).then(() => true, () => false);
+        if (r) return;
+      }
+    };
+    await saisir(1, "Devis entreprise essai", (c) => JSON.parse(localStorage.getItem("ossature:projet:v1"))?.dossier?.sourcesPrix?.[c]?.source === "Devis entreprise essai");
+    await saisir(3, "01/01/2026", (c) => JSON.parse(localStorage.getItem("ossature:projet:v1"))?.dossier?.sourcesPrix?.[c]?.date === "2026-01-01");
+    const pjPrix = await lireProjet(page);
+    verifier(pjPrix.dossier.sourcesPrix?.[code1]?.source === "Devis entreprise essai" && pjPrix.dossier.sourcesPrix[code1].date === "2026-01-01", "bordereau : source et date d'un prix enregistrées dans le projet");
+    verifier(/plus de 6 mois/.test(await page.locator('[data-testid="bordereau-prix"]').innerText()), "bordereau : alerte d'ancienneté (prix relevé il y a plus de 6 mois)");
+    const csvPrix = (await telecharge("exporter-bordereau")).toString();
+    verifier(csvPrix.includes("Devis entreprise essai") && csvPrix.includes("2026-01-01") && csvPrix.split("\n").length > 50, "bordereau exporté en CSV");
+    const fCsv = path.join(captures, "bordereau-import.csv");
+    fs.writeFileSync(fCsv, `code;prix;source;ville;date\n${code1};123456;Relevé essai;Cotonou;15/12/2026\n`);
+    await page.setInputFiles('[data-testid="importer-bordereau"]', fCsv);
+    await page.waitForFunction((c) => JSON.parse(localStorage.getItem("ossature:projet:v1"))?.dossier?.prix?.[c] === 123456, code1, { timeout: 15000 }).catch(() => {});
+    const pjImp = await lireProjet(page);
+    verifier(pjImp.dossier.prix[code1] === 123456 && pjImp.dossier.sourcesPrix[code1].ville === "Cotonou" && (pjImp.journal ?? []).some((e) => /Bordereau des prix importé/.test(e.action)), "bordereau importé depuis un CSV (et noté au journal)");
+    // V1.7 — suivi : nouvelle version, indice suivant, fiche de suivi
+    await page.click('summary:has-text("Suivi du projet")');
+    verifier((await page.locator('[data-testid="indice-courant"]').innerText()) === "A", "suivi : indice en cours A");
+    await page.fill('[data-testid="description-version"]', "Esquisse remise au client");
+    await page.click('[data-testid="nouvelle-version"]');
+    await page.waitForFunction(() => (JSON.parse(localStorage.getItem("ossature:projet:v1"))?.dossier?.versions ?? []).length === 1, null, { timeout: 15000 }).catch(() => {});
+    const pjV = await lireProjet(page);
+    verifier((await page.locator('[data-testid="indice-courant"]').innerText()) === "B" && pjV.dossier.versions.length === 1 && pjV.dossier.versions[0].description === "Esquisse remise au client", "« Créer une nouvelle version » : A figée, passage à l'indice B");
+    verifier((await page.locator('[data-testid="journal"] li').count()) >= 2, "journal des actions affiché (date et heure)");
+    await page.waitForFunction(() => document.querySelector('[data-testid="resume-dossier"]') && !document.querySelector('[data-testid="progression-dossier"]'), null, { timeout: 90000 });
+    await page.waitForTimeout(1500);
+    await page.click('[data-testid="liste-planches"] li >> text=Fiche de suivi');
+    await page.waitForTimeout(300);
+    const ficheTxt = await page.locator('[data-testid="apercu-planche"] svg').innerHTML();
+    verifier(ficheTxt.includes("Esquisse remise au client") && ficheTxt.includes("B (en cours)") && ficheTxt.includes("Signature"), "fiche de suivi régénérée : version A, indice B en cours, visas");
+    await page.click('[data-testid="liste-planches"] li >> text=Normes, hypothèses');
+    await page.waitForTimeout(300);
+    verifier((await page.locator('[data-testid="apercu-planche"] svg').innerHTML()).includes("ne constituent pas une note de calcul"), "planche Normes, hypothèses et limites avec la mention finale");
+    await page.click('[data-testid="liste-planches"] li >> text=Devis estimatif');
+    await page.waitForTimeout(300);
+    const devisTxt = await page.locator('[data-testid="apercu-planche"] svg').innerHTML();
+    verifier(devisTxt.includes("Relevé essai") && /indice B/.test(devisTxt) && /valable/.test(devisTxt), "devis : source du prix importé, indice B et validité");
     await page.screenshot({ path: path.join(captures, "20-dossier.png") });
     verifier(erreursPage.length === 0, `aucune erreur JavaScript dans l'onglet Dossier${erreursPage.length ? " : " + erreursPage[0] : ""}`);
     await page.click('button[role="tab"]:has-text("3D")');
