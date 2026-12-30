@@ -6,6 +6,9 @@ import { EP, fcfa, fmt, largeurTexte } from "./dessin";
 import { NOMS_CATEGORIES, texteEchelle, type Categorie, type Format } from "./planche";
 import { NOMS_LOTS, ORDRE_LOTS } from "./metre";
 import { blocTexte, couperTexte, pageSimple, type Brouillon, type Contexte } from "./contexte";
+import { inventaireNormes, MENTION_NOTE_DE_CALCUL, NIVEAUX_CONFORMITE } from "../normes";
+import { dateFr } from "../prix";
+import { modificationsCourantes, resumeVerification } from "../suivi";
 
 // ============================================================================
 // Page de garde et index
@@ -173,7 +176,7 @@ export function plancheSurfaces(ctx: Contexte): Brouillon {
     zone.w > 290 ? x : zone.x,
     zone.w > 290 ? zone.y + 50 : zone.y + ht + 8,
     zone.w > 290 ? zone.w - 200 : zone.w,
-    "Surface habitable : surface de plancher des pièces de vie mesurée entre les faces intérieures des murs (hors garage, terrasse, parties de moins de 1,80 m de hauteur). Surface de plancher : surface close et couverte mesurée au nu intérieur des façades, murs intérieurs compris. Les valeurs sont calculées à partir du modèle et arrondies au centimètre carré près ; elles doivent être confirmées par un relevé.",
+    "Surface habitable : surface des pièces mesurée entre les faces intérieures des murs, hors escaliers, garage et terrasse (les parties de moins de 1,80 m de hauteur ne sont pas déduites : voir planche « Normes, hypothèses et limites »). Surface de plancher : surface close et couverte mesurée au nu intérieur des façades, murs intérieurs compris. Les valeurs sont calculées à partir du modèle et arrondies au centimètre carré près ; elles doivent être confirmées par un relevé.",
     2.1,
   );
   return p.brouillon;
@@ -206,27 +209,37 @@ export function plancheMetre(ctx: Contexte): Brouillon[] {
 
 export function plancheDevis(ctx: Contexte): Brouillon[] {
   const D = ctx.devis;
-  const lignes: string[][] = [["Désignation", "Unité", "Quantité", "P.U. (FCFA)", "Montant (FCFA)"]];
+  const E = D.prix;
+  const lignes: string[][] = [["Désignation", "Unité", "Quantité", "P.U. (FCFA)", "Montant (FCFA)", "Source du prix · date"]];
+  const sourceCourte = (l: (typeof D.lignes)[number]) => {
+    let s = `${l.exemple ? "Exemple non vérifié" : l.source}${l.ville ? ` (${l.ville})` : ""}`;
+    const d = l.datePrix ? dateFr(l.datePrix) : "date inconnue";
+    while (s.length > 4 && largeurTexte(`${s} · ${d}`, 2.0) > 54) s = s.slice(0, -2).trimEnd() + "…";
+    return `${s} · ${d}`;
+  };
   for (const lot of ORDRE_LOTS) {
     const ls = D.lignes.filter((l) => l.lot === lot);
     if (!ls.length) continue;
-    lignes.push([`LOT ${NOMS_LOTS[lot].toUpperCase()}`, "", "", "", ""]);
-    for (const l of ls) lignes.push([l.designation, l.unite, fmt(l.quantite, l.unite === "u" ? 0 : 2), `${fcfa(l.prixUnitaire)}${l.modifie ? " *" : ""}`, fcfa(l.montant)]);
-    lignes.push([`Sous-total ${NOMS_LOTS[lot]}`, "", "", "", fcfa(D.sousTotaux.find((s) => s.lot === lot)?.montant ?? 0)]);
+    lignes.push([`LOT ${NOMS_LOTS[lot].toUpperCase()}`, "", "", "", "", ""]);
+    for (const l of ls) lignes.push([l.designation, l.unite, fmt(l.quantite, l.unite === "u" ? 0 : 2), `${fcfa(l.prixUnitaire)}${l.modifie ? " *" : ""}`, fcfa(l.montant), sourceCourte(l)]);
+    lignes.push([`Sous-total ${NOMS_LOTS[lot]}`, "", "", "", fcfa(D.sousTotaux.find((s) => s.lot === lot)?.montant ?? 0), ""]);
   }
-  lignes.push(["TOTAL DES LOTS (hors taxes)", "", "", "", fcfa(D.total)]);
-  lignes.push(["Imprévus (10 %)", "", "", "", fcfa(D.imprevus)]);
-  lignes.push(["TOTAL GÉNÉRAL ESTIMÉ (hors taxes)", "", "", "", fcfa(D.totalGeneral)]);
+  lignes.push(["TOTAL DES LOTS (hors taxes)", "", "", "", fcfa(D.total), ""]);
+  lignes.push(["Imprévus (10 %)", "", "", "", fcfa(D.imprevus), ""]);
+  lignes.push(["TOTAL GÉNÉRAL ESTIMÉ (hors taxes)", "", "", "", fcfa(D.totalGeneral), ""]);
   const recap = D.sousTotaux.map((s) => `${s.nom} : ${fcfa(s.montant)}`).join(" · ");
+  const periode = E.debut ? (E.debut === E.fin ? `Prix relevés le ${dateFr(E.debut)}` : `Prix relevés entre le ${dateFr(E.debut)} et le ${dateFr(E.fin)}`) : "Dates de relevé des prix inconnues";
+  const entete = `Devis du ${dateFr(D.date)}, indice ${D.indice}, valable ${D.validiteMois} mois (jusqu'au ${dateFr(D.finValidite)}). ${periode}. Sources : ${E.sources.join(" ; ") || "—"}.`;
+  const alertes = E.alertes.length ? ` ALERTE : ${E.alertes.join(" ")}` : "";
   return pagesTableau(ctx, {
     id: "devis",
     titre: "Devis estimatif",
     indicatif: true,
-    largeurs: [118, 14, 20, 26, 30],
+    largeurs: [104, 13, 19, 24, 28, 60],
     lignes,
-    alignement: ["g", "c", "d", "d", "d"],
+    alignement: ["g", "c", "d", "d", "d", "g"],
     gras: (r) => /^(LOT |Sous-total|TOTAL|Imprévus)/.test(r[0]),
-    avant: "PRIX UNITAIRES PAR DÉFAUT, PRUDENTS, À METTRE À JOUR avec les prix du marché local (fichier catalogue/prix.json ou onglet Dossier → Prix). * = prix modifié pour ce projet.",
+    avant: entete + alertes + " * = prix modifié pour ce projet (page « Bordereau des prix » de l'onglet Dossier).",
     apres: `Récapitulatif par lot (FCFA) — ${recap}. Estimation indicative hors taxes, hors honoraires, hors branchements des concessionnaires et hors aménagements extérieurs.`,
     nomCsv: "Devis",
   });
@@ -273,4 +286,122 @@ export function plancheNotice(ctx: Contexte): Brouillon[] {
   pages.push(pg.brouillon);
   pages[0].tableaux.push({ nom: "Notice descriptive", lignes: ctx.notice.split("\n").map((l) => [l]) });
   return pages;
+}
+
+// ============================================================================
+// Normes, hypothèses et limites (V1.7)
+// ============================================================================
+
+/** Planche « Normes, hypothèses et limites » : hypothèses du projet, règles appliquées avec leurs sources, mention finale */
+export function plancheNormes(ctx: Contexte): Brouillon[] {
+  const { a, st, toit } = ctx;
+  const T = a.terrain as typeof a.terrain & { ville?: string; pays?: string };
+  const sondage = pageSimple(ctx, { id: "normes", titre: "Normes, hypothèses et limites", categorie: "documents", indicatif: true });
+  const W = Math.min(390, sondage.zone.w);
+  const largeurs = [0.15, 0.4, 0.3, 0.15].map((k) => Math.floor(W * k));
+  const h = 2.0;
+  const lignes: string[][] = [["Domaine / règle", "Valeur ou formule appliquée", "Référence (dont la règle s'inspire)", "Conformité"]];
+  const ajouter = (cells: string[]) => {
+    // texte coupé à la largeur de chaque colonne : une règle peut occuper plusieurs lignes du tableau
+    const morceaux = cells.map((c, i) => couperTexte(c, largeurs[i] - 3, h));
+    const n = Math.max(...morceaux.map((m) => m.length));
+    for (let k = 0; k < n; k++) lignes.push(morceaux.map((m) => m[k] ?? ""));
+  };
+  // hypothèses du projet
+  lignes.push(["HYPOTHÈSES DU PROJET", "", "", ""]);
+  const etude = a.projet.etudeSol;
+  ajouter(["Sol", `${etude?.typeSol ? `type « ${etude.typeSol} », ` : ""}contrainte admissible retenue ${fmt(st.sigma / 100, 2)} bar (${st.sourceSigma}) ; fond de fouille à ${fmt(st.profondeur)} m sous le terrain naturel${etude?.nappe ? ` ; nappe à ${fmt(etude.nappe)} m` : ""}`, "Étude de sol du projet si saisie", etude?.contrainteAdmissible ? "Donnée du projet" : NOMS_CONFORMITE.indicative]);
+  for (const hyp of st.hypotheses.filter((x) => !/^(Contrainte admissible|Fond de fouille)/.test(x))) ajouter(["Charges et structure", hyp, "Voir règles ci-dessous", NOMS_CONFORMITE.simplifiee]);
+  ajouter(["Matériaux", `béton ${st.beton} ; ${ctx.metre.murs.nomBloc || "maçonnerie de blocs"} ; ${libelleToitureCourt(toit)}`, "Choix du projet", "Donnée du projet"]);
+  ajouter(["Zone", [T.ville, T.pays].filter(Boolean).join(", ") || "non renseignée (onglet Dossier → Terrain)", "—", "—"]);
+  ajouter(["Altimétrie", `±0,00 = sol fini du rez-de-chaussée ; terrain naturel à ${fmt(a.alti.tn)} m ; HSP ${fmt(a.alti.hsp)} m`, "Règles « Niveaux » du projet", NOMS_CONFORMITE.indicative]);
+  // règles appliquées
+  let domaine = "";
+  for (const r of inventaireNormes(a.projet)) {
+    if (r.domaine !== domaine) {
+      domaine = r.domaine;
+      lignes.push([domaine.toUpperCase(), "", "", ""]);
+    }
+    ajouter([r.regle, r.valeur + (r.limite ? ` — limite : ${r.limite}` : ""), r.references.join(" ; "), NOMS_CONFORMITE[r.conformite]]);
+  }
+  return pagesTableau(ctx, {
+    id: "normes",
+    titre: "Normes, hypothèses et limites",
+    indicatif: true,
+    largeurs,
+    lignes,
+    alignement: ["g", "g", "g", "g"],
+    gras: (r) => r[1] === "" && r[2] === "" && r[3] === "" && r[0] === r[0].toUpperCase() && r[0].length > 2,
+    avant: `Ossature annonce ici uniquement les règles que le logiciel applique réellement. « Appliquée » : règle appliquée telle quelle ; « Simplifiée » : appliquée de façon simplifiée ; « Valeur par défaut indicative » : à confirmer. ${MENTION_NOTE_DE_CALCUL}`,
+    apres: MENTION_NOTE_DE_CALCUL,
+    nomCsv: "Normes et hypothèses",
+  });
+}
+
+const NOMS_CONFORMITE = NIVEAUX_CONFORMITE;
+function libelleToitureCourt(t: Contexte["toit"]): string {
+  return t.type === "terrasse" ? "toiture-terrasse en béton armé" : `toiture ${t.type.replace("-", " ")}, pente ${Math.round(t.pente * 100)} %`;
+}
+
+// ============================================================================
+// Fiche de suivi (V1.7) : versions, vérifications, prix, visas, journal
+// ============================================================================
+
+/** Fiche de suivi, en tête du dossier : historique des indices, vérification, dates des prix, visas et journal */
+export function plancheSuivi(ctx: Contexte): Brouillon {
+  const { a, devis } = ctx;
+  const d = a.reglages;
+  const pg = pageSimple(ctx, { id: "suivi", titre: "Fiche de suivi du projet", categorie: "documents", indicatif: false });
+  const { f, zone } = pg;
+  let y = zone.y + 2;
+  f.texteP(zone.x, y + 4, `${ctx.infos.projet} — indice en cours ${d.indice || "A"}, dossier du ${ctx.infos.date}`, 3.2, { gras: true });
+  y += 9;
+  // 1. historique des versions (versions figées + version en cours)
+  const enCours = resumeVerification(a.projet);
+  const periode = (debut: string, fin: string) => (debut ? (debut === fin ? dateFr(debut) : `${dateFr(debut)} → ${dateFr(fin)}`) : "—");
+  const lignes: string[][] = [["Indice", "Date", "Description", "Auteur", "Vérification", "Prix relevés"]];
+  const W = Math.min(zone.w, 390);
+  const lg = [0.07, 0.11, 0.36, 0.14, 0.17, 0.15].map((k) => Math.floor(W * k));
+  const ligne = (cells: string[]) => {
+    const m = cells.map((c, i) => couperTexte(c, lg[i] - 3, 2.1));
+    const n = Math.max(...m.map((x) => x.length));
+    for (let k = 0; k < n; k++) lignes.push(m.map((x) => x[k] ?? ""));
+  };
+  const dateHeure = (iso: string) => (iso.length >= 10 ? `${dateFr(iso.slice(0, 10))}${iso.length >= 16 ? " " + iso.slice(11, 16) : ""}` : iso);
+  for (const v of d.versions) ligne([v.indice, dateHeure(v.date), v.description, v.auteur || "—", v.verification?.resume ?? "—", v.prix ? periode(v.prix.debut, v.prix.fin) + (v.prix.exemples ? ` (${v.prix.exemples} d'exemple)` : "") : "—"]);
+  ligne([`${d.indice || "A"} (en cours)`, ctx.infos.date, d.versions.length ? `Modifications depuis l'indice ${d.versions.at(-1)!.indice} : ${modificationsCourantes(a.projet).length} élément(s), repérés sur les plans` : "Première version du dossier", d.auteur || "—", enCours.resume, periode(devis.prix.debut, devis.prix.fin) + (devis.prix.exemples.length ? ` (${devis.prix.exemples.length} d'exemple)` : "")]);
+  const ht = f.tableauP(zone.x, y, lg, lignes, { titre: "Historique des versions", h: 2.1 });
+  pg.brouillon.tableaux.push({ nom: "Versions", lignes });
+  y += ht + 8;
+  // 2. prix
+  const E = devis.prix;
+  y += blocTexte(f, zone.x, y, W, `Prix du devis : ${E.debut ? `relevés entre le ${dateFr(E.debut)} et le ${dateFr(E.fin)}` : "dates inconnues"}. Sources : ${E.sources.join(" ; ") || "—"}. Devis du ${dateFr(devis.date)}, valable ${devis.validiteMois} mois (jusqu'au ${dateFr(devis.finValidite)}).`, 2.2) + 2;
+  if (E.alertes.length) y += blocTexte(f, zone.x, y, W, "ALERTE : " + E.alertes.join(" "), 2.2, { gras: true, col: "#b3261e" }) + 2;
+  y += 4;
+  // 3. visas (nom, qualité, date, signature)
+  const visas: [string, { nom: string; qualite: string; date: string }][] = [["Architecte", d.visas.architecte], ["Ingénieur", d.visas.ingenieur], ["Client (maître d'ouvrage)", d.visas.client]];
+  const wv = (W - 2 * 6) / 3, hv = 42;
+  f.texteP(zone.x, y, "Validé par", 2.6, { gras: true });
+  y += 3;
+  visas.forEach(([qui, v], i) => {
+    const x = zone.x + i * (wv + 6);
+    f.rectP(x, y, wv, hv, "cartouche", EP.fin);
+    f.texteP(x + 2, y + 5, qui.toUpperCase(), 2.2, { gras: true });
+    const champs: [string, string][] = [["Nom", v.nom], ["Qualité", v.qualite || (i === 2 ? "Maître d'ouvrage" : "")], ["Date", v.date ? dateFr(v.date) : ""]];
+    champs.forEach(([k, val], j) => {
+      f.texteP(x + 2, y + 11 + j * 6, `${k} :`, 2.0, { col: "#5f6b76" });
+      f.texteP(x + 20, y + 11 + j * 6, val || "", 2.0);
+      f.ligneP(x + 19, y + 12 + j * 6, x + wv - 3, y + 12 + j * 6, "cartouche", EP.tresFin, "pointilles");
+    });
+    f.texteP(x + 2, y + 31, "Signature :", 2.0, { col: "#5f6b76" });
+  });
+  y += hv + 8;
+  // 4. journal des actions importantes (les plus récentes)
+  const journal = (a.projet.journal ?? []).slice(-Math.max(3, Math.floor((zone.y + zone.h - y - 10) / 4.4) - 1)).reverse();
+  if (journal.length && y < zone.y + zone.h - 20) {
+    const lj = [["Date et heure", "Action"], ...journal.map((e) => [dateHeure(e.date), e.action.length > 150 ? e.action.slice(0, 148) + "…" : e.action])];
+    f.tableauP(zone.x, y, [36, Math.min(W - 36, 300)], lj, { titre: "Journal des actions importantes (les plus récentes)", h: 2.0 });
+    pg.brouillon.tableaux.push({ nom: "Journal", lignes: [["Date et heure", "Action"], ...(a.projet.journal ?? []).map((e) => [dateHeure(e.date), e.action])] });
+  }
+  return pg.brouillon;
 }

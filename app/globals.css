@@ -2132,3 +2132,16 @@ details.regles summary { cursor: pointer; font-weight: 600; }
 /* V2 : barre des niveaux en 3D (en bas à gauche) */
 .barre3d.barre3d-niveaux { left: 10px; top: 56px; align-items: center; }
 .barre3d.barre3d-niveaux select { max-width: 160px; }
+
+/* V1.7 : bordereau des prix et suivi du projet */
+.bordereau-defile { max-height: 420px; overflow: auto; border: 1px solid var(--bordure); border-radius: var(--rayon-petit); }
+.bordereau { border-collapse: collapse; width: 100%; font-size: 0.85em; }
+.bordereau th { position: sticky; top: 0; background: var(--fond-panneau, #fff); text-align: left; padding: 3px 4px; border-bottom: 1px solid var(--bordure); }
+.bordereau td { padding: 1px 3px; border-bottom: 1px solid var(--bordure); vertical-align: middle; }
+.bordereau td input { width: 100%; min-width: 60px; font: inherit; padding: 2px 3px; border: 1px solid transparent; background: transparent; color: inherit; }
+.bordereau td input:focus { border-color: var(--accent); background: var(--fond, #fff); }
+.bordereau .bordereau-lot td { font-weight: 600; color: var(--texte-doux); padding-top: 6px; }
+.bordereau tr.exemple td:first-child { color: var(--texte-doux); }
+.bordereau tr.exemple td:first-child::after { content: " · exemple"; font-size: 0.85em; color: var(--alerte-texte); }
+.bordereau td.ancien input { color: var(--alerte-texte); font-weight: 600; }
+.liste-versions { margin: 4px 0; padding-left: 16px; font-size: 0.88em; display: flex; flex-direction: column; gap: 2px; }

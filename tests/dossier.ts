@@ -36,6 +36,8 @@ const proche = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
 /** planche(s) attendue(s) pour chaque pièce du dossier (préfixe de l'identifiant de planche) */
 const PREFIXES: Record<string, string> = {
   situation: "situation",
+  normes: "normes",
+  suivi: "suivi",
   masse: "masse",
   implantation: "implantation",
   "niveaux-50": "niveau-niv-0-50",

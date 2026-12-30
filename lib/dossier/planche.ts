@@ -93,7 +93,7 @@ export function centrer(f: Feuille, min: Point, max: Point, zone: Zone, echelle:
 }
 
 /** Cadre, mention « indicatif » et cartouche (ajoutés à la fin, par-dessus le dessin) */
-export function habiller(f: Feuille, p: Pick<Planche, "largeur" | "hauteur" | "titre" | "numero" | "echelle" | "indicatif" | "format">, infos: InfosCartouche, rang: number, total: number) {
+export function habiller(f: Feuille, p: Pick<Planche, "largeur" | "hauteur" | "titre" | "numero" | "echelle" | "indicatif" | "format">, infos: InfosCartouche, rang: number, total: number, renvoiNormes?: string) {
   const W = p.largeur, H = p.hauteur;
   // cadre
   f.rectP(MARGE, MARGE, W - 2 * MARGE, H - 2 * MARGE, "cadre", EP.fort);
@@ -151,6 +151,11 @@ export function habiller(f: Feuille, p: Pick<Planche, "largeur" | "hauteur" | "t
   f.ligneP(c2 + lv, y0, c2 + lv, y0 + HAUTEUR_CARTOUCHE, "cartouche", EP.tresFin);
   f.texteP(c2 + 1.2, y0 + 3, "VISA ARCHITECTE", 1.6, { gras: true, c: "cartouche" });
   f.texteP(c2 + lv + 1.2, y0 + 3, "VISA INGÉNIEUR", 1.6, { gras: true, c: "cartouche" });
+  // renvoi aux hypothèses de calcul (planches techniques, métré, devis)
+  if (renvoiNormes) {
+    f.texteP(c2 + lv + 1.2, y0 + HAUTEUR_CARTOUCHE - 4.6, "Voir planche Normes", 1.5, { col: "#b3261e", c: "cartouche" });
+    f.texteP(c2 + lv + 1.2, y0 + HAUTEUR_CARTOUCHE - 2.4, `et hypothèses (${renvoiNormes})`, 1.5, { col: "#b3261e", c: "cartouche" });
+  }
 }
 
 /** Libellé lisible d'une échelle */

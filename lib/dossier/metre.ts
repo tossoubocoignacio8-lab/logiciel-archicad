@@ -11,6 +11,7 @@
  */
 
 import prixJSON from "../../catalogue/prix.json";
+import { bordereau, etatPrix, SOURCE_EXEMPLE, type EtatPrix, type SourcePrix } from "../prix";
 import { longueurMur, ouverturesDuMur, surfacePolygone } from "../modele/geometrie";
 import { geometrieEscalier, tremiesDuNiveau } from "../escaliers";
 import { tousGardeCorps } from "../garde-corps";
@@ -372,18 +373,52 @@ export function calculerMetre(a: Analyse, st: Structure, toit: GeoToiture, elec:
 // Devis estimatif
 // ============================================================================
 
-export type LigneDevis = LigneMetre & { lot: Lot; prixUnitaire: number; montant: number; modifie: boolean };
-export type Devis = { lignes: LigneDevis[]; sousTotaux: { lot: Lot; nom: string; montant: number }[]; total: number; imprevus: number; totalGeneral: number };
+export type LigneDevis = LigneMetre & { lot: Lot; prixUnitaire: number; montant: number; modifie: boolean; source: string; ville: string; datePrix: string; exemple: boolean };
+export type Devis = {
+  lignes: LigneDevis[];
+  sousTotaux: { lot: Lot; nom: string; montant: number }[];
+  total: number;
+  imprevus: number;
+  totalGeneral: number;
+  /** V1.7 : date du devis, validité, indice, période et sources des prix, alertes */
+  date: string; // AAAA-MM-JJ
+  validiteMois: number;
+  finValidite: string; // AAAA-MM-JJ
+  indice: string;
+  prix: EtatPrix;
+};
 
-export function calculerDevis(metre: Metre, prixModifies: Record<string, number> = {}): Devis {
+export function calculerDevis(
+  metre: Metre,
+  prixModifies: Record<string, number> = {},
+  o: { sources?: Record<string, SourcePrix>; dateIso?: string; alerteMois?: number; validiteMois?: number; indice?: string } = {},
+): Devis {
+  const bord = new Map(bordereau({ prix: prixModifies, sourcesPrix: o.sources }).map((p) => [p.code, p]));
   const lignes: LigneDevis[] = metre.lignes.map((l) => {
     const p = prixParCode(l.code);
+    const b = bord.get(l.code);
     const modifie = prixModifies[l.code] !== undefined;
     const pu = modifie ? prixModifies[l.code] : (p?.prix ?? 0);
-    return { ...l, lot: (p?.lot ?? "gros-oeuvre") as Lot, prixUnitaire: pu, montant: Math.round(pu * l.quantite), modifie };
+    return {
+      ...l,
+      lot: (p?.lot ?? "gros-oeuvre") as Lot,
+      prixUnitaire: pu,
+      montant: Math.round(pu * l.quantite),
+      modifie,
+      source: b?.source ?? SOURCE_EXEMPLE,
+      ville: b?.ville ?? "",
+      datePrix: b?.date ?? "",
+      exemple: b?.exemple ?? true,
+    };
   });
+  const date = o.dateIso ?? new Date().toISOString().slice(0, 10);
+  const validiteMois = o.validiteMois ?? 3;
+  const fin = new Date(date + "T00:00:00Z");
+  fin.setUTCMonth(fin.getUTCMonth() + validiteMois);
+  const utilises = [...new Set(lignes.map((l) => l.code))].map((c) => bord.get(c)).filter((x): x is NonNullable<typeof x> => Boolean(x));
+  const prix = etatPrix(utilises, date, o.alerteMois ?? 6);
   const sousTotaux = ORDRE_LOTS.map((lot) => ({ lot, nom: NOMS_LOTS[lot], montant: lignes.filter((l) => l.lot === lot).reduce((s, l) => s + l.montant, 0) }));
   const total = sousTotaux.reduce((s, l) => s + l.montant, 0);
   const imprevus = Math.round(total * 0.1);
-  return { lignes, sousTotaux, total, imprevus, totalGeneral: total + imprevus };
+  return { lignes, sousTotaux, total, imprevus, totalGeneral: total + imprevus, date, validiteMois, finValidite: fin.toISOString().slice(0, 10), indice: o.indice ?? "A", prix };
 }

@@ -16,17 +16,19 @@ import { calculerToiture } from "./toiture";
 import { calculerStructure } from "./structure";
 import { calculerAssainissement, calculerElectricite, calculerPlomberie } from "./reseaux";
 import { calculerDevis, calculerMetre } from "./metre";
+import { dateIso } from "../prix";
 import { dateDuJour, habiller, type Categorie, type Planche } from "./planche";
 import type { Brouillon, Contexte, Images } from "./contexte";
 import { coupesAutomatiques, type LigneCoupe } from "./elevation";
 import { plancheCoupe, plancheFacade, plancheImplantation, plancheMasse, plancheNiveau, plancheSituation, plancheToiture } from "./planches-archi";
 import { plancheAssainissement, plancheElectricite, plancheFondations, plancheMenuiseries, plancheDetails, plancheRevetements, plancheStructure, planchePlomberie } from "./planches-tech";
-import { plancheDevis, plancheIndex, plancheMetre, plancheNotice, planchePerspectives, plancheSurfaces } from "./planches-docs";
+import { plancheDevis, plancheIndex, plancheMetre, plancheNormes, plancheNotice, plancheSuivi, planchePerspectives, plancheSurfaces } from "./planches-docs";
 import { noticeParDefaut } from "./notice";
 import { desenchevetrer, verifierDossier, type Probleme } from "./verification";
 
 /** Les pièces du dossier que l'utilisateur peut cocher (toutes cochées par défaut) */
 export const PIECES_DOSSIER: { id: string; titre: string; categorie: Categorie }[] = [
+  { id: "suivi", titre: "Fiche de suivi (versions, visas, journal)", categorie: "documents" },
   { id: "situation", titre: "Plan de situation", categorie: "architecture" },
   { id: "masse", titre: "Plan de masse", categorie: "architecture" },
   { id: "implantation", titre: "Plan d'implantation", categorie: "architecture" },
@@ -50,6 +52,7 @@ export const PIECES_DOSSIER: { id: string; titre: string; categorie: Categorie }
   { id: "metre", titre: "Métré quantitatif", categorie: "documents" },
   { id: "devis", titre: "Devis estimatif (FCFA)", categorie: "documents" },
   { id: "notice", titre: "Notice descriptive", categorie: "documents" },
+  { id: "normes", titre: "Normes, hypothèses et limites", categorie: "documents" },
 ];
 
 export type OptionsDossier = {
@@ -79,7 +82,8 @@ export function preparer(projet: Projet, o: OptionsDossier = {}): Contexte {
   const plomb = calculerPlomberie(a);
   const ass = calculerAssainissement(a, plomb);
   const metre = calculerMetre(a, st, toit, elec, plomb, ass);
-  const devis = calculerDevis(metre, a.reglages.prix);
+  const date = o.date ?? dateDuJour();
+  const devis = calculerDevis(metre, a.reglages.prix, { sources: a.reglages.sourcesPrix, dateIso: dateIso(date) ?? undefined, alerteMois: a.reglages.alertePrixMois, validiteMois: a.reglages.devisValiditeMois, indice: a.reglages.indice || "A" });
   const coupes = [...coupesAutomatiques(a)];
   const utilisateur = [...(o.coupesUtilisateur ?? []), ...a.reglages.coupes.map((c) => ({ ...c, auto: false }))];
   const lettres = "CDEFGH";
@@ -101,7 +105,7 @@ export function preparer(projet: Projet, o: OptionsDossier = {}): Contexte {
       adresse: r.adresseChantier || [a.terrain.adresse, a.terrain.ville].filter(Boolean).join(", ") || "à compléter",
       auteur: r.auteur || "à compléter",
       indice: r.indice || "A",
-      date: o.date ?? dateDuJour(),
+      date,
     },
     format: r.format,
     orientation: r.orientation,
@@ -118,6 +122,7 @@ function etapes(ctx: Contexte, exclues: Set<string>): { nom: string; faire: () =
   const garde = (id: string, nom: string, faire: () => Brouillon[]) => {
     if (!exclues.has(id)) res.push({ nom, faire });
   };
+  garde("suivi", "Fiche de suivi", () => [plancheSuivi(ctx)]);
   garde("situation", "Plan de situation", () => [plancheSituation(ctx)]);
   garde("masse", "Plan de masse", () => [plancheMasse(ctx)]);
   garde("implantation", "Plan d'implantation", () => [plancheImplantation(ctx)]);
@@ -144,6 +149,7 @@ function etapes(ctx: Contexte, exclues: Set<string>): { nom: string; faire: () =
   garde("metre", "Métré", () => plancheMetre(ctx));
   garde("devis", "Devis estimatif", () => plancheDevis(ctx));
   garde("notice", "Notice descriptive", () => plancheNotice(ctx));
+  garde("normes", "Normes, hypothèses et limites", () => plancheNormes(ctx));
   return res;
 }
 
@@ -158,6 +164,9 @@ function finaliser(ctx: Contexte, brouillons: Brouillon[]): Planche[] {
   const index = plancheIndex(ctx, brouillons.map((b, i) => ({ numero: numeros[i], titre: b.titre, echelle: b.echelle, format: b.format, categorie: b.categorie })));
   const tous = [index, ...brouillons];
   const nums = ["00", ...numeros];
+  // les planches techniques et indicatives renvoient à la planche « Normes, hypothèses et limites »
+  const iNormes = brouillons.findIndex((b) => b.id === "normes");
+  const renvoi = iNormes >= 0 ? numeros[iNormes] : undefined;
   const total = tous.length;
   const dec = ctx.a.reglages.decalages;
   return tous.map((b, i) => {
@@ -171,7 +180,7 @@ function finaliser(ctx: Contexte, brouillons: Brouillon[]): Planche[] {
     }
     const { f, ...reste } = b;
     const planche: Planche = { ...reste, numero: nums[i], prims: [] };
-    habiller(f, planche, ctx.infos, i + 1, total);
+    habiller(f, planche, ctx.infos, i + 1, total, b.indicatif && b.id !== "normes" && !b.id.startsWith("normes-") ? renvoi : undefined);
     planche.prims = f.prims;
     return planche;
   });

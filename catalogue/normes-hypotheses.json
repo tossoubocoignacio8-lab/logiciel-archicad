@@ -1,0 +1,94 @@
+{
+  "_commentaire": "Inventaire des règles de calcul RÉELLEMENT appliquées par Ossature, avec la référence dont elles s'inspirent et leur niveau de conformité. Fichier modifiable : ajoutez ici les références béninoises (ou d'un autre pays) dans le champ « references » de chaque règle, ou de nouvelles règles. Les valeurs entre accolades {groupe.cle} sont lues dans catalogue/regles-construction.json (ou dans les règles modifiées du projet) : la planche affiche toujours la valeur réellement utilisée. Conformité : « appliquee » (la règle est appliquée telle quelle), « simplifiee » (appliquée de façon simplifiée), « indicative » (valeur par défaut indicative, à confirmer).",
+  "mentionFinale": "Ces règles simplifiées ne constituent pas une note de calcul. Une note de calcul doit être établie et signée par un ingénieur qualifié.",
+  "domaines": [
+    {
+      "id": "surfaces",
+      "nom": "Surfaces",
+      "regles": [
+        { "id": "surface-habitable", "regle": "Surface habitable", "valeur": "surface des pièces entre les faces des murs (demi-épaisseur retirée le long de chaque bord), sans escaliers, garage, terrasse ni niveau « Terrasse »", "references": ["Inspiré de la définition de la surface habitable du Code de la construction et de l'habitation (France)"], "conformite": "simplifiee", "limite": "les parties de hauteur inférieure à 1,80 m ne sont pas déduites" },
+        { "id": "surfaces-pieces", "regle": "Surfaces de programme des pièces", "valeur": "chambre {surfaces.chambreMin} à {surfaces.chambreMax} m², séjour {surfaces.sejourMin} à {surfaces.sejourMax} m², cuisine {surfaces.cuisineMin} à {surfaces.cuisineMax} m², salle d'eau {surfaces.salleEauMin} à {surfaces.salleEauMax} m²", "references": ["Usage de programmation des logements"], "conformite": "indicative" },
+        { "id": "tolerance-cible", "regle": "Tolérance sur la surface demandée", "valeur": "−{surfaces.toleranceMoins} % / +{surfaces.tolerancePlus} %, circulations ≤ {surfaces.circulationsMax} % de la surface habitable", "references": ["Choix d'Ossature"], "conformite": "indicative" },
+        { "id": "degagements", "regle": "Passages et dégagements", "valeur": "passage de 0,90 m entre les portes, 70 cm le long des lits, 1 m devant les plans de travail", "references": ["Inspiré de la réglementation française d'accessibilité des logements (passage de 0,90 m)"], "conformite": "simplifiee" }
+      ]
+    },
+    {
+      "id": "escaliers",
+      "nom": "Escaliers",
+      "regles": [
+        { "id": "marches", "regle": "Hauteur de marche et giron", "valeur": "h = {escaliers.hauteurMarcheMin} à {escaliers.hauteurMarcheMax} m (cible {escaliers.hauteurMarcheCible} m), g = {escaliers.gironMin} à {escaliers.gironMax} m", "references": ["Usage professionnel du dessin d'escalier"], "conformite": "appliquee" },
+        { "id": "blondel", "regle": "Formule de Blondel", "valeur": "{escaliers.blondelMin} m ≤ 2h + g ≤ {escaliers.blondelMax} m", "references": ["Formule de Blondel (règle de confort, XVIIe siècle)"], "conformite": "appliquee" },
+        { "id": "echappee", "regle": "Échappée et largeur", "valeur": "échappée ≥ {escaliers.echappeeMin} m, largeur ≥ {escaliers.largeurMinMaison} m (maison),{escaliers.nombreMaxMarchesSansPalier} marches au plus sans palier", "references": ["Usage courant"], "conformite": "simplifiee", "limite": "largeur contrôlée sur la volée seulement" }
+      ]
+    },
+    {
+      "id": "garde-corps",
+      "nom": "Garde-corps",
+      "regles": [
+        { "id": "gc-exigence", "regle": "Garde-corps exigé", "valeur": "dès que la hauteur de chute dépasse {gardeCorps.hauteurChuteExigeant} m (balcons, terrasses, trémies, côtés libres des escaliers)", "references": ["Inspiré de la norme NF P01-012 (dimensions des garde-corps)"], "conformite": "simplifiee" },
+        { "id": "gc-hauteur", "regle": "Hauteur et remplissage", "valeur": "hauteur ≥ {gardeCorps.hauteurMin} m ({gardeCorps.hauteurMinAvecMurBahutEpais} m sur un mur bahut épais), barreaux espacés de {gardeCorps.espacementBarreauxMax} m au plus, acrotère accessible {gardeCorps.hauteurAcrotereAccessible} m", "references": ["Inspiré de la norme NF P01-012"], "conformite": "simplifiee", "limite": "zone de stationnement précaire et éléments escaladables non vérifiés" }
+      ]
+    },
+    {
+      "id": "pentes",
+      "nom": "Pentes et toitures",
+      "regles": [
+        { "id": "rampes", "regle": "Rampes accessibles", "valeur": "pente ≤ {pentes.rampePMRMax} % ({pentes.rampePMRMaxCourte} % sur {pentes.rampePMRLongueurCourte} m au plus), palier de {pentes.rampePMRLongueurPalier} m tous les {pentes.rampePMRLongueurMaxSansPalier} m, largeur ≥ {pentes.rampePMRLargeurMin} m", "references": ["Inspiré de la réglementation française d'accessibilité (arrêtés relatifs aux logements et aux ERP)"], "conformite": "simplifiee" },
+        { "id": "terrasses", "regle": "Toiture-terrasse et sols extérieurs", "valeur": "forme de pente {toitures.penteTerrasseMin} à {toitures.penteTerrasseMax} % (défaut {pentes.ecoulementTerrasse} %), sols extérieurs {pentes.ecoulementSolsExterieurs} %, seuil extérieur {pentes.seuilExterieur} m sous le sol fini", "references": ["Inspiré de NF DTU 43.1 (étanchéité des toitures-terrasses)"], "conformite": "simplifiee" },
+        { "id": "couvertures", "regle": "Pentes minimales des couvertures", "valeur": "tôle bac {toitures.penteMinParCouverture.tole-bac} %, tôle ondulée {toitures.penteMinParCouverture.tole-ondulee} %, tuiles {toitures.penteMinParCouverture.tuile-terre-cuite} %", "references": ["Inspiré de la série NF DTU 40 (couvertures)"], "conformite": "indicative", "limite": "la pente minimale réelle dépend de la longueur du rampant, de l'exposition et du fabricant" },
+        { "id": "descentes", "regle": "Descentes d'eaux pluviales", "valeur": "1 descente pour {toitures.surfaceParDescente} m² de toiture projetée", "references": ["Inspiré de NF DTU 60.11 (évacuation des eaux pluviales)"], "conformite": "indicative", "limite": "pas de calcul d'intensité pluviométrique locale" },
+        { "id": "debord", "regle": "Débord de toiture", "valeur": "débord {toitures.debord} m par défaut (toits en pente)", "references": ["Usage courant"], "conformite": "indicative", "limite": "charpente (fermes, pannes) non calculée" }
+      ]
+    },
+    {
+      "id": "structure",
+      "nom": "Charges, structure et fondations (prédimensionnement)",
+      "regles": [
+        { "id": "charges-permanentes", "regle": "Poids volumiques", "valeur": "béton armé 25 kN/m³, maçonnerie de blocs creux 13 kN/m³", "references": ["Inspiré de l'Eurocode 1 (NF EN 1991-1-1, poids volumiques)"], "conformite": "simplifiee" },
+        { "id": "charges-exploitation", "regle": "Charges de toiture", "valeur": "toit-terrasse : dalle 0,16 m × 25 kN/m³ + 1,5 kN/m² (revêtements) + 1,5 kN/m² (exploitation) ; toit en pente : 0,6 + 1,0 kN/m²", "references": ["Inspiré de l'Eurocode 1 (NF EN 1991-1-1)"], "conformite": "indicative" },
+        { "id": "combinaisons", "regle": "Combinaison des charges", "valeur": "état de service G + Q, sans coefficients de sécurité", "references": ["Simplification de l'Eurocode 0 (NF EN 1990) : la combinaison ELU 1,35 G + 1,5 Q n'est PAS appliquée"], "conformite": "simplifiee", "limite": "pas de vérification aux états limites ultimes ; vent et séisme non pris en compte" },
+        { "id": "chainages", "regle": "Maçonnerie chaînée", "valeur": "poteaux (chaînages verticaux) aux angles et jonctions des murs porteurs puis tous les 4 m au plus ; chaînage haut, longrine ; linteaux avec 0,20 m d'appui de chaque côté", "references": ["Inspiré de NF DTU 20.1 (ouvrages en maçonnerie)"], "conformite": "simplifiee" },
+        { "id": "beton-acier", "regle": "Béton et armatures", "valeur": "béton C25/30 ; armatures forfaitaires (semelles HA10 + HA8 / 20 cm, poteaux et chaînages 4 HA10, cadres HA6) ; dalle de toiture 16 cm, dallage 10 cm", "references": ["Classes de béton de NF EN 206 ; dispositions forfaitaires usuelles"], "conformite": "indicative", "limite": "l'Eurocode 2 (NF EN 1992-1-1) n'est pas appliqué : aucun calcul de béton armé" },
+        { "id": "semelles", "regle": "Semelles filantes et isolées", "valeur": "largeur B = charge linéaire / contrainte admissible ; hauteur H = (B − e)/4 + 5 cm, au moins 25 cm ; semelle isolée A = √(N / σ), au moins 0,60 m ; ancrage 0,80 m", "references": ["Inspiré de l'Eurocode 7 (NF EN 1997-1) et de la méthode des bielles (DTU 13.12)"], "conformite": "simplifiee", "limite": "pas de calcul de tassement ni de portance à partir des essais" },
+        { "id": "sol", "regle": "Contrainte admissible du sol", "valeur": "étude de sol si saisie ; sinon rocher 4 · latérite 2 · sable 1,5 · argile 1 · remblai 0,8 bar ; 1,5 bar par défaut", "references": ["Valeurs courantes prudentes"], "conformite": "indicative", "limite": "une étude géotechnique est indispensable" },
+        { "id": "alignement", "regle": "Descente des charges entre niveaux", "valeur": "murs porteurs et poteaux superposés à {structure.toleranceAlignement} m près, porte-à-faux ≤ {structure.porteAFauxMax} m", "references": ["Choix d'Ossature"], "conformite": "indicative" }
+      ]
+    },
+    {
+      "id": "electricite",
+      "nom": "Électricité",
+      "regles": [
+        { "id": "circuits", "regle": "Circuits", "valeur": "éclairage 1,5 mm², disjoncteur 10 A, 8 points au plus ; prises 2,5 mm², disjoncteur 20 A, 8 prises au plus ; cuisson 6 mm² / 32 A ; circuits dédiés 2,5 mm² / 20 A", "references": ["Inspiré de NF C 15-100"], "conformite": "simplifiee" },
+        { "id": "protection", "regle": "Protection", "valeur": "interrupteurs différentiels 30 mA (types AC et A), prise de terre < 100 Ω", "references": ["Inspiré de NF C 15-100"], "conformite": "simplifiee" },
+        { "id": "equipement", "regle": "Équipement des pièces", "valeur": "{eclairage.pointsMinParPiece} point lumineux au moins par pièce, prises réparties le long des murs, prises spécialisées selon la pièce (cuisson, four, réfrigérateur, chauffe-eau, lave-linge, climatisation)", "references": ["Inspiré de NF C 15-100 (nombre minimal de prises non vérifié pièce par pièce)"], "conformite": "simplifiee" }
+      ]
+    },
+    {
+      "id": "plomberie",
+      "nom": "Plomberie et assainissement",
+      "regles": [
+        { "id": "alimentation", "regle": "Alimentation", "valeur": "branchement PEHD Ø25, distribution en pieuvre PER Ø16 (Ø12 pour les WC) depuis une nourrice", "references": ["Inspiré de NF DTU 60.11 (calcul des installations de plomberie)"], "conformite": "indicative" },
+        { "id": "evacuations", "regle": "Évacuations", "valeur": "lavabo PVC Ø40, douche, évier, lave-linge Ø50, WC Ø100, collecteurs Ø100 à 2 % de pente", "references": ["Inspiré de NF DTU 60.11"], "conformite": "indicative" },
+        { "id": "fosse", "regle": "Fosse septique toutes eaux", "valeur": "3 m³ jusqu'à 5 pièces principales, +1 m³ par pièce supplémentaire", "references": ["NF DTU 64.1 (assainissement non collectif)"], "conformite": "appliquee", "limite": "implantation et distances aux limites à vérifier sur place" },
+        { "id": "infiltration", "regle": "Puisard ou épandage", "valeur": "puisard Ø1,2 à 2,0 m selon les occupants, profondeur 3 m ; tranchées filtrantes (graviers 20/40, drains Ø100)", "references": ["Inspiré de NF DTU 64.1"], "conformite": "indicative", "limite": "dépend de la perméabilité mesurée du sol" }
+      ]
+    },
+    {
+      "id": "metre",
+      "nom": "Métré et devis",
+      "regles": [
+        { "id": "quantites", "regle": "Quantités", "valeur": "longueurs à l'axe des murs ; blocs +5 % de casse ; tôle +10 % de recouvrements ; revêtements +5 % de coupes ; canalisations +10 %", "references": ["Usage du métré"], "conformite": "indicative" },
+        { "id": "acier", "regle": "Ratios d'acier", "valeur": "semelles 40 · poteaux et chaînages 100 · linteaux 90 · dalle 80 · dallage 30 kg/m³", "references": ["Ratios courants"], "conformite": "indicative" },
+        { "id": "imprevus", "regle": "Imprévus", "valeur": "10 % du total des lots", "references": ["Usage"], "conformite": "indicative" }
+      ]
+    },
+    {
+      "id": "dessin",
+      "nom": "Dessin et cotation",
+      "regles": [
+        { "id": "cotation", "regle": "Cotation des plans", "valeur": "ligne de cote, lignes d'attache, traits obliques à 45° ou flèches, texte lisible par le bas ou par la droite ; cotes extérieures en 3 chaînes", "references": ["Inspiré de la norme ISO 129-1 (indication des cotes)"], "conformite": "simplifiee" },
+        { "id": "niveaux", "regle": "Niveaux", "valeur": "hauteur d'étage {niveaux.hauteurEtage} m, dalle {niveaux.epaisseurDalle} m, terrain naturel à {niveaux.altitudeTerrainNaturel} m sous le sol fini", "references": ["Valeurs par défaut d'Ossature"], "conformite": "indicative" }
+      ]
+    }
+  ]
+}

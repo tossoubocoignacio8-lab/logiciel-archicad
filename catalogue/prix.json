@@ -2,6 +2,10 @@
   "$commentaire": "PRIX UNITAIRES DU DEVIS ESTIMATIF, en FCFA, fournitures et pose comprises (hors taxes). Valeurs par défaut PRUDENTES, À METTRE À JOUR avec les prix du marché local avant tout usage. Pour modifier un prix : changez « prix » ici (pour tous les projets), ou dans l'onglet Dossier → Prix (pour ce projet seulement). Le « code » relie le prix au métré : ne le changez pas.",
   "devise": "FCFA",
   "dateReference": "à mettre à jour",
+  "$commentaireSources": "Chaque prix peut porter sa source, sa ville et sa date de relevé (champs « source », « ville », « date » au format AAAA-MM-JJ). Sans ces champs, le prix est un PRIX D'EXEMPLE NON VÉRIFIÉ créé à la date « dateCreation » : le devis le signale. Pour un projet, utilisez la page « Bordereau des prix » de l'onglet Dossier (import et export CSV).",
+  "sourceParDefaut": "Prix d'exemple, non vérifiés",
+  "villeParDefaut": "",
+  "dateCreation": "2026-12-19",
   "elements": [
     { "code": "GO-INST", "lot": "gros-oeuvre", "designation": "Installation de chantier, implantation et piquetage", "unite": "forfait", "prix": 250000 },
     { "code": "GO-DECAP", "lot": "gros-oeuvre", "designation": "Décapage de la terre végétale (20 cm)", "unite": "m²", "prix": 1000 },

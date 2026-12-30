@@ -11,6 +11,7 @@
  * L'apparence (thème, disposition des panneaux...) vient de « Personnaliser mon espace ».
  */
 
+import { journaliser } from "@/lib/suivi";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -175,6 +176,11 @@ export default function Editeur() {
 
   // --- Actions sur le projet
   const appliquer = useCallback((p: Projet, historique = true, libelle?: string) => envoyer({ type: "appliquer", projet: p, historique, libelle }), []);
+  /** Action importante : enregistrée dans l'historique et dans le journal du projet (date et heure) */
+  const appliquerJournal = useCallback(
+    (p: Projet, libelle: string) => appliquer(journaliser({ ...p, journal: p.journal ?? completRef.current.journal }, libelle), true, libelle),
+    [appliquer],
+  );
   const debutGeste = useCallback(() => envoyer({ type: "geste" }), []);
   // --- Niveau actif : le plan 2D travaille sur une vue réduite à ce niveau, fusionnée au retour
   const [fantome, setFantome] = useState(true);
@@ -187,7 +193,9 @@ export default function Editeur() {
     (p: Projet, historique = true) => appliquer(multi ? fusionnerNiveau(completRef.current, idNiveau, p) : p, historique),
     [appliquer, multi, idNiveau],
   );
-  const remplacer = (p: Projet, libelle: string) => {
+  const remplacer = (p0: Projet, libelle: string) => {
+    // journal des actions importantes (V1.7) : un projet régénéré garde le journal du projet en cours
+    const p = journaliser({ ...p0, journal: p0.journal ?? completRef.current.journal }, libelle);
     envoyer({ type: "remplacer", projet: p, libelle });
     setDiscussion(p.discussion ?? []);
     setEtudeSol(p.etudeSol);
@@ -366,7 +374,7 @@ export default function Editeur() {
       // Double vérification côté navigateur, par sécurité
       const verif = verifierProjet(donnees.projet);
       if (!verif.ok) throw new Error("Le plan reçu est invalide. Reformulez votre demande et réessayez.");
-      appliquer({ ...migrerProjet(verif.projet), statut: "brouillon" }, true, modeIA === "concevoir" ? "Plan généré par l'IA" : "Plan modifié par l'IA");
+      appliquerJournal({ ...migrerProjet(verif.projet), statut: "brouillon" }, modeIA === "concevoir" ? "Plan généré par l'IA" : "Plan modifié par l'IA");
       const v = (donnees as { verification?: InfosIA }).verification;
       setInfosIA(v ? { corrections: v.corrections ?? [], tours: v.tours ?? 0 } : null);
       setVariantes(donnees.programme ? { programme: donnees.programme, variante: donnees.variante ?? 0, nb: donnees.nbVariantes ?? 3 } : null);
@@ -402,7 +410,7 @@ export default function Editeur() {
       try {
         const programme = { ...variantes.programme, cible: { valeur: c.valeur, parNiveau } };
         const r = genererPlan(programme, variantes.variante);
-        appliquer({ ...r.projet, nom: programme.nom, statut: "brouillon" }, true, parNiveau ? "Surface par niveau" : "Surface au total");
+        appliquerJournal({ ...r.projet, nom: programme.nom, statut: "brouillon" }, parNiveau ? "Surface par niveau" : "Surface au total");
         setInfosIA({ corrections: r.corrections, tours: 0 });
         setVariantes({ ...variantes, programme });
         setCadrage((x) => x + 1);
@@ -422,7 +430,7 @@ export default function Editeur() {
     const suivante = (variantes.variante + 1) % variantes.nb;
     try {
       const r = genererPlan(variantes.programme, suivante);
-      appliquer({ ...r.projet, nom: variantes.programme.nom, statut: "brouillon" }, true, `Variante ${suivante + 1}/${variantes.nb}`);
+      appliquerJournal({ ...r.projet, nom: variantes.programme.nom, statut: "brouillon" }, `Variante ${suivante + 1}/${variantes.nb}`);
       setInfosIA({ corrections: r.corrections, tours: 0 });
       setVariantes({ ...variantes, variante: suivante });
       setSelection(null);
@@ -501,7 +509,7 @@ export default function Editeur() {
   };
 
   const valider = () => {
-    appliquer({ ...projet, statut: "valide" });
+    appliquerJournal({ ...projet, statut: "valide" }, `Plan validé (${rapport ? `${rapport.nbErreurs} erreur(s), ${rapport.nbAvertissements} avertissement(s)` : "vérification en cours"})`);
     setSelection(null);
     setVerification(false);
     setOnglet("3d");
@@ -931,7 +939,7 @@ export default function Editeur() {
                       surfaces: "avertissement",
                     });
                     if (!r.corrections.length) return message("Aucune correction automatique possible : corrigez à la main ou demandez à l'IA.", true);
-                    appliquer(r.projet, true, "Corrections automatiques");
+                    appliquerJournal(r.projet, "Corrections automatiques");
                     setInfosIA({ corrections: r.corrections, tours: 0 });
                     message(`${r.corrections.length} correction(s) appliquée(s).`);
                   }}
@@ -948,7 +956,7 @@ export default function Editeur() {
                 lectureSeule={lectureSeule}
                 onDiscussion={setDiscussion}
                 onEtudeSol={setEtudeSol}
-                onAppliquer={(p, libelle) => appliquer(p, true, libelle)}
+                onAppliquer={(p, libelle) => appliquerJournal(p, libelle)}
               />
             )}
           </aside>

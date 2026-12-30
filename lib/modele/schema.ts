@@ -403,6 +403,27 @@ export const RampeSchema = z.object({
 
 /** Réglages du dossier de plans (cartouche, format, pièces retenues, prix, notice) */
 export const FORMATS_PAPIER = ["A4", "A3", "A1"] as const;
+/** Visa de la fiche de suivi (nom, qualité, date ; la signature est apposée sur le document imprimé) */
+export const VisaSchema = z.object({ nom: z.string().max(80).default(""), qualite: z.string().max(80).default(""), date: z.string().max(10).default("") });
+const VISA_VIDE = { nom: "", qualite: "", date: "" };
+/** Instantané du modèle à une version (pour repérer les modifications à l'indice suivant) */
+export const InstantaneSchema = z.object({
+  murs: z.array(z.tuple([z.string(), z.number(), z.number(), z.number(), z.number(), z.number(), z.string()])).max(3000).default([]), // id, x1, y1, x2, y2, épaisseur, niveau
+  ouvertures: z.array(z.tuple([z.string(), z.string(), z.number(), z.number(), z.number(), z.number()])).max(3000).default([]), // id, mur, position, largeur, hauteur, allège
+  pieces: z.array(z.tuple([z.string(), z.string(), z.number()])).max(1000).default([]), // id, nom, surface
+});
+/** Version figée du projet : indice A, B, C…, date, description, auteur, résultat de la vérification */
+export const VersionSchema = z.object({
+  indice: z.string().max(10),
+  date: z.string().max(30), // ISO
+  description: z.string().max(400).default(""),
+  auteur: z.string().max(120).default(""),
+  verification: z.object({ erreurs: z.number().int().min(0), avertissements: z.number().int().min(0), resume: z.string().max(300).default("") }).optional(),
+  prix: z.object({ debut: z.string().max(10).default(""), fin: z.string().max(10).default(""), exemples: z.number().int().min(0).default(0) }).optional(),
+  instantane: InstantaneSchema.optional(),
+});
+/** Journal des actions importantes (date et heure), enregistré avec le projet */
+export const EvenementJournalSchema = z.object({ date: z.string().max(30), action: z.string().max(300) });
 export const DossierSchema = z.object({
   maitreOuvrage: z.string().max(120).default(""),
   adresseChantier: z.string().max(200).default(""),
@@ -414,6 +435,18 @@ export const DossierSchema = z.object({
   occupants: z.coerce.number().int().min(1).max(60).optional(),
   assainissement: z.enum(["fosse-puisard", "fosse-epandage", "reseau"]).catch("fosse-puisard").default("fosse-puisard"),
   prix: z.record(z.string(), z.coerce.number().min(0)).default({}), // prix unitaires modifiés (FCFA)
+  // V1.7 : source, ville et date de relevé de chaque prix modifié (page « Bordereau des prix »)
+  sourcesPrix: z
+    .record(z.string(), z.object({ source: z.string().max(160).default(""), ville: z.string().max(80).default(""), date: z.string().max(10).default("") }).catch({ source: "", ville: "", date: "" }))
+    .default({}),
+  alertePrixMois: z.coerce.number().int().min(1).max(60).catch(6).default(6), // alerte si un prix est plus ancien
+  devisValiditeMois: z.coerce.number().int().min(1).max(36).catch(3).default(3), // validité du devis
+  // V1.7 : suivi du projet (fiche de suivi en tête du dossier)
+  versions: z.array(VersionSchema).max(40).catch([]).default([]),
+  marqueRevision: z.enum(["triangle", "nuage"]).catch("triangle").default("triangle"),
+  visas: z
+    .object({ architecte: VisaSchema.default(VISA_VIDE), ingenieur: VisaSchema.default(VISA_VIDE), client: VisaSchema.default(VISA_VIDE) })
+    .default({ architecte: VISA_VIDE, ingenieur: VISA_VIDE, client: VISA_VIDE }),
   notice: z.string().max(30000).optional(),
   decalages: z.record(z.string(), z.object({ dx: z.coerce.number(), dy: z.coerce.number() })).default({}), // étiquettes déplacées (mm)
   coupes: z.array(z.object({ nom: z.string().max(10), a: PointSchema, b: PointSchema })).max(6).default([]), // coupes tracées par l'utilisateur
@@ -475,6 +508,8 @@ export const ProjetSchema = z.object({
   cibleSurface: z.object({ valeur: z.coerce.number().min(5).max(5000), parNiveau: z.boolean().default(false) }).optional(),
   // V1.7 : réglages des cotes (unité, décimales, style des extrémités, taille du texte imprimé)
   cotation: CotationSchema.optional(),
+  // V1.7 : journal des actions importantes (date et heure), enregistré avec le projet
+  journal: z.array(EvenementJournalSchema).max(500).optional().catch(undefined),
 });
 
 // Les « types » TypeScript, déduits automatiquement des schémas

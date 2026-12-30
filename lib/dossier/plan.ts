@@ -11,6 +11,7 @@
  * Le mode « fond » dessine les murs en gris clair : c'est le fond des plans techniques et de finition.
  */
 
+import { modificationsCourantes } from "../suivi";
 import type { Mur, Point, Projet } from "../modele/schema";
 import { centrePolygone, coteExterieur, directionMur, morceauxDeMur, ouverturesDuMur, pointSurMur } from "../modele/geometrie";
 import { coterPlan, reglagesCotes, TOUTES_FAMILLES, AUCUNE_FAMILLE, type Familles } from "../cotation";
@@ -270,4 +271,44 @@ export function dessinerPlanNiveau(f: Feuille, projet: Projet, a: Analyse, o: Op
   dessinerEtiquettesPieces(f, projet, a, o.cotes === "detail" && o.pieces === "complet" ? { ...o, pieces: "nom" } : o);
   dessinerCotes(f, projet, { ...o, complet: a.projet });
   for (const t of projet.textes) f.texte(t.position, t.texte, Math.max(1.6, t.taille * f.k), { id: `${o.prefixe ?? ""}txt-${t.id}` });
+  dessinerRevisions(f, projet, a.projet);
+}
+
+/**
+ * Repères de révision (V1.7) : chaque mur, porte, fenêtre ou pièce ajouté ou modifié depuis la dernière version
+ * figée porte un triangle (ou un nuage) avec l'indice en cours, au choix dans l'onglet Dossier → Suivi.
+ */
+export function dessinerRevisions(f: Feuille, vue: Projet, complet: Projet) {
+  const d = complet.dossier;
+  if (!d?.versions?.length) return;
+  const ids = new Set([...vue.murs, ...vue.portes, ...vue.fenetres, ...vue.pieces].map((e) => e.id));
+  const mods = modificationsCourantes(complet).filter((m) => ids.has(m.id));
+  const indice = d.indice || "B";
+  const rouge = "#b3261e";
+  // un repère par zone de 1 m (plusieurs modifications voisines partagent le même repère)
+  const poses: Point[] = [];
+  for (const m of mods) {
+    if (poses.some((q) => Math.hypot(q.x - m.p.x, q.y - m.p.y) < 1)) continue;
+    poses.push(m.p);
+    const c = f.P(m.p);
+    if (d.marqueRevision === "nuage") {
+      // nuage : festons autour de l'élément (rayon 6 mm sur le papier)
+      const R = 6, n = 10, pts: Point[] = [];
+      for (let i = 0; i < n; i++) {
+        const a0 = (i / n) * 2 * Math.PI, a1 = ((i + 1) / n) * 2 * Math.PI;
+        for (let k = 0; k <= 4; k++) {
+          const t = a0 + ((a1 - a0) * k) / 4;
+          const bosse = Math.sin((Math.PI * k) / 4) * 1.4;
+          pts.push({ x: c.x + (R + bosse) * Math.cos(t), y: c.y + (R + bosse) * Math.sin(t) });
+        }
+      }
+      f.polyP(pts, "textes", EP.fin, { col: rouge });
+      f.texteP(c.x + R + 1.5, c.y - R, indice, 2.2, { gras: true, col: rouge, ali: "g" });
+    } else {
+      // triangle de révision (5 mm) posé au-dessus de l'élément, indice au centre
+      const x = c.x + 3, y = c.y - 4, s = 5;
+      f.polyP([{ x, y: y - s * 0.87 }, { x: x + s / 2, y }, { x: x - s / 2, y }], "textes", EP.fin, { col: rouge, fond: "#ffffff" });
+      f.texteP(x, y - 0.9, indice, 2.0, { gras: true, col: rouge, ali: "c" });
+    }
+  }
 }
