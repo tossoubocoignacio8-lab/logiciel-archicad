@@ -12,6 +12,11 @@
  * l'affichage ni de la régénération du dossier. Le composant est mémorisé (React.memo) : la fin d'une
  * régénération ne le redessine pas et ne réinitialise jamais un champ en cours de saisie.
  * Après chaque enregistrement, la ligne affiche « Enregistré ».
+ *
+ * V1.7.2 : les modifications de prix sont HORS de l'historique du plan (Ctrl+Z dans le plan ne les touche pas).
+ * Elles forment des étapes « Bordereau : N prix modifiés » (une par séance de saisie : sans quitter le
+ * bordereau et à moins de 30 s d'intervalle), annulables une par une avec le bouton
+ * « Annuler la dernière modification de prix ». Chaque changement est noté au journal, avec la date et l'heure.
  */
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,7 +32,9 @@ type Props = {
   sourcesPrix: ReglagesDossier["sourcesPrix"];
   alertePrixMois: number;
   nomFichier: string;
-  onModifier: (f: (p: Projet) => Projet, libelle?: string) => void;
+  onModifier: (f: (p: Projet) => Projet, libelle: string, session: string) => void;
+  onAnnuler: () => void;
+  derniere: string | null;
   onMessage: (texte: string, erreur?: boolean) => void;
   /** appelé à chaque frappe : l'onglet Dossier attend la fin de la saisie pour régénérer */
   onSaisie: () => void;
@@ -36,7 +43,24 @@ type Props = {
 /** Réglages du dossier lus sur l'état courant du projet */
 const reglagesDe = (p: Projet) => DossierSchema.parse(p.dossier ?? {});
 
-function BordereauPrix({ prix, sourcesPrix, alertePrixMois, nomFichier, onModifier, onMessage, onSaisie }: Props) {
+const NOMS_CHAMPS: Record<keyof ModifPrix, string> = { prix: "prix", source: "source", ville: "ville", date: "date" };
+const nouvelleSeance = () => Math.random().toString(36).slice(2, 10);
+
+function BordereauPrix({ prix, sourcesPrix, alertePrixMois, nomFichier, onModifier, onAnnuler, derniere, onMessage, onSaisie }: Props) {
+  // séance de saisie : se termine quand on quitte le bordereau (clic ou focus ailleurs, changement d'onglet)
+  const conteneur = useRef<HTMLDivElement>(null);
+  const seance = useRef(nouvelleSeance());
+  useEffect(() => {
+    const dehors = (e: Event) => {
+      if (conteneur.current && e.target instanceof Node && !conteneur.current.contains(e.target)) seance.current = nouvelleSeance();
+    };
+    document.addEventListener("pointerdown", dehors, true);
+    document.addEventListener("focusin", dehors, true);
+    return () => {
+      document.removeEventListener("pointerdown", dehors, true);
+      document.removeEventListener("focusin", dehors, true);
+    };
+  }, []);
   const importRef = useRef<HTMLInputElement>(null);
   const aujourdhui = new Date().toISOString().slice(0, 10);
   const liste = useMemo(() => bordereau({ prix, sourcesPrix }), [prix, sourcesPrix]);
@@ -51,22 +75,37 @@ function BordereauPrix({ prix, sourcesPrix, alertePrixMois, nomFichier, onModifi
         onMessage(err, true);
         return false;
       }
-      onModifier((p) => {
-        const d = reglagesDe(p);
-        const r = modifierPrix(d, code, patch);
-        return r ? { ...p, dossier: { ...d, ...r } } : p;
-      }, "Prix du bordereau modifié");
+      const champ = (Object.keys(patch) as (keyof ModifPrix)[])[0];
+      // libellé « Désignation : prix 9 000 FCFA → 9 500 FCFA » (calculé sur l'affichage, pour l'étape et le journal)
+      const r0 = modifierPrix({ prix, sourcesPrix }, code, patch);
+      const avant = bordereau({ prix, sourcesPrix }).find((x) => x.code === code);
+      const apres = r0 ? bordereau(r0).find((x) => x.code === code) : avant;
+      const val = (x: typeof avant) => (!x ? "" : champ === "prix" ? `${x.prix} FCFA` : champ === "date" ? (x.date && !x.exemple ? dateFr(x.date) : "—") : (champ === "source" && x.exemple ? "" : (x[champ] as string)) || "—");
+      if (val(avant) === val(apres) && JSON.stringify(sourcesPrix[code] ?? null) !== "null") return true; // rien n'a changé
+      const libelle = `${avant?.designation ?? code} : ${NOMS_CHAMPS[champ]} ${val(avant)} → ${val(apres)}`;
+      onModifier(
+        (p) => {
+          const d = reglagesDe(p);
+          const r = modifierPrix(d, code, patch);
+          if (!r) return p;
+          // traçabilité : chaque changement de prix est noté au journal, avec la date et l'heure
+          return journaliser({ ...p, dossier: { ...d, ...r } }, `Prix modifié — ${libelle}`);
+        },
+        libelle,
+        seance.current,
+      );
       setEnregistres((e) => ({ ...e, [code]: Date.now() }));
       return true;
     },
-    [onModifier, onMessage],
+    [onModifier, onMessage, prix, sourcesPrix],
   );
 
   return (
-    <>
+    <div ref={conteneur} className="bordereau-zone">
       <p className="dossier-aide">
         Chaque prix porte sa valeur (FCFA, fournitures et pose, hors taxes), son unité, sa source, la ville et la date du relevé. Chaque saisie est enregistrée
-        immédiatement dans ce projet (pour tous les projets : catalogue/prix.json).
+        immédiatement dans ce projet (pour tous les projets : catalogue/prix.json). Ces modifications ne passent pas par l&apos;historique du plan (Ctrl+Z) :
+        utilisez « Annuler la dernière modification de prix ».
       </p>
       {etat.alertes.map((t) => (
         <p key={t} className="dossier-alerte" data-testid="alerte-prix">
@@ -97,15 +136,18 @@ function BordereauPrix({ prix, sourcesPrix, alertePrixMois, nomFichier, onModifi
               const d = reglagesDe(p);
               bilan = importerBordereauCsv(texte, d);
               return journaliser({ ...p, dossier: { ...d, prix: bilan.prix, sourcesPrix: bilan.sourcesPrix } }, `Bordereau des prix importé (${bilan.lus} prix, fichier ${fichier.name.slice(0, 60)})`);
-            }, "Bordereau des prix importé");
+            }, `Import du fichier ${fichier.name.slice(0, 60)}`, seance.current);
             const r = bilan ?? importerBordereauCsv(texte, { prix, sourcesPrix });
             onMessage(`${r.lus} prix importés.${r.erreurs.length ? ` ${r.erreurs.length} ligne(s) ignorée(s) : ${r.erreurs.slice(0, 3).join(" ")}` : ""}`, r.erreurs.length > 0 && r.lus === 0);
           }}
         />
+        <button type="button" className="bouton petit" data-testid="annuler-prix" disabled={!derniere} title={derniere ? `Annuler : ${derniere}` : "Aucune modification de prix à annuler"} onClick={onAnnuler}>
+          Annuler la dernière modification de prix
+        </button>
         <button
           type="button"
           className="bouton petit"
-          onClick={() => onModifier((p) => journaliser({ ...p, dossier: { ...reglagesDe(p), prix: {}, sourcesPrix: {} } }, "Retour aux prix par défaut du catalogue"), "Prix par défaut")}
+          onClick={() => onModifier((p) => journaliser({ ...p, dossier: { ...reglagesDe(p), prix: {}, sourcesPrix: {} } }, "Retour aux prix par défaut du catalogue"), "Retour aux prix par défaut", seance.current)}
         >
           Revenir aux prix par défaut
         </button>
@@ -119,7 +161,7 @@ function BordereauPrix({ prix, sourcesPrix, alertePrixMois, nomFichier, onModifi
           onSaisie={onSaisie}
           onValider={(v) => {
             const n = Math.max(1, Math.min(60, Math.round(Number(v.replace(",", ".")) || 6)));
-            onModifier((p) => ({ ...p, dossier: { ...reglagesDe(p), alertePrixMois: n } }), "Seuil d'alerte des prix");
+            onModifier((p) => journaliser({ ...p, dossier: { ...reglagesDe(p), alertePrixMois: n } }, `Seuil d'alerte des prix : ${n} mois`), `Seuil d'alerte : ${n} mois`, seance.current);
             return true;
           }}
         />
@@ -179,7 +221,7 @@ function BordereauPrix({ prix, sourcesPrix, alertePrixMois, nomFichier, onModifi
           ))}
         </table>
       </div>
-    </>
+    </div>
   );
 }
 

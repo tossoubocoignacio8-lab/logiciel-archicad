@@ -37,6 +37,11 @@ type Props = {
   onAppliquer: (p: Projet) => void;
   /** modification appliquée à l'état courant du projet */
   onModifier: (f: (p: Projet) => Projet, libelle?: string) => void;
+  /** bordereau des prix : modification hors de l'historique du plan, regroupée par séance */
+  onModifierBordereau: (f: (p: Projet) => Projet, libelle: string, session: string) => void;
+  onAnnulerPrix: () => void;
+  /** libellé de la dernière modification de prix annulable (null : aucune) */
+  dernierePrix: string | null;
   onMessage: (texte: string, erreur?: boolean) => void;
 };
 
@@ -59,7 +64,7 @@ function signature3D(projet: Projet): string {
 
 const CATEGORIES: Categorie[] = ["architecture", "technique", "finition", "documents"];
 
-export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onModifier, onMessage }: Props) {
+export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onModifier, onModifierBordereau, onAnnulerPrix, dernierePrix, onMessage }: Props) {
   const sig = useMemo(() => signature(projet, ligneCoupe), [projet, ligneCoupe]);
   const [dossier, setDossier] = useState<Dossier | null>(memoire?.dossier ?? null);
   const [sigDossier, setSigDossier] = useState<string | null>(memoire?.sig ?? null);
@@ -543,7 +548,9 @@ export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onModif
             sourcesPrix={reglages.sourcesPrix}
             alertePrixMois={reglages.alertePrixMois}
             nomFichier={nomExport(projet, "bordereau-prix", "csv")}
-            onModifier={onModifier}
+            onModifier={onModifierBordereau}
+            onAnnuler={onAnnulerPrix}
+            derniere={dernierePrix}
             onMessage={onMessage}
             onSaisie={signalerSaisie}
           />

@@ -16,25 +16,77 @@ import { objetCatalogue } from "./catalogue";
 export const LIMITE_HISTORIQUE = 150;
 
 export type Etape = { projet: Projet; libelle?: string };
-export type Historique = { etapes: Etape[]; index: number };
+
+/**
+ * V1.7.2 — Données HORS de l'historique du plan : les prix du bordereau et le journal de suivi.
+ * Annuler / Rétablir dans le plan ne les touche jamais ; le bordereau a sa propre pile de modifications
+ * (« Annuler la dernière modification de prix »), regroupée par séance pour l'affichage.
+ */
+type ReglagesPrix = NonNullable<Projet["dossier"]>;
+export type DonneesPrix = { prix: ReglagesPrix["prix"]; sourcesPrix: ReglagesPrix["sourcesPrix"]; alertePrixMois: ReglagesPrix["alertePrixMois"] };
+export type ChangementPrix = { avant: DonneesPrix; codes: string[]; libelle: string; session: string; t: number };
+export type HorsHistorique = { prix: DonneesPrix; journal: NonNullable<Projet["journal"]> };
+export const LIMITE_PRIX = 500; // modifications de prix gardées pour « Annuler la dernière modification de prix »
+export const DELAI_SEANCE_PRIX = 30000; // ms : au-delà, une nouvelle étape « Bordereau » commence
+
+export type Historique = { etapes: Etape[]; index: number; hors?: HorsHistorique; prix?: ChangementPrix[] };
 
 export type ActionHistorique =
   | { type: "appliquer"; projet: Projet; historique: boolean; libelle?: string }
   // modification calculée sur l'état COURANT (et non sur une copie affichée plus tôt) : deux saisies
   // rapprochées, ou une saisie pendant un calcul en arrière-plan, ne s'écrasent jamais
   | { type: "modifier"; f: (p: Projet) => Projet; libelle?: string }
+  // modification du bordereau des prix : hors de l'historique du plan (pile propre au bordereau)
+  | { type: "bordereau"; f: (p: Projet) => Projet; libelle: string; session: string; t: number }
+  | { type: "annulerPrix"; t?: number }
   | { type: "geste"; libelle?: string } // début d'un glisser : nouvelle étape, mise à jour en continu
   | { type: "annuler" }
   | { type: "retablir" }
   | { type: "aller"; index: number }
   | { type: "remplacer"; projet: Projet; libelle?: string }; // chargement : l'historique repart de zéro
 
+const extrairePrix = (p: Projet): DonneesPrix => {
+  const d = (p.dossier ?? {}) as Partial<ReglagesPrix>;
+  return { prix: d.prix ?? {}, sourcesPrix: d.sourcesPrix ?? {}, alertePrixMois: d.alertePrixMois ?? 6 };
+};
+/** Journal : on garde l'existant et on ajoute les nouvelles entrées (une annulation du plan n'efface rien) */
+function fusionJournal(ancien: HorsHistorique["journal"], nouveau: Projet["journal"]): HorsHistorique["journal"] {
+  if (!nouveau?.length || nouveau === ancien) return ancien;
+  const vus = new Set(ancien.map((e) => e.date + "|" + e.action));
+  const ajouts = nouveau.filter((e) => !vus.has(e.date + "|" + e.action));
+  return ajouts.length ? [...ancien, ...ajouts].slice(-500) : ancien;
+}
+const memePrix = (a: DonneesPrix, b: DonneesPrix) => JSON.stringify(a) === JSON.stringify(b);
+/** Codes dont le prix ou la source a changé entre deux états du bordereau */
+function codesModifies(a: DonneesPrix, b: DonneesPrix): string[] {
+  const codes = new Set([...Object.keys(a.prix), ...Object.keys(b.prix), ...Object.keys(a.sourcesPrix), ...Object.keys(b.sourcesPrix)]);
+  return [...codes].filter((c) => a.prix[c] !== b.prix[c] || JSON.stringify(a.sourcesPrix[c]) !== JSON.stringify(b.sourcesPrix[c]));
+}
+
 export function historiqueInitial(projet: Projet, libelle = "Ouverture du projet"): Historique {
-  return { etapes: [{ projet, libelle }], index: 0 };
+  return { etapes: [{ projet, libelle }], index: 0, hors: { prix: extrairePrix(projet), journal: projet.journal ?? [] }, prix: [] };
+}
+
+/** Le projet courant : l'étape du plan + les prix du bordereau + le journal (mémorisé : même objet tant que rien ne change) */
+const composes = new WeakMap<Historique, Projet>();
+export function presentDe(h: Historique): Projet {
+  const base = h.etapes[h.index].projet;
+  if (!h.hors) return base;
+  const deja = composes.get(h);
+  if (deja) return deja;
+  const p: Projet = { ...base, dossier: { ...(base.dossier ?? {}), ...h.hors.prix } as Projet["dossier"], journal: h.hors.journal };
+  composes.set(h, p);
+  return p;
+}
+
+/** Ajoute une étape du plan (150 étapes de dessin au plus : le bordereau n'en prend aucune) */
+function ajouterEtape(h: Historique, projet: Projet, libelle?: string): Historique {
+  const etapes = [...h.etapes.slice(0, h.index + 1), { projet, libelle }].slice(-LIMITE_HISTORIQUE);
+  return { ...h, etapes, index: etapes.length - 1, hors: h.hors && { ...h.hors, journal: fusionJournal(h.hors.journal, projet.journal) } };
 }
 
 export function reducteurHistorique(h: Historique, a: ActionHistorique): Historique {
-  const present = h.etapes[h.index].projet;
+  const present = presentDe(h);
   switch (a.type) {
     case "appliquer": {
       if (a.projet === present) return h;
@@ -42,21 +94,34 @@ export function reducteurHistorique(h: Historique, a: ActionHistorique): Histori
         // changement « en continu » : on remplace l'état courant (pendant un glisser)
         const etapes = h.etapes.slice();
         etapes[h.index] = { ...etapes[h.index], projet: a.projet };
-        return { etapes, index: h.index };
+        return { ...h, etapes, index: h.index, hors: h.hors && { ...h.hors, journal: fusionJournal(h.hors.journal, a.projet.journal) } };
       }
-      const etapes = [...h.etapes.slice(0, h.index + 1), { projet: a.projet, libelle: a.libelle }].slice(-LIMITE_HISTORIQUE);
-      return { etapes, index: etapes.length - 1 };
+      return ajouterEtape(h, a.projet, a.libelle);
     }
     case "modifier": {
       const suivant = a.f(present);
       if (suivant === present) return h;
-      const etapes = [...h.etapes.slice(0, h.index + 1), { projet: suivant, libelle: a.libelle }].slice(-LIMITE_HISTORIQUE);
-      return { etapes, index: etapes.length - 1 };
+      return ajouterEtape(h, suivant, a.libelle);
     }
-    case "geste": {
-      const etapes = [...h.etapes.slice(0, h.index + 1), { projet: present, libelle: a.libelle }].slice(-LIMITE_HISTORIQUE);
-      return { etapes, index: etapes.length - 1 };
+    case "bordereau": {
+      const hors = h.hors ?? { prix: extrairePrix(present), journal: present.journal ?? [] };
+      const suivant = a.f(present);
+      const prix = extrairePrix(suivant);
+      const journal = fusionJournal(hors.journal, suivant.journal);
+      if (memePrix(prix, hors.prix)) return journal === hors.journal ? h : { ...h, hors: { ...hors, journal } };
+      const changement: ChangementPrix = { avant: hors.prix, codes: codesModifies(hors.prix, prix), libelle: a.libelle, session: a.session, t: a.t };
+      return { ...h, hors: { prix, journal }, prix: [...(h.prix ?? []), changement].slice(-LIMITE_PRIX) };
     }
+    case "annulerPrix": {
+      const pile = h.prix ?? [];
+      const dernier = pile[pile.length - 1];
+      if (!dernier || !h.hors) return h;
+      const date = new Date(a.t ?? Date.now()).toISOString().slice(0, 16);
+      const journal = [...h.hors.journal, { date, action: `Modification de prix annulée : ${dernier.libelle}`.slice(0, 300) }].slice(-500);
+      return { ...h, hors: { prix: dernier.avant, journal }, prix: pile.slice(0, -1) };
+    }
+    case "geste":
+      return ajouterEtape(h, present, a.libelle);
     case "annuler":
       return h.index > 0 ? { ...h, index: h.index - 1 } : h;
     case "retablir":
@@ -66,6 +131,24 @@ export function reducteurHistorique(h: Historique, a: ActionHistorique): Histori
     case "remplacer":
       return historiqueInitial(a.projet, a.libelle);
   }
+}
+
+export type GroupePrix = { libelle: string; n: number; debut: number; fin: number; modifications: number };
+/**
+ * Étapes du bordereau pour l'affichage : les modifications faites sans quitter le bordereau
+ * et à moins de 30 s d'intervalle forment UNE étape « Bordereau : N prix modifiés ».
+ */
+export function groupesPrix(pile: ChangementPrix[] = []): GroupePrix[] {
+  const groupes: (GroupePrix & { session: string; codes: Set<string> })[] = [];
+  for (const c of pile) {
+    const g = groupes[groupes.length - 1];
+    if (g && g.session === c.session && c.t - g.fin <= DELAI_SEANCE_PRIX) {
+      c.codes.forEach((x) => g.codes.add(x));
+      g.fin = c.t;
+      g.modifications++;
+    } else groupes.push({ libelle: "", n: 0, debut: c.t, fin: c.t, modifications: 1, session: c.session, codes: new Set(c.codes) });
+  }
+  return groupes.map((g) => ({ libelle: `Bordereau : ${g.codes.size} prix modifié${g.codes.size > 1 ? "s" : ""}`, n: g.codes.size, debut: g.debut, fin: g.fin, modifications: g.modifications }));
 }
 
 // ---------------------------------------------------------------------------

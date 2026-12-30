@@ -17,7 +17,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { verifierProjet, type EtudeSol, type Famille, type MessageDiscussion, type Point, type Projet, type Selection } from "@/lib/modele/schema";
 import { coller, copier, dupliquer, migrerProjet, projetExemple, projetVide, supprimer, tourner, type PressePapiers } from "@/lib/modele/operations";
-import { historiqueInitial, reducteurHistorique } from "@/lib/historique";
+import { historiqueInitial, presentDe, reducteurHistorique } from "@/lib/historique";
 import { corrigerPlan, verifierPlan, type Probleme, type Rapport } from "@/lib/verification";
 import PanneauNiveaux, { SelecteurNiveau } from "./PanneauNiveaux";
 import { fusionnerNiveau, niveauActif, vueNiveau } from "@/lib/niveaux";
@@ -111,7 +111,8 @@ export default function Editeur() {
   // La discussion et l'étude de sol ne sont pas touchées par Annuler / Rétablir
   const [discussion, setDiscussion] = useState<MessageDiscussion[]>([]);
   const [etudeSol, setEtudeSol] = useState<EtudeSol | undefined>(undefined);
-  const present = h.etapes[h.index].projet;
+  // le plan (étape courante de l'historique) + les prix du bordereau et le journal, gardés hors historique
+  const present = presentDe(h);
   // Meubles sur mesure du projet : connus du catalogue avant tout affichage
   enregistrerMeublesPerso(present.meublesPerso);
   const projet = useMemo(() => ({ ...present, discussion, etudeSol }), [present, discussion, etudeSol]);
@@ -178,6 +179,9 @@ export default function Editeur() {
   const appliquer = useCallback((p: Projet, historique = true, libelle?: string) => envoyer({ type: "appliquer", projet: p, historique, libelle }), []);
   /** Modification appliquée à l'état courant du projet (saisies rapides, calculs en arrière-plan) */
   const modifier = useCallback((f: (p: Projet) => Projet, libelle?: string) => envoyer({ type: "modifier", f, libelle }), []);
+  /** Bordereau des prix : hors de l'historique du plan (Ctrl+Z dans le plan ne touche pas les prix) */
+  const modifierBordereau = useCallback((f: (p: Projet) => Projet, libelle: string, session: string) => envoyer({ type: "bordereau", f, libelle, session, t: Date.now() }), []);
+  const annulerPrix = useCallback(() => envoyer({ type: "annulerPrix", t: Date.now() }), []);
   /** Action importante : enregistrée dans l'historique et dans le journal du projet (date et heure) */
   const appliquerJournal = useCallback(
     (p: Projet, libelle: string) => appliquer(journaliser({ ...p, journal: p.journal ?? completRef.current.journal }, libelle), true, libelle),
@@ -848,7 +852,16 @@ export default function Editeur() {
               </div>
             )}
             {onglet === "facades" && <VueFacades projet={projet} />}
-            {onglet === "dossier" && <OngletDossier projet={projet} ligneCoupe={ligneCoupe} onAppliquer={appliquer} onModifier={modifier} onMessage={message} />}
+            {onglet === "dossier" && <OngletDossier
+                projet={projet}
+                ligneCoupe={ligneCoupe}
+                onAppliquer={appliquer}
+                onModifier={modifier}
+                onModifierBordereau={modifierBordereau}
+                onAnnulerPrix={annulerPrix}
+                dernierePrix={h.prix?.length ? h.prix[h.prix.length - 1].libelle : null}
+                onMessage={message}
+              />}
             {onglet === "coupe" && (
               <VueCoupe
                 projet={projet}

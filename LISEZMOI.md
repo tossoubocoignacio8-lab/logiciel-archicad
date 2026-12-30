@@ -550,6 +550,13 @@ Recharger ou fermer la page juste après une saisie ne la perd pas. La planche �
 commence par : « Références françaises et européennes utilisées par défaut. Les règles applicables au Bénin restent
 à vérifier et à compléter. »
 
+**Correctif 1.7.2 (historique).** Les prix du bordereau ne passent plus par l'historique Annuler / Rétablir du plan :
+Ctrl+Z dans le plan n'annule que le dessin (150 étapes de dessin, jamais chassées par le bordereau) et ne touche
+pas aux prix. Le panneau Historique montre les modifications de prix regroupées par séance de saisie (sans quitter
+le bordereau, moins de 30 s entre deux saisies) : « Bordereau : N prix modifiés ». Le bordereau a son propre bouton
+**Annuler la dernière modification de prix**. Le journal de suivi garde chaque changement de prix séparément, avec la
+date, l'heure, l'ancienne et la nouvelle valeur ; il n'est jamais effacé par une annulation du plan.
+
 **Suivi.** Onglet Dossier → **Suivi du projet** : « Créer une nouvelle version » fige la version en cours (indice, date
 et heure, description, auteur, résultat de la vérification, dates des prix) et passe à l'indice suivant (A → B → C…).
 Les murs, portes, fenêtres et pièces modifiés depuis la dernière version figée portent un **repère de révision**

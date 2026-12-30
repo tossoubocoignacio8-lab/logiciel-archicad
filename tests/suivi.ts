@@ -8,7 +8,8 @@ import { genererDossier, PIECES_DOSSIER } from "../lib/dossier";
 import { verifierPlanche } from "../lib/dossier/verification";
 import { INVENTAIRE, inventaireNormes, MENTION_NOTE_DE_CALCUL, MENTION_REFERENCES, referencesCitees, remplirValeur } from "../lib/normes";
 import { ageMois, bordereau, bordereauCsv, dateFr, dateIso, erreurSaisiePrix, etatPrix, importerBordereauCsv, modifierPrix, SOURCE_EXEMPLE, DATE_CREATION_PRIX } from "../lib/prix";
-import { historiqueInitial, reducteurHistorique } from "../lib/historique";
+import { groupesPrix, historiqueInitial, LIMITE_HISTORIQUE, presentDe, reducteurHistorique, type Historique } from "../lib/historique";
+import { ajouterMur } from "../lib/modele/operations";
 import { creerVersion, indiceSuivant, journaliser, modificationsCourantes } from "../lib/suivi";
 /** déplace un mur (et ses extrémités seulement) : suffit pour le repérage des révisions */
 function deplacerMur(p: Projet, id: string, d: { x: number; y: number }): Projet {
@@ -132,7 +133,7 @@ console.log("\n— V1.7.1 : saisies du bordereau appliquées à l'état courant"
   // 10 prix saisis coup sur coup : chaque saisie est calculée sur l'état COURANT (action « modifier »)
   let h = historiqueInitial(base);
   const saisir = (code: string, patch: Parameters<typeof modifierPrix>[2]) =>
-    (h = reducteurHistorique(h, { type: "modifier", f: (p) => { const d = DossierSchema.parse(p.dossier ?? {}); const r = modifierPrix(d, code, patch); return r ? { ...p, dossier: { ...d, ...r } } : p; } }));
+    (h = reducteurHistorique(h, { type: "bordereau", libelle: code, session: "s1", t: Date.now(), f: (p) => { const d = DossierSchema.parse(p.dossier ?? {}); const r = modifierPrix(d, code, patch); return r ? { ...p, dossier: { ...d, ...r } } : p; } }));
   codes.forEach((c, i) => {
     saisir(c, { prix: String(1000 + i) });
     saisir(c, { source: `Source ${i}` });
@@ -141,10 +142,75 @@ console.log("\n— V1.7.1 : saisies du bordereau appliquées à l'état courant"
   });
   // une modification calculée sur une copie ancienne (comme une régénération) n'efface rien : elle passe aussi par l'état courant
   h = reducteurHistorique(h, { type: "modifier", f: (p) => ({ ...p, dossier: { ...DossierSchema.parse(p.dossier ?? {}), notice: "Notice de l'IA" } }) });
-  const fin = DossierSchema.parse(h.etapes[h.index].projet.dossier);
+  const fin = DossierSchema.parse(presentDe(h).dossier);
   ok(codes.every((c, i) => fin.prix[c] === 1000 + i && fin.sourcesPrix[c].source === `Source ${i}` && fin.sourcesPrix[c].ville === "Cotonou" && fin.sourcesPrix[c].date === `2026-12-0${(i % 9) + 1}`), "10 prix, sources, villes et dates conservés après 40 saisies rapprochées");
   ok(fin.notice === "Notice de l'IA", "une mise à jour du dossier arrivée ensuite ne les efface pas");
   ok(modifierPrix(fin, codes[0], { prix: "x" }) === null && modifierPrix(fin, "INCONNU", { prix: "1" }) === null, "saisie illisible ou code inconnu : rien n'est modifié");
+}
+
+// ============================================================================
+console.log("\n— V1.7.2 : bordereau hors de l'historique du plan");
+// ============================================================================
+{
+  const codes = bordereau(null).slice(0, 60).map((p) => p.code);
+  ok(codes.length === 60, "60 prix dans le catalogue");
+  const prixDe = (h: Historique) => DossierSchema.parse(presentDe(h).dossier).prix;
+  const saisirPrix = (h: Historique, code: string, v: number, session: string, t: number): Historique =>
+    reducteurHistorique(h, {
+      type: "bordereau",
+      libelle: `${code} : prix → ${v}`,
+      session,
+      t,
+      f: (p) => {
+        const d = DossierSchema.parse(p.dossier ?? {});
+        const r = modifierPrix(d, code, { prix: String(v) });
+        return r ? journaliser({ ...p, dossier: { ...d, ...r } }, `Prix modifié — ${code} : prix → ${v} FCFA`, new Date(t)) : p;
+      },
+    });
+  // 5 murs dessinés, puis 60 prix saisis dans le bordereau (une séance, 1 s d'intervalle)
+  let h = historiqueInitial({ ...base, murs: [], portes: [], fenetres: [], pieces: [], mobilier: [] });
+  for (let i = 0; i < 5; i++) {
+    const p = presentDe(h);
+    h = reducteurHistorique(h, { type: "appliquer", projet: ajouterMur(p, { x: i * 3, y: 0 }, { x: i * 3 + 2.5, y: 0 }), historique: true });
+  }
+  ok(h.etapes.length === 6 && presentDe(h).murs.length === 5, "5 murs dessinés : 5 étapes de dessin");
+  const t0 = Date.parse("2026-12-30T10:00:00Z");
+  codes.forEach((c, i) => (h = saisirPrix(h, c, 5000 + i, "seance-1", t0 + i * 1000)));
+  ok(h.etapes.length === 6, "les 60 prix n'ajoutent aucune étape à l'historique du plan");
+  const g = groupesPrix(h.prix);
+  ok(g.length === 1 && g[0].libelle === "Bordereau : 60 prix modifiés", `une seule étape « ${g[0]?.libelle} »`);
+  ok((presentDe(h).journal ?? []).filter((e) => e.action.startsWith("Prix modifié")).length === 60, "journal : 60 changements de prix notés un par un (date et heure)");
+  // Ctrl+Z dans le plan : les 5 murs s'annulent un par un, les prix restent
+  for (let k = 4; k >= 0; k--) {
+    h = reducteurHistorique(h, { type: "annuler" });
+    if (presentDe(h).murs.length !== k) break;
+  }
+  ok(presentDe(h).murs.length === 0 && h.index === 0, "Ctrl+Z ×5 : les 5 murs annulés un par un");
+  ok(codes.every((c, i) => prixDe(h)[c] === 5000 + i), "les 60 prix sont toujours là après les annulations du plan");
+  ok((presentDe(h).journal ?? []).filter((e) => e.action.startsWith("Prix modifié")).length === 60, "le journal n'est pas effacé par les annulations du plan");
+  for (let k = 0; k < 5; k++) h = reducteurHistorique(h, { type: "retablir" });
+  ok(presentDe(h).murs.length === 5 && prixDe(h)[codes[59]] === 5059, "Ctrl+Y : les 5 murs reviennent, les prix ne bougent pas");
+  // bouton du bordereau : annule la dernière modification de prix, sans toucher au plan
+  h = reducteurHistorique(h, { type: "annulerPrix", t: t0 + 100000 });
+  ok(prixDe(h)[codes[59]] === undefined && prixDe(h)[codes[58]] === 5058 && presentDe(h).murs.length === 5 && h.etapes.length === 6, "« Annuler la dernière modification de prix » : le dernier prix revient, le plan ne bouge pas");
+  ok((presentDe(h).journal ?? []).some((e) => e.action.startsWith("Modification de prix annulée")), "l'annulation d'un prix est notée au journal");
+  ok(groupesPrix(h.prix)[0].libelle === "Bordereau : 59 prix modifiés", "l'étape du bordereau passe à 59 prix");
+  // séances : 30 s sans saisie, ou sortie du bordereau, commencent une nouvelle étape
+  h = saisirPrix(h, codes[0], 7000, "seance-1", t0 + 59000 + 31000);
+  h = saisirPrix(h, codes[1], 7001, "seance-2", t0 + 59000 + 32000);
+  h = saisirPrix(h, codes[2], 7002, "seance-2", t0 + 59000 + 33000);
+  const g2 = groupesPrix(h.prix);
+  ok(g2.length === 3 && g2[1].libelle === "Bordereau : 1 prix modifié" && g2[2].libelle === "Bordereau : 2 prix modifiés", "nouvelle étape après 30 s d'intervalle ou en quittant le bordereau");
+  // 400 saisies de prix puis 200 actions de dessin : les 150 dernières étapes de dessin sont gardées
+  for (let i = 0; i < 400; i++) h = saisirPrix(h, codes[i % 60], 9000 + i, `s${Math.floor(i / 7)}`, t0 + 200000 + i * 40000);
+  for (let i = 0; i < 200; i++) {
+    const p = presentDe(h);
+    h = reducteurHistorique(h, { type: "appliquer", projet: ajouterMur(p, { x: 0, y: 10 + i * 0.5 }, { x: 2, y: 10 + i * 0.5 }), historique: true });
+  }
+  ok(h.etapes.length === LIMITE_HISTORIQUE && presentDe(h).murs.length === 205, `${LIMITE_HISTORIQUE} étapes de dessin gardées, aucune prise par le bordereau`);
+  const avant = presentDe(h).murs.length;
+  for (let i = 0; i < 149; i++) h = reducteurHistorique(h, { type: "annuler" });
+  ok(presentDe(h).murs.length === avant - 149 && prixDe(h)[codes[399 % 60]] === 9399, "149 annulations de dessin possibles, prix intacts");
 }
 
 // ============================================================================

@@ -829,6 +829,57 @@ const cliquerPlan = async (page, x, y) => {
   verifier(await page2.locator('[data-outil="mur"]').evaluate((b) => b.classList.contains("actif")), "sans clé : le mode Je dessine fonctionne");
   }
 
+  // 18 bis. V1.7.2 — le bordereau ne remplit pas l'historique du plan : 5 murs, 60 prix, puis Ctrl+Z ×5
+  {
+    const ctx3 = await navigateur.newContext({ viewport: { width: 1366, height: 768 } });
+    const p3 = await ctx3.newPage();
+    p3.on("pageerror", (e) => erreursPage.push(e.message));
+    p3.on("dialog", (d) => d.accept());
+    await p3.goto(URL1);
+    await p3.waitForSelector('[data-testid="plan2d"] svg');
+    const murs0 = (await lireProjet(p3)).murs.length;
+    await p3.click('[data-outil="mur"]');
+    for (let i = 0; i < 5; i++) {
+      await cliquerPlan(p3, 1, 0.8 + i * 0.5);
+      await cliquerPlan(p3, 3, 0.8 + i * 0.5);
+      await p3.keyboard.press("Escape");
+    }
+    await p3.keyboard.press("Escape");
+    verifier((await lireProjet(p3)).murs.length === murs0 + 5, "historique : 5 murs dessinés");
+    await p3.click('button[role="tab"]:has-text("Dossier")');
+    await p3.click('summary:has-text("Bordereau des prix")');
+    const lignes3 = p3.locator('[data-testid="table-bordereau"] tr[data-code]');
+    const codes3 = [];
+    for (let i = 0; i < 60; i++) {
+      const champ = lignes3.nth(i).locator("input").nth(0);
+      codes3.push(await lignes3.nth(i).getAttribute("data-code"));
+      await champ.fill(String(3000 + i));
+      await champ.press("Tab");
+    }
+    await p3.click('button[role="tab"]:has-text("Plan 2D")');
+    let pj3 = await lireProjet(p3);
+    verifier(codes3.every((c, i) => pj3.dossier.prix[c] === 3000 + i), "60 prix saisis dans le bordereau");
+    verifier((pj3.journal ?? []).filter((e) => e.action.startsWith("Prix modifié")).length === 60, "journal : les 60 changements de prix notés un par un, avec la date et l'heure");
+    await p3.click('[data-onglet-droit="historique"]');
+    const etapesBordereau = await p3.locator('[data-testid="etape-bordereau"]').allInnerTexts().catch(() => []);
+    verifier(etapesBordereau.length === 1 && etapesBordereau[0] === "Bordereau : 60 prix modifiés", `historique : une seule étape « ${etapesBordereau.join(" | ")} »`);
+    let unParUn = true;
+    for (let k = 1; k <= 5; k++) {
+      await p3.locator('[data-testid="plan2d"]').hover();
+      await p3.keyboard.press("Control+z");
+      pj3 = await lireProjet(p3);
+      if (pj3.murs.length !== murs0 + 5 - k) unParUn = false;
+    }
+    verifier(unParUn && pj3.murs.length === murs0, "Ctrl+Z dans le plan : les 5 murs annulés un par un (les prix ne s'intercalent pas)");
+    verifier(codes3.every((c, i) => pj3.dossier.prix[c] === 3000 + i), "les 60 prix restent après les 5 annulations du plan");
+    await p3.click('button[role="tab"]:has-text("Dossier")');
+    await p3.click('summary:has-text("Bordereau des prix")');
+    await p3.click('[data-testid="annuler-prix"]');
+    pj3 = await lireProjet(p3);
+    verifier(pj3.dossier.prix[codes3[59]] === undefined && pj3.dossier.prix[codes3[58]] === 3058 && pj3.murs.length === murs0, "« Annuler la dernière modification de prix » : seul le dernier prix est annulé, le plan ne bouge pas");
+    await ctx3.close();
+  }
+
   // 19. Page « État des IA »
   if (!EN_LIGNE) {
   await page.goto(`${URL1}/etat-ia`);
