@@ -109,7 +109,45 @@ export function programmeFamille(p: ProgrammeNormalise, famille: Famille, etage 
 /** Dessine une famille (sur la parcelle si elle existe) ; lève ProgrammeImpossible / ParcelleTropPetite */
 export function dessinerFamille(p: ProgrammeNormalise, famille: Famille, graine: number, base?: BaseParcelle | null, etage = false): ResultatPlan {
   const pf = programmeFamille(p, famille, etage);
+  return dessinerProgramme(pf, graine, base);
+}
+
+function dessinerProgramme(pf: ProgrammeNormalise, graine: number, base?: BaseParcelle | null): ResultatPlan {
   return base && surParcelle(base) ? concevoirSurParcelle(pf, base, graine, undefined, { solutions: false }) : genererPlan(pf, graine);
+}
+
+/**
+ * Dessin d'une famille, avec un ajustement en code (toujours sans IA), noté dans les avertissements : sans
+ * parcelle réelle, si seul le terrain supposé dans le programme empêche la forme (ex. plain-pied sur 15 × 20 m),
+ * la variante est dessinée sans cette limite de terrain.
+ */
+export function dessinerFamilleAjustee(p: ProgrammeNormalise, famille: Famille, graine: number, base?: BaseParcelle | null, etage = false): ResultatPlan {
+  let pf = programmeFamille(p, famille, etage);
+  const notes: string[] = [];
+  let r: ResultatPlan;
+  try {
+    r = dessinerProgramme(pf, graine, base);
+  } catch (e) {
+    if (!(e instanceof ProgrammeImpossible) || (base && surParcelle(base)) || !pf.terrain) throw e;
+    notes.push(`Terrain supposé de ${pf.terrain.largeur} × ${pf.terrain.profondeur} m trop petit pour cette forme : variante dessinée sans limite de terrain (saisissez la parcelle pour vérifier).`);
+    pf = { ...pf, terrain: undefined };
+    r = dessinerProgramme(pf, graine, base);
+  }
+  // plain-pied rectangulaire hors tolérance : la répartition de la surface demandée repart de pièces plus petites
+  // (le générateur redonne ensuite la surface au séjour et aux rangements) ; sans effet sur les plans à ailes
+  for (const f of [0.9, 0.8]) {
+    const c = r.rapport.surfaces?.cible;
+    if (!c || c.dansTolerance || pf.niveaux > 0 || pf.forme !== "rectangle") break;
+    const essai = { ...pf, pieces: pf.pieces.map((x) => ({ ...x, cible: Math.max(x.min, Math.round(x.cible * f * 10) / 10) })) };
+    try {
+      const r2 = dessinerProgramme({ ...essai, surfaceTotale: essai.pieces.reduce((t, x) => t + x.cible, 0) }, graine, base);
+      if (r2.rapport.nbErreurs === 0 && r2.rapport.surfaces?.cible?.dansTolerance) r = r2;
+    } catch {
+      /* forme impossible avec ces surfaces : on garde le premier dessin */
+    }
+  }
+  if (notes.length) r = { ...r, avertissements: [...(r.avertissements ?? []), ...notes] };
+  return r;
 }
 
 /** Raison pour laquelle un résultat n'est pas proposé (null = proposable) */
@@ -186,7 +224,7 @@ export function essayerFamille(p: ProgrammeNormalise, famille: Famille, vues: Se
   for (const { graine, etage } of essais) {
     let r: ResultatPlan;
     try {
-      r = dessinerFamille(p, famille, graine, o.base, etage);
+      r = dessinerFamilleAjustee(p, famille, graine, o.base, etage);
     } catch (e) {
       if (e instanceof ProgrammeImpossible || e instanceof ParcelleTropPetite) {
         raison = e.message.replace(/\.\s*$/, "");
@@ -198,6 +236,8 @@ export function essayerFamille(p: ProgrammeNormalise, famille: Famille, vues: Se
     const rej = raisonRejet(r, famille);
     if (rej) {
       raison = rej;
+      // surface très loin de la demande : les autres dispositions de la même forme n'y changeront rien
+      if (Math.abs(r.rapport.surfaces?.cible?.ecart ?? 0) > 20 && !essais.some((x) => x.etage && !etage)) break;
       continue;
     }
     const sig = signature(r.projet);
@@ -257,7 +297,7 @@ export function regenererVariante(p: ProgrammeNormalise, actuelles: Variante[], 
   for (const e of essais) {
     let r: ResultatPlan;
     try {
-      r = dessinerFamille(p, e.famille, e.graine % 10, o.base, e.graine >= 10);
+      r = dessinerFamilleAjustee(p, e.famille, e.graine % 10, o.base, e.graine >= 10);
     } catch (err) {
       if (err instanceof ProgrammeImpossible || err instanceof ParcelleTropPetite) continue;
       throw err;

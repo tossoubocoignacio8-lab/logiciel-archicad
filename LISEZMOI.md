@@ -697,7 +697,10 @@ programme : la forme et le nombre de niveaux suffisent). Les familles essayées,
 
 Chaque variante passe la **vérification complète** ; seules celles **sans erreur et dans la tolérance de surface**
 sont proposées, les formes écartées sont listées avec leur raison (« Formes essayées mais écartées »). Deux
-variantes de même forme (mêmes niveaux, même emprise, mêmes dimensions) ne sont jamais proposées ensemble.
+variantes de même forme (mêmes niveaux, même emprise, mêmes dimensions) ne sont jamais proposées ensemble. Sans parcelle
+saisie, si seul le terrain *supposé* dans le programme (par exemple 15 × 20 m ajouté par l'IA) empêche une forme de
+plain-pied, la variante est dessinée sans cette limite et l'avertissement le dit (saisissez la parcelle pour
+vérifier).
 
 L'écran **Comparer les variantes** (bouton du bandeau de vérification, ou onglet Variantes, puis **Proposer des
 variantes**) montre côte à côte, pour chaque variante : le plan 2D de chaque niveau, une perspective 3D, la

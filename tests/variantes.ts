@@ -6,7 +6,8 @@
  * régénération ; planche PDF ; variantes gardées dans le projet (schéma) ; lecture « N chambres de 150 m² ».
  */
 
-import { normaliserProgramme, programmeDepuisTexte, surfaceDemandee } from "../lib/generateur/programme";
+import { readFileSync } from "node:fs";
+import { normaliserProgramme, programmeDepuisTexte, surfaceDemandee, type ProgrammeNormalise } from "../lib/generateur/programme";
 import { genererPlan } from "../lib/generateur/generer";
 import { bornesRectangle } from "../lib/parcelle/geometrie";
 import { ProjetSchema, TerrainSchema, verifierProjet } from "../lib/modele/schema";
@@ -105,6 +106,17 @@ for (const c of CAS) {
   ok(relu.success && relu.data.variantes?.liste.length === variantes.length && relu.data.variantes.choisie === variantes[1].id, "variantes et choix enregistrés avec le projet (relus après JSON)");
   const choisie = relu.success ? ProjetSchema.safeParse((relu.data.variantes!.liste[1] as unknown as Variante).projet) : null;
   ok(choisie?.success && verifierPlan(choisie.data).nbErreurs === 0, "la variante choisie se rouvre comme projet en cours, sans erreur");
+}
+
+console.log("\n— Programme réel rendu par une IA (R+1 de 120 m², 3 salles d'eau, terrain supposé de 15 × 20 m)");
+{
+  const brut = JSON.parse(readFileSync(new URL("./donnees/programme-ia-r1-120m2.json", import.meta.url), "utf8")) as ProgrammeNormalise;
+  const t0 = Date.now();
+  const { variantes, ecartees } = genererVariantesDistinctes(brut, { nomProjet: "Programme IA" });
+  ok(variantes.length >= 3, `${variantes.length} variantes sans erreur (${variantes.map((v) => v.famille).join(", ")}) en ${((Date.now() - t0) / 1000).toFixed(1)} s ; écartées : ${ecartees.map((e) => `${e.famille} (${e.raison})`).join(", ") || "aucune"}`);
+  ok(variantes.every((v) => verifierPlan(v.projet).nbErreurs === 0 && verifierPlan(v.projet).surfaces?.cible?.dansTolerance), "toutes dans la tolérance de la surface demandée (120 m²)");
+  const pp = variantes.find((v) => v.famille === "plain-pied");
+  ok(pp && pp.avertissements.some((a) => /Terrain supposé de 15 × 20 m/.test(a)), "plain-pied : le terrain supposé trop petit est levé, et c'est signalé");
 }
 
 console.log("\n— Familles selon la demande");

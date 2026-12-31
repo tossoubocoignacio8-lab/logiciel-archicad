@@ -121,9 +121,22 @@ export function genererPlan(programme: Programme | ProgrammeNormalise, variante 
   // une disposition de repli (identique à une autre variante) n'est gardée que si elle est nettement meilleure
   const note = (r: ResultatPlan) => r.rapport.nbErreurs * 1000 + (r.rapport.surfaces?.cible?.dansTolerance ? 0 : 200) + (r.repli ? 50 : 0) + Math.abs(ecartDe(r) - milieu);
   const pr = redistribuerSurface(p, cible.valeur);
-  let r = avecCible(genererPlainPied(pr, v, options));
-  let meilleur = r;
+  // V1.10 : si la première répartition ne se dessine pas (pièces trop grandes pour la trame), on réduit un peu
+  // toutes les pièces avant d'abandonner ; le recalage ci-dessous ramène ensuite vers la surface demandée
+  let r: ResultatPlan | null = null;
   let k = 1;
+  for (const f of [1, 0.92, 0.85]) {
+    try {
+      k = f;
+      const pf: ProgrammeNormalise = f === 1 ? pr : { ...pr, pieces: pr.pieces.map((x) => ({ ...x, cible: Math.max(x.min, x.cible * f) })) };
+      r = avecCible(genererPlainPied(pf, v, optionsProgramme(pf)));
+      break;
+    } catch (e) {
+      if (!(e instanceof ProgrammeImpossible) || f === 0.85) throw e;
+    }
+  }
+  if (!r) throw new ProgrammeImpossible("Le programme n'a pas pu être dessiné.");
+  let meilleur = r;
   for (let essai = 0; essai < 5 && (Math.abs(ecartDe(r) - milieu) > 3 || r.repli); essai++) {
     const sh = r.rapport.surfaces?.habitable ?? 0;
     if (sh <= 0) break;

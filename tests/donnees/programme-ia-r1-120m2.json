@@ -1,0 +1,128 @@
+{
+ "nom": "Maison T3",
+ "pieces": [
+  {
+   "type": "sejour",
+   "nom": "Séjour",
+   "cible": 28,
+   "min": 18.5,
+   "meubles": []
+  },
+  {
+   "type": "cuisine",
+   "nom": "Cuisine",
+   "cible": 10,
+   "min": 6,
+   "meubles": []
+  },
+  {
+   "type": "entree",
+   "nom": "Entrée",
+   "cible": 5,
+   "min": 3,
+   "meubles": []
+  },
+  {
+   "type": "wc",
+   "nom": "WC",
+   "cible": 2,
+   "min": 1.2,
+   "meubles": []
+  },
+  {
+   "type": "chambre",
+   "nom": "Chambre 1",
+   "cible": 12,
+   "min": 9.6,
+   "meubles": [
+    "lit-160",
+    "chevet",
+    "chevet",
+    "armoire-2-portes"
+   ]
+  },
+  {
+   "type": "chambre",
+   "nom": "Chambre 2",
+   "cible": 12,
+   "min": 9.6,
+   "meubles": [
+    "lit-160",
+    "chevet",
+    "chevet",
+    "armoire-2-portes"
+   ]
+  },
+  {
+   "type": "chambre",
+   "nom": "Chambre 3",
+   "cible": 12,
+   "min": 9.6,
+   "meubles": [
+    "lit-160",
+    "chevet",
+    "chevet",
+    "armoire-2-portes"
+   ]
+  },
+  {
+   "type": "salle-eau",
+   "nom": "Salle d'eau 1",
+   "cible": 5,
+   "min": 3.6,
+   "meubles": []
+  },
+  {
+   "type": "salle-eau",
+   "nom": "Salle d'eau 2",
+   "cible": 5,
+   "min": 3.6,
+   "meubles": []
+  },
+  {
+   "type": "salle-eau",
+   "nom": "Salle d'eau 3",
+   "cible": 5,
+   "min": 3.6,
+   "meubles": []
+  }
+ ],
+ "voisinages": [
+  [
+   "cuisine",
+   "sejour"
+  ],
+  [
+   "chambre",
+   "salle-eau"
+  ]
+ ],
+ "entree": "sud",
+ "sejour": "sud",
+ "terrain": {
+  "largeur": 15,
+  "profondeur": 20
+ },
+ "meuble": false,
+ "murExterieur": "mur-parpaing-20-enduit",
+ "surfaceTotale": 96,
+ "niveaux": 1,
+ "escalier": "escalier-demi-tournant",
+ "toiture": {
+  "type": "terrasse",
+  "couverture": "dalle",
+  "pente": 30,
+  "accessible": false,
+  "protection": "garde-corps"
+ },
+ "balcons": 0,
+ "terrasse": false,
+ "forme": "rectangle",
+ "eclairage": true,
+ "penteTerrain": 0,
+ "cible": {
+  "valeur": 120,
+  "parNiveau": false
+ },
+ "annexes": []
+}

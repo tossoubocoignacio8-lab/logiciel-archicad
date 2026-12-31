@@ -654,9 +654,16 @@ export function accesDePiece(projet: Projet, piece: Piece, liaisons = liaisonsPi
 /** Un passage de 90 cm relie-t-il tous les accès malgré ces obstacles (meubles) ? Vrai aussi si les murs seuls le bloquent déjà. */
 export function passageLibre(projet: Projet, piece: Piece, acces: Point[], meubles: Poly[]): boolean {
   if (acces.length < 2 || !meubles.length) return true;
-  const corps = projet.murs.map((m) => corpsMur(m, 0));
-  return connexe(piece, acces, [...corps, ...meubles]) || !connexe(piece, acces, corps);
+  let cache = PASSAGES_MURS.get(projet);
+  if (!cache) PASSAGES_MURS.set(projet, (cache = { corps: projet.murs.map((m) => corpsMur(m, 0)), murs: new Map() }));
+  if (connexe(piece, acces, [...cache.corps, ...meubles])) return true;
+  // les murs seuls bloquent-ils déjà ? (mémorisé : le générateur essaie de nombreuses positions dans la même pièce)
+  const cle = `${piece.contour.map((q) => `${q.x},${q.y}`).join(";")}|${acces.map((a) => `${a.x},${a.y}`).join(";")}`;
+  let seuls = cache.murs.get(cle);
+  if (seuls === undefined) cache.murs.set(cle, (seuls = connexe(piece, acces, cache.corps)));
+  return !seuls;
 }
+const PASSAGES_MURS = new WeakMap<Projet, { corps: Poly[]; murs: Map<string, boolean> }>();
 
 function verifierPassages(projet: Projet, murs: Map<string, Mur>, ajout: Ajout) {
   const liaisons = liaisonsPieces(projet);
@@ -676,6 +683,8 @@ function verifierPassages(projet: Projet, murs: Map<string, Mur>, ajout: Ajout) 
   }
 }
 
+const MASQUES = new Map<string, Uint8Array>();
+
 /** Tous les points d'accès sont-ils reliés par un chemin assez large ? */
 function connexe(piece: Piece, acces: Point[], obstacles: Poly[]): boolean {
   const pas = 0.05;
@@ -687,18 +696,41 @@ function connexe(piece: Piece, acces: Point[], obstacles: Poly[]): boolean {
   const ny = Math.ceil((Math.max(...ys) - y0) / pas) + 1;
   if (nx * ny > 200_000) return true; // pièce immense : on ne vérifie pas
   const proches = obstacles.filter((o) => o.some((p) => p.x > x0 - 1 && p.x < x0 + nx * pas + 1 && p.y > y0 - 1 && p.y < y0 + ny * pas + 1));
-  const libre = new Uint8Array(nx * ny);
-  for (let j = 0; j < ny; j++) {
-    for (let i = 0; i < nx; i++) {
-      const p = { x: x0 + i * pas, y: y0 + j * pas };
-      if (!pointDansPolygone(p, piece.contour)) continue;
-      if (proches.some((o) => distancePointPoly(p, o) < RAYON)) continue;
-      libre[j * nx + i] = 1;
+  // masque de la pièce : calculé une fois par contour (le générateur teste de nombreuses positions de meubles)
+  const cle = piece.contour.map((q) => `${q.x},${q.y}`).join(";");
+  let masque = MASQUES.get(cle);
+  if (!masque) {
+    masque = new Uint8Array(nx * ny);
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        if (pointDansPolygone({ x: x0 + i * pas, y: y0 + j * pas }, piece.contour)) masque[j * nx + i] = 1;
+      }
+    }
+    if (MASQUES.size > 200) MASQUES.clear();
+    MASQUES.set(cle, masque);
+  }
+  const libre = masque.slice();
+  // V1.10 : chaque obstacle ne teste que les cases de son rectangle englobant élargi du rayon (même résultat,
+  // beaucoup plus rapide quand le générateur essaie de nombreuses positions de meubles)
+  for (const o of proches) {
+    const oxs = o.map((q) => q.x);
+    const oys = o.map((q) => q.y);
+    const i0 = Math.max(0, Math.floor((Math.min(...oxs) - RAYON - x0) / pas));
+    const i1 = Math.min(nx - 1, Math.ceil((Math.max(...oxs) + RAYON - x0) / pas));
+    const j0 = Math.max(0, Math.floor((Math.min(...oys) - RAYON - y0) / pas));
+    const j1 = Math.min(ny - 1, Math.ceil((Math.max(...oys) + RAYON - y0) / pas));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const k = j * nx + i;
+        if (libre[k] && distancePointPoly({ x: x0 + i * pas, y: y0 + j * pas }, o) < RAYON) libre[k] = 0;
+      }
     }
   }
   const departs = acces.map((a) => {
     const res: number[] = [];
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const ia = Math.max(0, Math.floor((a.x - 0.35 - x0) / pas)), ib = Math.min(nx - 1, Math.ceil((a.x + 0.35 - x0) / pas));
+    const ja = Math.max(0, Math.floor((a.y - 0.35 - y0) / pas)), jb = Math.min(ny - 1, Math.ceil((a.y + 0.35 - y0) / pas));
+    for (let j = ja; j <= jb; j++) for (let i = ia; i <= ib; i++) {
       if (libre[j * nx + i] && Math.hypot(x0 + i * pas - a.x, y0 + j * pas - a.y) < 0.35) res.push(j * nx + i);
     }
     return res;

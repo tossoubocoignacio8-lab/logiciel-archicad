@@ -214,3 +214,11 @@ Planches PDF « Comparaison des variantes » : `v1.10-1-t3-70m2-comparaison-vari
 
 Corrigé en passant : « maison 4 chambres de 150 m² » était lu comme la surface d'une chambre (aucune surface
 demandée) ; un plan « en L » de plain-pied était dessiné en rectangle (seuls les bâtiments à étage avaient l'aile).
+
+Vérification en ligne avec un vrai programme d'IA (Groq) pour « R+1 de 120 m² avec 3 chambres » (3 salles d'eau,
+terrain supposé de 15 × 20 m) : la première publication ne proposait que 2 variantes (plain-pied refusé par le
+terrain supposé, puis hors tolérance). Corrigé : terrain supposé levé pour la variante (et signalé), répartition
+de surface reprise avec des pièces plus petites ; ce programme est gardé dans `tests/donnees/programme-ia-r1-120m2.json`
+(3 variantes : compacte R+1, patio, plain-pied ; le L R+1 reste hors tolérance à +12,8 % — 3 chambres et 3 salles
+d'eau à l'étage imposent une largeur minimale). Le contrôle de passage de 90 cm entre les meubles a été accéléré
+(même résultat) : un T3 meublé passe de 115 s à moins de 10 s pour ses variantes.
