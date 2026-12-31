@@ -272,3 +272,16 @@ Fichiers d'origine : `v1.11/plan-scan.png`, `v1.11/photo-de-travers.jpg`, `v1.11
 
 Corrigé en passant : les corrections automatiques plantaient quand un mur n'avait plus de place libre pour une
 porte d'entrée ; un meuble nommé « armoire 2 portes » n'est plus pris pour une porte.
+
+**En ligne (31 décembre 2026, vraie IA de lecture d'images, après accord)** : page 2 du PDF d'essai, échelle calée sur la
+façade. Réponse en 3,8 s : 10 murs sur 11, 5 portes sur 8, 10 fenêtres sur 11, les 8 noms de pièces, et la cote de
+façade lue à 10,85 m (écart 0,0 % avec l'échelle calée). Le mur entre le dégagement et le séjour est proposé décalé
+et incomplet : sans correction, le séjour n'est pas fermé (7 pièces créées). La lecture automatique sans envoi trouve
+ce même plan complet ; la lecture par l'IA sert surtout aux croquis et photos difficiles et aux noms de pièces, et
+se corrige toujours dans l'écran de vérification. Le DXF aux calques mal nommés donne en ligne 11 murs, 8 portes,
+11 fenêtres et 8 pièces ; aucune erreur JavaScript.
+
+![Proposition de la vraie IA en ligne, par-dessus la page 2 du PDF](v1.11/v111-14-ia-en-ligne.png)
+
+Corrigé après la première publication : le « worker » de pdf.js n'était pas publié (l'hébergeur ne lance pas le
+script de copie) ; il est désormais suivi dans `public/`.
