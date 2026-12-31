@@ -432,6 +432,14 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
       if (largeur(sud, Ds0) <= largeur(nord, 3.7) + cw) sud.push(s);
       else nord.push(s);
     }
+    // V1.10 — plan en U : il faut trois pièces au sud (deux ailes et le fond du patio) ; une chambre y descend
+    if (p.forme === "U" && sud.length < 3) {
+      const ch = [...nord].reverse().find((x) => PRINCIPALES.includes(x.type) && x.type !== "cuisine");
+      if (ch && nord.length >= 2) {
+        nord.splice(nord.indexOf(ch), 1);
+        sud.push(ch);
+      }
+    }
     return { sud, nord };
   });
   // largeur commune à tous les niveaux
@@ -464,6 +472,15 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
     }
   }
   W = auDessus(W);
+  // V1.10 — plan en U : deux ailes de 3,40 m et un patio d'au moins 3,20 m entre elles ; le corps s'élargit
+  // et la bande sud s'amincit d'autant (les ailes rendent la surface prise)
+  const WU = 2 * 3.4 + 3.2;
+  if (p.forme === "U" && W < WU && bandes.some((b) => b.sud.length >= 3)) {
+    const aire = W * (Ds + COULOIR + Dn) - 2 * 3.4 * 3.4;
+    W = WU;
+    const DsU = Math.max(3.0, ...bandes.flatMap((b) => b.sud.map((x) => (x.type === "chambre" ? 3.0 : COTE_MIN[x.type]))));
+    Ds = Math.max(DsU, auDessus(aire / W - COULOIR - Dn));
+  }
   // V1.8 : terrain donné (zone constructible de la parcelle) — largeur plafonnée, le bâtiment s'approfondit
   if (p.terrain) {
     const tourne = p.sejour === "est" || p.sejour === "ouest";
@@ -478,10 +495,13 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
       Ds = auDessus(Ds * k);
       Dn = auDessus(Dn * k);
     }
-    if (Ds + COULOIR + Dn > Pmax + 1e-6) throw new ProgrammeImpossible(`Le bâtiment à étages ne tient pas dans la profondeur disponible de ${r2(Pmax + eExt)} m.`);
+    if (Ds + COULOIR + Dn + (p.forme === "L" ? 3.0 : p.forme === "U" ? 3.4 : 0) > Pmax + 1e-6) throw new ProgrammeImpossible(`Le bâtiment à étages ne tient pas dans la profondeur disponible de ${r2(Pmax + eExt)} m.`);
   }
-  const aile = p.forme === "L" ? 3.0 : 0;
-  const largeurAile = 3.6;
+  // V1.10 : plan en L (une aile au sud) ou en U (deux ailes autour d'un patio ouvert au sud)
+  const enU = p.forme === "U";
+  const aile = p.forme === "L" ? 3.0 : enU ? 3.4 : 0;
+  const largeurAile = enU ? 3.4 : 3.6;
+  let patio: Rect | null = null;
   const yN0 = r2(Ds + COULOIR);
   const D = r2(yN0 + Dn);
   // cage : à l'ouest (ou à l'est)
@@ -588,14 +608,22 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
     // (côté service, comme souvent au Bénin) et le séjour garde toute la façade sud
     const placeNord = W - cw - somme(nord.map((s) => largeurMax(s, Dn)));
     const cuisineSud = sud.find((s) => s.type === "cuisine");
-    if (placeNord * Dn >= 6 && cuisineSud && !nord.some((s) => PRINCIPALES.includes(s.type)) && sud.length >= 2 && placeNord >= COTE_MIN.cuisine) {
+    if (p.forme === "rectangle" && placeNord * Dn >= 6 && cuisineSud && !nord.some((s) => PRINCIPALES.includes(s.type)) && sud.length >= 2 && placeNord >= COTE_MIN.cuisine) {
       sud.splice(sud.indexOf(cuisineSud), 1);
       nord.push(cuisineSud);
     }
-    redistribuer(sud, aile && sud.length >= 2 ? W - largeurAile : W, Ds, "sud");
+    const deuxAiles = enU && sud.length >= 3 && W - 2 * largeurAile >= 3;
+    redistribuer(sud, deuxAiles ? W - 2 * largeurAile : aile && sud.length >= 2 ? W - largeurAile : W, Ds, "sud");
     redistribuer(nord, W - cw, Dn, "nord");
     const ordreSud = cfg.inverser ? [...sud].reverse() : sud;
-    if (aile && ordreSud.length >= 2) {
+    if (deuxAiles) {
+      // plan en U : les deux pièces des bouts deviennent des ailes ; le patio est entre elles, devant les autres
+      const [a1, a2] = [ordreSud[0], ordreSud[ordreSud.length - 1]];
+      etaler(ordreSud.slice(1, -1), largeurAile, r2(W - largeurAile), Ds, 0, Ds);
+      a1.rect = { x0: 0, x1: largeurAile, y0: -aile, y1: Ds };
+      a2.rect = { x0: r2(W - largeurAile), x1: W, y0: -aile, y1: Ds };
+      if (i === 0) patio = { x0: largeurAile, x1: r2(W - largeurAile), y0: -aile, y1: 0 };
+    } else if (aile && ordreSud.length >= 2) {
       // plan en L : l'aile (même largeur à tous les niveaux) prolonge la pièce du bout vers le sud
       const coteAile = cfg.cageEst ? ordreSud[0] : ordreSud[ordreSud.length - 1];
       const autres = ordreSud.filter((s) => s !== coteAile);
@@ -610,6 +638,7 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
       etaler(ordreSud, 0, W, Ds, 0, Ds);
       if (aile && ordreSud[0]) avertissements.push(`${niveaux[i].nom} : une seule pièce au sud, plan en L non appliqué à ce niveau.`);
     }
+    if (enU && !deuxAiles && i === 0) avertissements.push(`${niveaux[i].nom} : trop peu de pièces au sud pour un plan en U, plan en L à la place.`);
     const ordreNord = cfg.cageEst ? [...nord].reverse() : nord;
     if (cfg.cageEst) etaler(ordreNord, 0, cage.x0, Dn, yN0, D);
     else etaler(ordreNord, cage.x1, W, Dn, yN0, D);
@@ -742,6 +771,12 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
   }
   projet.escaliers = escaliers;
   projet.niveauActif = "niv-0";
+  // V1.10 : patio (cour intérieure) entre les deux ailes du plan en U, aux faces intérieures des murs
+  if (patio) {
+    const pt = patio as Rect;
+    const L = r2(pt.x1 - pt.x0 - eExt), P = r2(pt.y1 - pt.y0 - eExt / 2);
+    if (L >= 2 && P >= 2) projet.annexes = [{ id: "patio-1", type: "patio", nom: "Patio", x: r2((pt.x0 + pt.x1) / 2), y: r2(pt.y0 + P / 2), largeur: L, profondeur: P, rotation: 0, attachee: true, cote: "sud" }];
+  }
   let final = recalculerNiveaux(projet);
   // toiture
   final = { ...final, toiture: toitureDuProgramme(p) };
@@ -885,6 +920,7 @@ function tournerProjetV2(projet: Projet, angle: number): Projet {
     gardeCorps: projet.gardeCorps.map((g) => ({ ...g, points: g.points.map(t) })),
     luminaires: projet.luminaires.map((l) => ({ ...l, ...t(l), rotation: (l.rotation + angle) % 360 })),
     rampes: projet.rampes.map((r) => ({ ...r, debut: t(r.debut), fin: t(r.fin) })),
+    ...(projet.annexes ? { annexes: projet.annexes.map((x) => ({ ...x, ...t(x), rotation: ((x.rotation ?? 0) + angle) % 360 })) } : {}),
   };
 }
 

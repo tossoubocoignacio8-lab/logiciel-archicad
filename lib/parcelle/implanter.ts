@@ -535,12 +535,14 @@ function concevoirSansSolutions(programme: ProgrammeNormalise, base: Pick<Projet
 }
 
 /** Conçoit le programme sur la parcelle ; si elle est trop petite, propose des solutions vérifiées */
-export function concevoirSurParcelle(programme: ProgrammeNormalise, base: Pick<Projet, "terrain" | "regles">, variante = 0, varianteImpl?: VarianteImplantation): ResultatParcelle {
+export function concevoirSurParcelle(programme: ProgrammeNormalise, base: Pick<Projet, "terrain" | "regles">, variante = 0, varianteImpl?: VarianteImplantation, o: { solutions?: boolean } = {}): ResultatParcelle {
   const vi = varianteImpl ?? (base.terrain?.variante as VarianteImplantation | undefined) ?? "devant";
   try {
     return concevoirSansSolutions(programme, base, variante, vi);
   } catch (e) {
     if (!(e instanceof ParcelleTropPetite)) throw e;
+    // V1.10 : les variantes n'ont pas besoin des solutions (elles essaient d'elles-mêmes une autre forme)
+    if (o.solutions === false) throw e;
     e.solutions = solutionsParcelle(e.programme ?? programme, base, variante, vi);
     throw e;
   }

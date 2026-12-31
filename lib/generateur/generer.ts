@@ -106,7 +106,8 @@ export function genererPlan(programme: Programme | ProgrammeNormalise, variante 
   const v = ((variante % NB_VARIANTES) + NB_VARIANTES) % NB_VARIANTES;
   const options = optionsProgramme(p);
   // V2 : bâtiment à étages (R+1, R+2…)
-  if (p.niveaux > 0) return genererEtages(p, v, options);
+  // V1.10 : plan en L ou en U (patio) : générateur par bandes à ailes, aussi de plain-pied
+  if (p.niveaux > 0 || p.forme !== "rectangle") return genererEtages(p, v, options);
   const cible = p.cible;
   if (!cible) return genererPlainPied(p, v, options);
   // surface demandée : les pièces sont agrandies ou réduites ensemble jusqu'à tomber dans la tolérance (sans IA)

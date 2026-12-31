@@ -102,7 +102,7 @@ export default function PanneauGenieCivil({ projet, discussion, etudeSol, lectur
       const r = await fetch("/api/discussion", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ question: texte, projet: { ...projet, discussion: [] }, historique: discussion.slice(-6) }),
+        body: JSON.stringify({ question: texte, projet: { ...projet, discussion: [], variantes: undefined }, historique: discussion.slice(-6) }),
       });
       const d = (await r.json().catch(() => null)) as { reponse?: string; propositions?: Proposition[]; erreur?: string; ia?: { fournisseur: string; modele: string } } | null;
       if (!r.ok || !d?.reponse) throw new Error(d?.erreur ?? `Le serveur a répondu avec une erreur (${r.status}).`);

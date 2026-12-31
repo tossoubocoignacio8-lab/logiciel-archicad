@@ -184,3 +184,33 @@ Le R+1 de 120 m² à 3 chambres ne contient plus de pièce polyvalente (3 varian
 Limites connues : sur une parcelle étroite (zone constructible de moins de 16 m de large pour 4 chambres de plain-pied),
 les façades principales sont à l'Est et à l'Ouest ; au rez-de-chaussée d'un R+1 avec boutique, la place laissée par
 l'emprise de l'étage va au magasin (réserve de 17 m² environ).
+
+## V1.10 — Variantes et comparaison (31 décembre 2026)
+
+Trois programmes types, variantes générées en code sans appel à l'IA (serveur sans clé), vérifiées par
+`tests/variantes.ts` et le test navigateur :
+
+| Programme | Variantes proposées (toutes sans erreur, surface dans la tolérance) | Écartée | Coût estimé (FCFA, imprévus compris) |
+|---|---|---|---|
+| T3 de 70 m² | compacte (+2,6 %), en L (+9,9 %), à étage R+1 (+5,9 %) | patio : +37,6 % de surface (programme trop petit pour deux ailes) | 20,7 M · 22,6 M · 21,3 M |
+| Maison 4 chambres de 150 m², parcelle 20 × 25 m | compacte de plain-pied, en L (R+1), à étage (R+1) ; jardin restant 288 / 367 / 368 m² | patio : ne tient pas dans la zone constructible de 14 m | 42,2 M · 39,4 M · 37,7 M |
+| R+1 de 120 m² | compacte (R+1), en L (R+1), à patio, de plain-pied | — | 28,8 M · 29,1 M · 31,9 M · 29,5 M |
+
+Le coût de chaque colonne est égal, au franc près, au devis du dossier de la variante (même métré, même bordereau).
+Prix : prix d'exemple du 19/12/2026, à vérifier auprès d'entreprises locales.
+
+![T3 : trois variantes côte à côte (favori sur la maison en L)](v1.10-1-t3-70m2-comparaison.png)
+
+![Maison 4 chambres sur parcelle : comparaison avec stationnement et jardin restant](v1.10-2-4ch-150m2-parcelle-comparaison.png)
+
+![R+1 de 120 m² : quatre familles, dont la maison à patio](v1.10-3-r1-120m2-comparaison.png)
+
+![Tableau de comparaison (R+1)](v1.10-3-r1-120m2-tableau.png)
+
+![Variante choisie : elle devient le projet en cours](v1.10-3-r1-120m2-variante-choisie.png)
+
+Planches PDF « Comparaison des variantes » : `v1.10-1-t3-70m2-comparaison-variantes.pdf`,
+`v1.10-2-4ch-150m2-parcelle-comparaison-variantes.pdf`, `v1.10-3-r1-120m2-comparaison-variantes.pdf`.
+
+Corrigé en passant : « maison 4 chambres de 150 m² » était lu comme la surface d'une chambre (aucune surface
+demandée) ; un plan « en L » de plain-pied était dessiné en rectangle (seuls les bâtiments à étage avaient l'aile).

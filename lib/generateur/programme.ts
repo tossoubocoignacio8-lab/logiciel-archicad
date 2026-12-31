@@ -121,7 +121,7 @@ export const ProgrammeSchema = z.object({
   toiture: ToitProgramme,
   balcons: z.coerce.number().int().min(0).max(6).optional().catch(undefined),
   terrasse: z.boolean().optional().catch(undefined), // toiture-terrasse accessible
-  forme: z.enum(["rectangle", "L"]).optional().catch(undefined),
+  forme: z.enum(["rectangle", "L", "U"]).optional().catch(undefined), // U : deux ailes autour d'un patio
   eclairage: z.boolean().optional().catch(undefined),
   penteTerrain: z.coerce.number().min(0).max(40).optional().catch(undefined), // %
   // surface habitable demandée : au total (tous niveaux) sauf si « par niveau » est précisé
@@ -151,7 +151,7 @@ export type ProgrammeNormalise = {
   toiture?: { type: (typeof FORMES_TOIT)[number]; couverture: (typeof COUV)[number]; pente?: number; accessible: boolean; protection: "garde-corps" | "acrotere" };
   balcons: number;
   terrasse: boolean;
-  forme: "rectangle" | "L";
+  forme: "rectangle" | "L" | "U";
   eclairage: boolean;
   penteTerrain: number;
   /** Surface habitable demandée (le générateur la vise, tolérance dans les règles) */
@@ -415,7 +415,7 @@ export function surfaceDemandee(texte: string): { valeur: number; parNiveau: boo
   while ((m = re.exec(t))) {
     const avant = t.slice(Math.max(0, m.index - 30), m.index);
     // « chambre de 12 m² », « séjour d'environ 30 m² » : surface d'une pièce (mais « 3 chambres 200 m² » : surface totale)
-    if (/(chambre|sejour|salon|cuisine|salle|bureau|wc|terrasse|balcon|garage|terrain|parcelle|jardin|boutique|magasin|veranda|varangue)[^,.;\d]{0,15}$/.test(avant) && !/chambres?\s*$/.test(avant)) continue;
+    if (/(chambre|sejour|salon|cuisine|salle|bureau|wc|terrasse|balcon|garage|terrain|parcelle|jardin|boutique|magasin|veranda|varangue)[^,.;\d]{0,15}$/.test(avant) && !/chambres?\s*$/.test(avant) && !/\d\s*chambres\s*(de|d.environ|d.|pour|sur|en|,)?\s*(environ|au total)?\s*$/.test(avant)) continue;
     // « parcelle de 20 × 25 m », « 15 m x 20 m » : dimensions, pas une surface
     if (/\d\s*m?\s*[x×*]\s*$/.test(avant) || /^\s*[x×*]\s*\d/.test(t.slice(m.index + m[0].length))) continue;
     const v = Number(m[1].replace(",", "."));
@@ -564,7 +564,7 @@ export function programmeDepuisTexte(texte: string): Programme {
     toiture: forme || couverture || terrasse ? { type: terrasse ? "terrasse" : forme, couverture, accessible: terrasse || undefined } : undefined,
     terrasse: terrasse || undefined,
     balcons: balcons || undefined,
-    forme: /\ben l\b|plan en l|forme de l|en forme d.l/.test(t) ? "L" : undefined,
+    forme: /patio|cour interieure|en u\b|forme de u|en forme d.u/.test(t) ? "U" : /\ben l\b|plan en l|forme de l|en forme d.l/.test(t) ? "L" : undefined,
     penteTerrain: Number.isFinite(pente) ? pente : /terrain en pente|en pente/.test(t) ? 8 : undefined,
     surfaceHabitable: demandee?.valeur,
     surfaceParNiveau: demandee ? demandee.parNiveau : undefined,

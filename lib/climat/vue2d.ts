@@ -47,6 +47,10 @@ export function dessinerAnnexes2D(projet: Projet, tailleTexte: number, pal: Pale
         const q1 = { x: c[1].x + (c[2].x - c[1].x) * u, y: c[1].y + (c[2].y - c[1].y) * u };
         res.push(`<line x1="${n(q0.x)}" y1="${n(-q0.y)}" x2="${n(q1.x)}" y2="${n(-q1.y)}" stroke="${pal.traits}" stroke-width="${n(t)}"/>`);
       }
+    } else if (a.type === "patio") {
+      // V1.10 : patio — bande plantée et arbuste
+      const r = Math.min(1, Math.min(a.largeur, a.profondeur) / 4);
+      res.push(`<circle cx="${n(a.x)}" cy="${n(-a.y)}" r="${n(r)}" fill="#7fa45a" fill-opacity="0.45" stroke="${pal.traits}" stroke-width="${n(t)}" stroke-dasharray="0.12 0.08"/>`);
     } else if (a.type === "aire-lavage") {
       res.push(`<line x1="${n(c[0].x)}" y1="${n(-c[0].y)}" x2="${n(c[2].x)}" y2="${n(-c[2].y)}" stroke="${pal.traits}" stroke-width="${n(t)}" stroke-dasharray="0.1 0.08"/>`);
     }

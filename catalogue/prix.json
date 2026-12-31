@@ -102,6 +102,7 @@
     {"code": "ME-AUVENT", "lot": "menuiserie", "designation": "Auvent au-dessus d'une fenêtre (béton ou tôle sur consoles)", "unite": "ml", "prix": 25000},
     {"code": "GO-CLAUSTRA", "lot": "gros-oeuvre", "designation": "Claustras en béton (ventilation), pose comprise", "unite": "m²", "prix": 18000},
     {"code": "GO-TROTTOIR", "lot": "gros-oeuvre", "designation": "Trottoir périphérique en béton, en pente vers l'extérieur", "unite": "m²", "prix": 8000},
+    {"code": "EX-PATIO", "lot": "exterieurs", "designation": "Patio : dallage, plantations et évacuation des eaux de pluie", "unite": "m²", "prix": 14000},
     {"code": "EX-VARANGUE", "lot": "exterieurs", "designation": "Varangue (terrasse couverte) : dallage, poteaux et couverture", "unite": "m²", "prix": 45000},
     {"code": "EX-CUIS-EXT", "lot": "exterieurs", "designation": "Cuisine extérieure couverte (dallage, muret, paillasse, couverture)", "unite": "m²", "prix": 40000},
     {"code": "EX-LAVAGE", "lot": "exterieurs", "designation": "Aire de lavage et de séchage (dallage en pente, bac, poteaux à linge)", "unite": "m²", "prix": 12000},

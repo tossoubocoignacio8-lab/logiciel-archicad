@@ -1,4 +1,4 @@
-# Ossature — atelier d'architecture piloté par l'IA (version 2 — 1.9)
+# Ossature — atelier d'architecture piloté par l'IA (version 2 — 1.10)
 
 **Ossature** est un logiciel d'architecture en ligne. On y conçoit un bâtiment
 en 2D et en 3D, **à la main** ou **en le décrivant à l'IA**, qui est le moteur
@@ -40,7 +40,7 @@ qu'on glisse sur le plan, et un **espace de travail personnalisable** (5 thèmes
 - **« l'IA programme, le code dessine »** : l'IA ne renvoie plus de coordonnées, seulement un **programme** court
   (pièces, surfaces, orientation, meubles). Un **générateur écrit en code** dessine les murs, le couloir, les portes,
   les fenêtres et pose les meubles par règles : les plans sortent **sans erreur géométrique** ;
-- **« Autre variante »** : 3 dispositions d'un même programme, sans nouvel appel à l'IA ;
+- **« Autre variante »** : 3 dispositions d'un même programme, sans nouvel appel à l'IA ; **« Comparer les variantes »** (1.10) : 3 ou 4 maisons vraiment différentes (compacte, en L, à patio, à étage ou de plain-pied), comparées côte à côte avec leur coût ;
 - si **toutes les IA sont épuisées**, « L'IA conçoit » dessine quand même le plan à partir de votre texte ;
 - une page **État des IA** (fournisseurs actifs ou épuisés, consommation du jour) et, sous chaque réponse,
   la mention discrète de l'IA qui l'a produite.
@@ -680,6 +680,42 @@ vents dominants) ; une boutique place la façade de jour côté rue. Si la forme
 principales à l'Est et à l'Ouest, un avertissement le dit et les fenêtres y sont réduites et protégées.
 Captures : `docs/essais/v1.9-*.png`.
 
+### Variantes et comparaison (nouveau en 1.10)
+
+À partir d'une même demande (et de la même parcelle si elle est saisie), l'onglet **Variantes** propose **3 ou 4
+maisons vraiment différentes**, pas seulement décalées. Le programme rendu par l'IA est réutilisé : les variantes
+sont dessinées par le **générateur en code, sans aucun nouvel appel à l'IA** (aucune famille n'a besoin d'un autre
+programme : la forme et le nombre de niveaux suffisent). Les familles essayées, dans l'ordre :
+
+| Famille | Ce qui change |
+|---|---|
+| **Maison compacte** | un seul volume rectangulaire (bande jour, couloir, bande nuit) |
+| **Maison en L** | une aile prolonge la façade de jour ; sur une parcelle trop étroite, le L est essayé avec un étage |
+| **Maison à patio** | plan en U : deux ailes autour d'une cour intérieure (patio dallé et planté, au métré) |
+| **Maison à étage (R+1)** | si la demande est de plain-pied : chambres à l'étage, moins d'emprise, plus de jardin |
+| **Maison de plain-pied** | si la demande est à étage (sauf boutique avec logement à l'étage) |
+
+Chaque variante passe la **vérification complète** ; seules celles **sans erreur et dans la tolérance de surface**
+sont proposées, les formes écartées sont listées avec leur raison (« Formes essayées mais écartées »). Deux
+variantes de même forme (mêmes niveaux, même emprise, mêmes dimensions) ne sont jamais proposées ensemble.
+
+L'écran **Comparer les variantes** (bouton du bandeau de vérification, ou onglet Variantes, puis **Proposer des
+variantes**) montre côte à côte, pour chaque variante : le plan 2D de chaque niveau, une perspective 3D, la
+description, **1 ou 2 points forts et points faibles** calculés en code à partir des chiffres (la moins chère, le
+meilleur confort climatique, le plus grand jardin, trop de couloirs, un escalier à monter…), puis un **tableau de
+comparaison** : surface habitable (et écart à la demande), niveaux, emprise au sol, part des circulations, nombre de
+pièces, **coût estimé en FCFA** (devis rapide : le même métré et le même bordereau que le devis du dossier, imprévus
+compris, avec la source et la date des prix), coût au m², score de confort climatique (V1.9), ventilation
+traversante, et sur une parcelle les places de stationnement et le jardin restant.
+
+Sur chaque carte : **☆ favori**, **Choisir cette variante** (elle devient le projet en cours ; les autres restent
+dans l'onglet Variantes, enregistrées avec le projet, pour y revenir), **Régénérer** (une autre disposition de la
+même famille, ou une famille pas encore proposée, toujours sans IA) et **Supprimer**. Le bouton **Planche PDF
+« Comparaison des variantes »** produit une planche A3 (cadre et cartouche du dossier, plans à la même échelle,
+perspectives, points forts et faibles, tableau, mention des prix) pour présenter les options à un client. Le
+**journal de suivi** note la génération, le favori, le choix de la variante, l'export, avec la date et l'heure.
+Captures : `docs/essais/v1.10-*.png`.
+
 ### Étages, escaliers, toitures et éclairage (nouveau en V2)
 
 **Les niveaux.** Le panneau **Niveau** en haut du plan 2D (toujours visible) permet de changer d'étage,
@@ -951,6 +987,8 @@ réponse moyen : `node tests/mesure-temps.mjs resultat.json 4` (4 conceptions, 4
 | `app/personnaliser/page.tsx` | La page « Personnaliser mon espace ». |
 | `app/globals.css` | L'apparence : tout passe par des **variables CSS** (`--fond`, `--accent`, `--rayon`…). |
 | `catalogue/*.json` | **Le catalogue** (données, sans code) : `murs.json`, `portes.json`, `fenetres.json`, `materiaux.json`, `sols.json`, `revetements-muraux.json`, `mobilier.json`, `decoration.json`, et `formes.json` (la forme 3D des meubles). `mobilier-monde.json` et `formes-monde.json` sont produits par `outils/generer_catalogue_monde.py`. |
+| `lib/variantes/*.ts` | **V1.10** : familles de variantes (compacte, L, patio, étage, plain-pied), vérification et rejet, indicateurs (devis rapide, confort, jardin…), points forts et faibles, régénération, planche PDF « Comparaison des variantes », vignettes 3D. |
+| `components/OngletVariantes.tsx` | **V1.10** : l'écran « Comparer les variantes » (cartes, tableau, favori, choix, export). |
 | `lib/parcelle/*.ts` | **V1.8** : géométrie de la parcelle (bornes, limites, zone constructible), import DXF, implantation automatique et variantes, aménagements extérieurs, contrôles d'implantation, dessin 2D et 3D. |
 | `components/PanneauParcelle.tsx` | Le panneau « Ma parcelle ». |
 | `lib/dossier/planches-parcelle.ts` | Situation, masse et implantation sur la vraie parcelle (piquetage depuis les bornes). |
@@ -1170,6 +1208,13 @@ navigateur (`e2e.cjs`, nécessite Playwright) : il vérifie aussi les règles, l
 guides, la saisie d'une longueur de mur, l'export PDF, les outils 3D, la visite, le nombre d'images par
 seconde en qualité Basse, et l'onglet **Dossier** (génération, perspectives, déplacement d'étiquette, exports
 PDF / DXF / XLSX / IFC, toit-terrasse, notice rédigée par l'IA simulée). Les instructions sont en tête de chaque fichier.
+
+La V1.10 ajoute `tests/variantes.ts` : T3 de 70 m², maison 4 chambres de 150 m² sur une parcelle de 20 × 25 m et
+R+1 de 120 m² — au moins 3 variantes de familles et de formes différentes, chacune sans erreur, dans la tolérance de
+surface (et dans la zone constructible sur la parcelle), coût de la comparaison égal au devis du dossier de chaque
+variante, tableau, points forts et faibles, régénération, planche PDF, enregistrement dans le projet et choix d'une
+variante. Le test navigateur (`e2e.cjs`) génère les variantes, met un favori, exporte la planche, choisit une
+variante, recharge la page et vérifie le journal.
 
 La V1.9 ajoute `tests/climat.ts` : règles et villes, ensoleillement, lecture du texte (véranda, cuisine dehors,
 boutique sur la rue, « sans véranda »), les trois demandes types (« plain-pied 4 chambres avec véranda, cuisine

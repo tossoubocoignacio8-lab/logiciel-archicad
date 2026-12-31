@@ -92,6 +92,17 @@ export function annexes3D(projet: Projet): THREE.Group | null {
         g.add(maille(cylindre(a, 0, 0, Math.min(L, P) / 2 - 0.15, tn + hp + 0.15, H - hp - 0.15), coul));
         break;
       }
+      case "patio": {
+        // V1.10 : cour intérieure — dallage au niveau du terrain, bande plantée au centre, un arbuste
+        g.add(maille(boite(a, 0, 0, L, P, tn, 0.06), beton));
+        g.add(maille(boite(a, 0, 0, Math.max(0.6, L - 1.6), Math.max(0.6, P - 1.6), tn + 0.06, 0.04), mat("#7fa45a", 0.95)));
+        g.add(maille(cylindre(a, 0, 0, 0.08, tn + 0.1, 1.2), bois));
+        const feuillage = new THREE.SphereGeometry(Math.min(1.1, Math.min(L, P) / 3), 16, 12);
+        const c = local(a, 0, 0);
+        feuillage.translate(c.x, tn + 1.8, -c.y);
+        g.add(maille(feuillage, mat("#4f7d3a", 0.9)));
+        break;
+      }
       case "forage":
         g.add(maille(boite(a, 0, 0, L, P, tn, 0.15), beton));
         g.add(maille(cylindre(a, 0, 0, 0.12, tn + 0.15, 0.45), coul));

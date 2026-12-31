@@ -565,6 +565,7 @@ export const TYPES_ANNEXE = [
   "forage",
   "groupe-electrogene",
   "panneaux-solaires",
+  "patio",
 ] as const;
 export type TypeAnnexe = (typeof TYPES_ANNEXE)[number];
 /**
@@ -589,6 +590,30 @@ export const AnnexeSchema = z.object({
   cote: z.enum(["sud", "nord", "est", "ouest"]).optional().catch(undefined),
 });
 export type Annexe = z.infer<typeof AnnexeSchema>;
+/**
+ * V1.10 — Variantes d'un même programme. Chaque variante garde un projet complet (revalidé quand on la
+ * choisit) ; `programme` est le programme normalisé rendu par l'IA (ou lu dans le texte), pour régénérer
+ * une variante sans nouvel appel à l'IA. `choisie` : variante devenue le projet en cours.
+ */
+export const VarianteStockeeSchema = z.object({
+  id: Id,
+  famille: z.enum(["compacte", "L", "patio", "etage", "plain-pied"]).catch("compacte"),
+  nom: z.string().max(160),
+  description: z.string().max(400).default(""),
+  date: z.string().max(30),
+  favori: z.boolean().default(false),
+  graine: z.coerce.number().int().min(0).max(50).catch(0).default(0),
+  projet: z.unknown(),
+  avertissements: z.array(z.string().max(600)).max(40).default([]).catch([]),
+});
+export const VariantesSchema = z.object({
+  programme: z.unknown().optional(),
+  demande: z.string().max(4000).optional().catch(undefined),
+  liste: z.array(VarianteStockeeSchema).max(8).default([]),
+  ecartees: z.array(z.object({ famille: z.string().max(30), nom: z.string().max(80), raison: z.string().max(600) })).max(10).default([]).catch([]),
+  choisie: z.string().max(80).optional().catch(undefined),
+  date: z.string().max(30).optional().catch(undefined),
+});
 export const ClimatSchema = z.object({
   ville: z.string().max(60).default("porto-novo"),
   trottoir: z.boolean().default(true), // trottoir périphérique en pente (évacuation des eaux)
@@ -633,6 +658,8 @@ export const ProjetSchema = z.object({
   // V1.9 : climat (ville, trottoir) et annexes extérieures
   climat: ClimatSchema.optional().catch(undefined),
   annexes: z.array(AnnexeSchema).max(40).optional().catch(undefined),
+  // V1.10 : variantes gardées (onglet Variantes) et programme qui les a produites (régénération sans IA)
+  variantes: VariantesSchema.optional().catch(undefined),
 });
 
 // Les « types » TypeScript, déduits automatiquement des schémas

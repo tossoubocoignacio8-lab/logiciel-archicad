@@ -961,6 +961,51 @@ const cliquerPlan = async (page, x, y) => {
   await page.screenshot({ path: path.join(captures, "16-etat-ia.png"), fullPage: true });
   }
 
+  // 20. V1.10 — Variantes : génération sans IA, comparaison, favori, choix, journal, planche PDF
+  if (!EN_LIGNE) {
+    const ctx4 = await navigateur.newContext({ viewport: { width: 1500, height: 950 }, acceptDownloads: true });
+    const p4 = await ctx4.newPage();
+    const err4 = [];
+    p4.on("pageerror", (e) => err4.push(e.message));
+    await p4.goto(URL2);
+    await p4.evaluate(() => localStorage.clear());
+    await p4.reload();
+    await p4.click('button[role="tab"]:has-text("L\'IA conçoit")');
+    await p4.fill('[data-testid="conception-ia"] textarea', "T3 de 70 m²");
+    await p4.click("text=Concevoir le plan");
+    await p4.waitForSelector('[data-testid="comparer-variantes"]', { timeout: 120000 });
+    await p4.click('[data-testid="comparer-variantes"]');
+    await p4.click('[data-testid="generer-variantes"]');
+    await p4.waitForSelector('[data-testid="carte-variante"]', { timeout: 120000 });
+    const familles = await p4.$$eval('[data-testid="carte-variante"]', (l) => l.map((e) => e.getAttribute("data-famille")));
+    verifier(familles.length >= 3 && new Set(familles).size === familles.length, `Variantes : ${familles.length} variantes de familles différentes (${familles.join(", ")})`);
+    const lignes = await p4.locator('[data-testid="tableau-comparaison"] tbody tr').count();
+    verifier(lignes >= 9 && (await p4.locator('[data-testid="point-fort"]').count()) >= familles.length, "tableau de comparaison et points forts affichés");
+    verifier(/Prix : .*\d{2}\/\d{2}\/\d{4}/.test(await p4.locator('[data-testid="mention-prix"]').innerText()), "source et date des prix sous le tableau");
+    await p4.waitForFunction(() => document.querySelectorAll('[data-testid="vignette-3d"] img').length >= 3, null, { timeout: 60000 }).catch(() => {});
+    verifier((await p4.locator('[data-testid="vignette-3d"] img').count()) === familles.length && (await p4.locator('[data-testid="vignette-2d"] svg').count()) >= familles.length, "vignettes 2D et 3D de chaque variante");
+    await p4.locator('[data-testid="favori-variante"]').nth(1).click();
+    const [dl] = await Promise.all([p4.waitForEvent("download"), p4.click('[data-testid="export-comparaison"]')]);
+    const chemin = path.join(captures, "comparaison-variantes.pdf");
+    await dl.saveAs(chemin);
+    verifier(fs.readFileSync(chemin).subarray(0, 5).toString() === "%PDF-", "planche « Comparaison des variantes » exportée en PDF");
+    await p4.locator('[data-testid="choisir-variante"]').nth(1).click();
+    await p4.waitForTimeout(600);
+    let pj4 = await lireProjet(p4);
+    verifier(pj4.variantes?.choisie === pj4.variantes?.liste[1].id && pj4.variantes.liste[1].favori && (pj4.journal || []).some((j) => /Variante choisie/.test(j.action)), "« Choisir cette variante » : projet en cours, favori gardé, choix noté au journal (avec la date)");
+    await p4.reload();
+    await p4.click('nav.onglets button[role="tab"]:text-is("Variantes")');
+    await p4.waitForSelector('[data-testid="carte-variante"]');
+    verifier((await p4.locator('[data-testid="carte-variante"]').count()) === familles.length && (await p4.locator(".badge-choisie").count()) === 1, "après rechargement : les autres variantes restent dans l'onglet Variantes");
+    p4.on("dialog", (d) => d.accept());
+    await p4.locator('[data-testid="supprimer-variante"]').last().click();
+    await p4.waitForTimeout(400);
+    pj4 = await lireProjet(p4);
+    verifier(pj4.variantes.liste.length === familles.length - 1, "suppression d'une variante");
+    verifier(err4.length === 0, `Variantes : aucune erreur JavaScript ${err4.join(" | ")}`);
+    await ctx4.close();
+  }
+
   verifier(erreursPage.length === 0, `aucune erreur JavaScript dans la page ${erreursPage.join(" | ")}`);
   await navigateur.close();
   console.log(echecs ? `\n${echecs} vérification(s) en échec` : "\nTout est OK");

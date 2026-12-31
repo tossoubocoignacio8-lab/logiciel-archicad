@@ -52,6 +52,7 @@ const Vue3D = dynamic(() => import("./Vue3D"), {
   loading: () => <div className="vide">Chargement de la 3D…</div>,
 });
 // Le dossier de plans (générateur, aperçu, exports) est chargé à l'ouverture de l'onglet « Dossier »
+const OngletVariantes = dynamic(() => import("./OngletVariantes"), { ssr: false, loading: () => <div className="chargement-vue">Chargement des variantes…</div> });
 const OngletDossier = dynamic(() => import("./OngletDossier"), {
   ssr: false,
   loading: () => <div className="vide">Chargement du dossier…</div>,
@@ -81,6 +82,7 @@ const ONGLETS: { id: Onglet; nom: string }[] = [
   { id: "facades", nom: "Façades" },
   { id: "coupe", nom: "Coupe" },
   { id: "dossier", nom: "Dossier" },
+  { id: "variantes", nom: "Variantes" },
 ];
 
 const NOMS_FAMILLES: Record<Famille, string> = {
@@ -367,7 +369,7 @@ export default function Editeur() {
         body: JSON.stringify({
           mode: modeIA,
           demande: texte,
-          projet: modeIA === "modifier" ? projet : undefined,
+          projet: modeIA === "modifier" ? { ...projet, variantes: undefined } : undefined, // les variantes restent ici
           selection: modeIA === "modifier" ? selection : undefined,
           parcelle: modeIA === "concevoir" && surParcelle(present) ? { terrain: present.terrain, regles: present.regles } : undefined,
         }),
@@ -402,7 +404,9 @@ export default function Editeur() {
       // Double vérification côté navigateur, par sécurité
       const verif = verifierProjet(donnees.projet);
       if (!verif.ok) throw new Error("Le plan reçu est invalide. Reformulez votre demande et réessayez.");
-      appliquerJournal({ ...migrerProjet(verif.projet), statut: "brouillon" }, modeIA === "concevoir" ? "Plan généré par l'IA" : "Plan modifié par l'IA");
+      // V1.10 : le programme est gardé avec le projet (variantes à comparer, sans IA, même après rechargement)
+      const avecProgramme = donnees.programme && modeIA === "concevoir" ? { variantes: { programme: donnees.programme, liste: [], ecartees: [], date: new Date().toISOString().slice(0, 16) } } : modeIA === "modifier" && present.variantes ? { variantes: present.variantes } : {};
+      appliquerJournal({ ...migrerProjet(verif.projet), statut: "brouillon", ...avecProgramme }, modeIA === "concevoir" ? "Plan généré par l'IA" : "Plan modifié par l'IA");
       const v = (donnees as { verification?: InfosIA }).verification;
       setInfosIA(v ? { corrections: v.corrections ?? [], tours: v.tours ?? 0 } : null);
       setVariantes(donnees.programme ? { programme: donnees.programme, variante: donnees.variante ?? 0, nb: donnees.nbVariantes ?? 3 } : null);
@@ -668,7 +672,7 @@ export default function Editeur() {
           <button type="button" role="tab" aria-selected={mode === "dessin"} className={mode === "dessin" ? "actif" : ""} onClick={() => setMode("dessin")}>
             Je dessine
           </button>
-          <button type="button" role="tab" aria-selected={mode === "parcelle"} className={mode === "parcelle" ? "actif" : ""} data-testid="mode-parcelle" onClick={() => { setMode("parcelle"); setOnglet((o) => (o === "dossier" ? "plan" : o)); }}>
+          <button type="button" role="tab" aria-selected={mode === "parcelle"} className={mode === "parcelle" ? "actif" : ""} data-testid="mode-parcelle" onClick={() => { setMode("parcelle"); setOnglet((o) => (o === "dossier" || o === "variantes" ? "plan" : o)); }}>
             Ma parcelle
           </button>
           <button
@@ -784,6 +788,11 @@ export default function Editeur() {
                 Autre variante ({((variantes.variante + 1) % variantes.nb) + 1}/{variantes.nb})
               </button>
             )}
+            {variantes && (
+              <button type="button" className="bouton" data-testid="comparer-variantes" onClick={() => setOnglet("variantes")} title="3 ou 4 maisons vraiment différentes (compacte, en L, à patio, à étage…), comparées côte à côte, sans nouvel appel à l'IA">
+                Comparer les variantes
+              </button>
+            )}
             <button
               type="button"
               className="bouton"
@@ -811,11 +820,11 @@ export default function Editeur() {
 
       <div className={`corps${prefs.proprietes === "gauche" ? " proprietes-gauche" : ""}`}>
         {/* ===================== Outils (à gauche, si choisi) ===================== */}
-        {mode === "dessin" && onglet !== "dossier" && prefs.barreOutils === "gauche" && <aside className="cote-outils">{barreOutils(false)}</aside>}
+        {mode === "dessin" && onglet !== "dossier" && onglet !== "variantes" && prefs.barreOutils === "gauche" && <aside className="cote-outils">{barreOutils(false)}</aside>}
 
         {/* ===================== Bibliothèque (ou conception par l'IA) ===================== */}
         {/* l'onglet « Dossier » prend toute la largeur (sa propre liste à gauche) */}
-        {onglet === "dossier" ? null : mode === "parcelle" ? (
+        {onglet === "dossier" || onglet === "variantes" ? null : mode === "parcelle" ? (
           <aside className="colonne-biblio large colonne-parcelle">
             <PanneauParcelle
               projet={projet}
@@ -905,7 +914,7 @@ export default function Editeur() {
 
         {/* ===================== Zone centrale : les vues ===================== */}
         <main className="centre">
-          {mode === "dessin" && onglet !== "dossier" && prefs.barreOutils === "haut" && barreOutils(true)}
+          {mode === "dessin" && onglet !== "dossier" && onglet !== "variantes" && prefs.barreOutils === "haut" && barreOutils(true)}
           <nav className="onglets" role="tablist" aria-label="Vues">
             {ONGLETS.map((o) => (
               <button
@@ -934,6 +943,21 @@ export default function Editeur() {
               </div>
             )}
             {onglet === "facades" && <VueFacades projet={projet} />}
+            {onglet === "variantes" && (
+              <OngletVariantes
+                projet={projet}
+                programme={variantes?.programme ?? null}
+                lectureSeule={lectureSeule}
+                onAppliquer={(p, l) => appliquer(p, true, l)}
+                onMessage={message}
+                onChoisie={() => {
+                  setVariantes(null);
+                  setSelection(null);
+                  setOnglet("plan");
+                  setCadrage((c) => c + 1);
+                }}
+              />
+            )}
             {onglet === "dossier" && <OngletDossier
                 projet={projet}
                 ligneCoupe={ligneCoupe}
@@ -959,7 +983,7 @@ export default function Editeur() {
         </main>
 
         {/* ===================== Propriétés ===================== */}
-        {onglet === "dossier" ? null : prefs.proprietesRepliee ? (
+        {onglet === "dossier" || onglet === "variantes" ? null : prefs.proprietesRepliee ? (
           <aside className="droite replie">
             <button
               type="button"

@@ -251,8 +251,9 @@ export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onModif
   const rediger = async () => {
     setNoticeIA(true);
     try {
-      const { discussion: _d, ...pourIA } = projet;
+      const { discussion: _d, variantes: _v, ...pourIA } = projet;
       void _d;
+      void _v;
       const r = await fetch("/api/notice", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projet: pourIA }) });
       const j = (await r.json()) as { notice?: string; erreur?: string; ia?: { fournisseur: string; modele: string } };
       if (!r.ok || !j.notice) throw new Error(j.erreur ?? "réponse vide");
