@@ -222,3 +222,53 @@ de surface reprise avec des pièces plus petites ; ce programme est gardé dans 
 (3 variantes : compacte R+1, patio, plain-pied ; le L R+1 reste hors tolérance à +12,8 % — 3 chambres et 3 salles
 d'eau à l'étage imposent une largeur minimale). Le contrôle de passage de 90 cm entre les meubles a été accéléré
 (même résultat) : un T3 meublé passe de 115 s à moins de 10 s pour ses variantes.
+
+## V1.11 — Partir d'un plan existant (31 décembre 2026)
+
+Même plan connu (maison 3 chambres : 11 murs, 8 portes, 11 fenêtres, 8 pièces, façade de 10,85 m) importé sous cinq
+formes, vérifié par `tests/import.ts` et le test navigateur :
+
+| Fichier | Échelle sur la cote de façade | Murs | Portes | Fenêtres | Pièces nommées | Erreurs bloquantes | Analyse |
+|---|---|---|---|---|---|---|---|
+| DXF, calques nommés (mm) | 10,850 m (0,00 %) | 11/11 | 8/8 | 11/11 | 8/8 | 0 | 28 ms |
+| DXF, calques « 0 », « Calque2 »… (cm, sans en-tête) | 10,850 m (0,00 %) | 11/11 | 8/8 | 11/11 | 8/8 | 0 | 35 ms |
+| Plan scanné (PNG, 2 points calés) | 10,880 m (0,28 %) | 11/11 | 8/8 | 11/11 | 8/8 | 0 | 234 ms |
+| Photo prise de travers (JPG, 4 coins) | 10,850 m (0,00 %) | 11/11 | 8/8 | 10/11 | 8/8 | 0 | 289 ms |
+| Croquis à la main avec cotes | 10,890 m (0,37 %) | 11/11 | 8/8 | 11/11 | 8/8 | 0 | 150 ms |
+| Lecture par l'IA (réponse simulée) | 10,850 m (0,00 %) | 11/11 | 8/8 | 11/11 | 8/8 (noms lus par l'IA) | 0 | — |
+
+Dans le navigateur, avec un processeur ralenti 4× (ordinateur modeste type Core i3), l'analyse du scan prend moins
+d'une seconde, avec l'indicateur de progression par étape. Sur la photo, une fenêtre est manquée et une fausse
+fenêtre peut apparaître : elles se corrigent dans l'écran de vérification (« Écarter cet élément »).
+
+![Correspondance des calques et contrôle de l'échelle](v1.11/v111-01-dxf-calques.png)
+
+![Résultat proposé en surbrillance (DXF), mur sélectionné avec ses poignées](v1.11/v111-02-dxf-verification.png)
+
+![Projet créé, dessin d'origine en calque de fond, opacité réglable](v1.11/v111-03-dxf-projet.png)
+
+![Projet importé en 3D](v1.11/v111-04-dxf-3d.png)
+
+![Plan scanné : calage de l'échelle par deux points](v1.11/v111-05-scan-calage.png)
+
+![Plan scanné : vérification](v1.11/v111-06-scan-verification.png)
+
+![Photo prise de travers : les 4 coins](v1.11/v111-07-photo-coins.png)
+
+![Photo redressée](v1.11/v111-08-photo-redressee.png)
+
+![Croquis à la main : vérification](v1.11/v111-09-croquis-verification.png)
+
+![Accord demandé avant l'envoi à l'IA](v1.11/v111-10-accord-ia.png)
+
+![Proposition de l'IA (simulée) par-dessus l'image](v1.11/v111-11-ia-verification.png)
+
+![Refus : décalque à la main sur le calque de fond](v1.11/v111-12-decalque.png)
+
+![IA indisponible : le décalque reste possible](v1.11/v111-13-ia-indisponible.png)
+
+Fichiers d'origine : `v1.11/plan-scan.png`, `v1.11/photo-de-travers.jpg`, `v1.11/plan-croquis.png` (et les DXF dans
+`tests/donnees/import/`).
+
+Corrigé en passant : les corrections automatiques plantaient quand un mur n'avait plus de place libre pour une
+porte d'entrée ; un meuble nommé « armoire 2 portes » n'est plus pris pour une porte.

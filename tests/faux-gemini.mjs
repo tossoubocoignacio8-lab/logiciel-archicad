@@ -19,9 +19,11 @@
 //   « discussion »       → (route /api/discussion) réponse d'expert avec une proposition « chainages »
 //   « impossible »       → (concevoir) 1er programme impossible (terrain trop petit), le 2e est correct
 //   Mode concevoir (consigne « PROGRAMME ») : renvoie un PROGRAMME court (T3), que le code dessine
+//   image jointe (inlineData) → lecture de plan : tests/donnees/lecture-ia-plan.json (plan d'essai de l'import)
 //   sinon                → une maison simple (mode concevoir) ou le projet + une fenêtre (mode modifier)
 
 import { createServer } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
 
 const port = Number(process.argv[2] || 4010);
 let compteurInvalide = 0;
@@ -92,6 +94,11 @@ createServer((req, res) => {
     // « DEMANDE : … » (programme) ou « DEMANDE DE L'UTILISATEUR :\n… » (modifier)
     const demande = message.startsWith("DEMANDE : ") ? message.split("\n")[0] : (message.split("\n")[1] ?? "");
 
+    // lecture d'un plan en image (V1.11) : réponse préparée pour l'image d'essai
+    if (requete.contents?.[0]?.parts?.some((p) => p.inlineData)) {
+      const f = new URL("./donnees/lecture-ia-plan.json", import.meta.url);
+      return repondreTexte(res, existsSync(f) ? readFileSync(f, "utf8") : JSON.stringify({ murs: [], portes: [], fenetres: [], pieces: [] }));
+    }
     const surcharge503 = () => {
       res.writeHead(503, { "content-type": "application/json" });
       res.end(JSON.stringify({ error: { code: 503, status: "UNAVAILABLE", message: "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later." } }));

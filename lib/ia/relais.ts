@@ -19,7 +19,8 @@
 
 import "server-only";
 import { ErreurIA } from "./erreurs";
-import { ID_SUIVANT, appelerGemini, appelerOpenAI, estimerTokens } from "./clients";
+import { ID_SUIVANT, appelerGemini, appelerOpenAI, estimerTokens, type ImageJointe } from "./clients";
+import { createHash } from "node:crypto";
 import { aEviter, etatDepuisErreur, lireSantes, NOMS_ETATS, noterSante, retesterSiDu, type Sante } from "./sante";
 import { aUneCle, fournisseurDe, modele as modeleDe, REGLAGES, ROUTES, type Modele, type Tache } from "./config";
 import {
@@ -58,6 +59,8 @@ export type OptionsRelais<T> = {
   cache?: boolean;
   /** réponse JSON attendue (par défaut : oui) */
   json?: boolean;
+  /** image jointe (lecture d'un plan) : seuls les modèles qui lisent les images sont essayés */
+  image?: ImageJointe;
 };
 
 export type ResultatRelais<T> = {
@@ -103,7 +106,8 @@ const heure = (t: number) => new Date(t).toISOString().slice(11, 16) + " UTC";
 export async function appelerAvecRelais<T>(tache: Tache, consigne: string, message: string, o: OptionsRelais<T>): Promise<ResultatRelais<T>> {
   const json = o.json !== false;
   const finAvant = o.finAvant ?? Date.now() + 240_000;
-  const cle = cleCache(tache, consigne, message);
+  // l'empreinte de l'image fait partie de la clé du cache (deux plans différents, même consigne)
+  const cle = cleCache(tache, consigne, o.image ? message + "\n#image:" + createHash("sha256").update(o.image.base64).digest("hex") : message);
 
   // 1. cache
   if (o.cache !== false) {
@@ -125,7 +129,7 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
     if (!u.ok) throw new ErreurIA("limite_utilisateur", `Limite de ${u.limite} demandes par jour atteinte pour « ${tache} ».`);
   }
 
-  const liste = ROUTES[tache].map(modeleDe).filter((m): m is Modele => !!m);
+  const liste = ROUTES[tache].map(modeleDe).filter((m): m is Modele => !!m && (!o.image || !!m.vision));
   const avecCle = liste.filter((m) => aUneCle(fournisseurDe(m)));
   if (!avecCle.length) throw new ErreurIA("cle_absente", "Aucune clé d'IA configurée sur le serveur");
   const [etats, santes] = await Promise.all([etatsModeles(avecCle), lireSantes(avecCle).catch(() => new Map<string, Sante>())]);
@@ -153,7 +157,7 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
   }
   // Taille de réponse prévue : une retouche ne renvoie que les changements (quelques centaines de tokens), pas le plafond.
   // (Réserver le plafond de 12 000 tokens écartait Groq et ses 8 000 tokens par minute pour chaque retouche.)
-  const entree = Math.ceil(estimerTokens(consigne + message) * 1.25); // marge : le JSON (chiffres) compte plus de tokens que du texte
+  const entree = Math.ceil(estimerTokens(consigne + message) * 1.25) + (o.image ? 1300 : 0); // marge : le JSON (chiffres) compte plus de tokens que du texte
   const sortiePrevue = tache === "retouche" ? 2500 : REGLAGES.tokensMax[tache]; // retouche : seulement les changements
   const tokensPrevus = entree + sortiePrevue;
   /** Plafond de réponse envoyé au modèle : ce qui tient dans sa limite par minute (sans descendre sous la sortie prévue) */
@@ -221,7 +225,7 @@ export async function appelerAvecRelais<T>(tache: Tache, consigne: string, messa
         await noterJournal(f.id, tache).catch(() => undefined);
         const r = await dansLaFile(m, () => {
           appels++;
-          return appel(f, m, id, consigne, message, { json, tokensMax: plafond(m), delaiMs });
+          return appel(f, m, id, consigne, message, { json, tokensMax: plafond(m), delaiMs, image: o.image });
         });
         ({ texte, tokens } = r);
         mesures = r;

@@ -620,6 +620,28 @@ export const ClimatSchema = z.object({
 });
 export type Climat = z.infer<typeof ClimatSchema>;
 
+// V1.11 : plan existant importé (DXF, image, PDF) — gardé en calque de fond et noté dans la fiche de suivi
+export const SOURCES_IMPORT = ["dxf", "image", "pdf"] as const;
+export const FondSchema = z.object({
+  source: z.enum(SOURCES_IMPORT).catch("image"),
+  fichier: z.string().max(200).default("plan"),
+  date: z.string().max(40).default(""),
+  image: z.string().max(6_000_000), // image du plan d'origine (data URL JPEG, PNG ou SVG)
+  x: z.coerce.number().min(-1000).max(1000).default(0), // coin bas-gauche de l'image dans le plan (m)
+  y: z.coerce.number().min(-1000).max(1000).default(0),
+  largeur: z.coerce.number().min(0.5).max(2000), // taille réelle de l'image (m)
+  hauteur: z.coerce.number().min(0.5).max(2000),
+  opacite: z.coerce.number().min(0.05).max(1).catch(0.5).default(0.5),
+  visible: z.boolean().catch(true).default(true),
+  niveauId: z.string().max(60).optional().catch(undefined),
+});
+export const OrigineSchema = z.object({
+  fichier: z.string().max(200),
+  source: z.enum(SOURCES_IMPORT).catch("image"),
+  date: z.string().max(40),
+  detail: z.string().max(400).optional().catch(undefined),
+});
+
 export const ProjetSchema = z.object({
   version: z.literal(1).default(1),
   nom: z.string().max(120).default("Nouveau projet"),
@@ -660,6 +682,9 @@ export const ProjetSchema = z.object({
   annexes: z.array(AnnexeSchema).max(40).optional().catch(undefined),
   // V1.10 : variantes gardées (onglet Variantes) et programme qui les a produites (régénération sans IA)
   variantes: VariantesSchema.optional().catch(undefined),
+  // V1.11 : plan d'origine importé (calque de fond affichable ou masquable) et référence du fichier
+  fond: FondSchema.optional().catch(undefined),
+  origine: OrigineSchema.optional().catch(undefined),
 });
 
 // Les « types » TypeScript, déduits automatiquement des schémas
@@ -675,6 +700,8 @@ export type Mobilier = z.infer<typeof MobilierSchema>;
 export type Revetement = z.infer<typeof RevetementSchema>;
 export type Protection = (typeof PROTECTIONS)[number];
 export type Projet = z.infer<typeof ProjetSchema>;
+export type Fond = z.infer<typeof FondSchema>;
+export type Origine = z.infer<typeof OrigineSchema>;
 export type Cote = z.infer<typeof CoteSchema>;
 export type Attache = NonNullable<z.infer<typeof AttacheSchema>>;
 export type ModeCote = (typeof MODES_COTE)[number];

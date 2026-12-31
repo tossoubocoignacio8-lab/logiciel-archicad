@@ -16,7 +16,7 @@
  *    un ou plusieurs modèles dans MODELES, puis placez-les dans ROUTES.
  */
 
-export type Tache = "conception" | "retouche" | "discussion" | "meuble" | "notice";
+export type Tache = "conception" | "retouche" | "discussion" | "meuble" | "notice" | "lecture-plan";
 
 export type Fournisseur = {
   id: string;
@@ -52,6 +52,8 @@ export type Modele = {
   delaiMs?: number;
   /** Après UN échec (surcharge, délai, quota…), mis de côté pendant cette durée (Z.ai : réessayé une fois par heure) */
   pauseApresEchecMs?: number;
+  /** Le modèle sait lire une image (lecture d'un plan importé, V1.11) */
+  vision?: boolean;
 };
 
 // ============================================================================
@@ -194,6 +196,25 @@ export const MODELES: Modele[] = [
     ids: ["z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "google/gemma-4-31b-it:free"],
   },
   {
+    // lecture d'images seulement (V1.11) : modèle multimodal de l'offre gratuite Groq
+    cle: "groq-vision",
+    fournisseur: "groq",
+    nom: "Groq Llama 4 Scout (images)",
+    ids: ["meta-llama/llama-4-scout-17b-16e-instruct"],
+    requetesParMinute: 30,
+    requetesParJour: 1000,
+    json: true,
+    vision: true,
+  },
+  {
+    // lecture d'images seulement (V1.11) : modèle gratuit (:free) qui lit les images
+    cle: "openrouter-vision",
+    fournisseur: "openrouter",
+    nom: "OpenRouter Gemma (images, gratuit)",
+    ids: ["google/gemma-4-31b-it:free", "google/gemma-3-27b-it:free"],
+    vision: true,
+  },
+  {
     cle: "gemini-flash",
     fournisseur: "gemini",
     nom: "Gemini Flash",
@@ -202,6 +223,7 @@ export const MODELES: Modele[] = [
     requetesParMinute: 5,
     requetesParJour: 20,
     json: true,
+    vision: true,
   },
   {
     cle: "gemini-lite",
@@ -213,6 +235,7 @@ export const MODELES: Modele[] = [
     requetesParMinute: 15,
     requetesParJour: 500,
     json: true,
+    vision: true,
   },
 ];
 
@@ -236,6 +259,8 @@ export const ROUTES: Record<Tache, string[]> = {
   meuble: ["groq-qwen", "gemini-lite", "openrouter-free", "zai-glm-flash"],
   // notice descriptive du dossier de plans (un seul texte, à la demande)
   notice: ["gemini-lite", "groq-qwen", "openrouter-free", "zai-glm-flash"],
+  // lecture d'un plan en image (V1.11) : uniquement des modèles qui lisent les images
+  "lecture-plan": ["gemini-lite", "gemini-flash", "groq-vision", "openrouter-vision"],
 };
 
 // ============================================================================
@@ -247,7 +272,7 @@ export const REGLAGES = {
    * Délai global par fournisseur (ms) : au-delà, on passe au suivant.
    * IA_DELAI_FOURNISSEUR_MS (tests) plafonne toutes les tâches.
    */
-  delaiParTacheMs: { conception: 45_000, retouche: 20_000, discussion: 20_000, meuble: 20_000, notice: 40_000 } as Record<Tache, number>,
+  delaiParTacheMs: { conception: 45_000, retouche: 20_000, discussion: 20_000, meuble: 20_000, notice: 40_000, "lecture-plan": 45_000 } as Record<Tache, number>,
   delaiMaxMs: Number(process.env.IA_DELAI_FOURNISSEUR_MS) || Infinity,
   /** Si aucun morceau de réponse n'arrive dans ce délai (streaming), on passe au suivant */
   premierMorceauMs: Number(process.env.IA_PREMIER_MORCEAU_MS) || 8_000,
@@ -264,17 +289,17 @@ export const REGLAGES = {
   /** Limite douce par utilisateur (adresse IP) et par jour */
   /** Au plus N requêtes IA par minute et par adresse IP, toutes routes IA confondues (lib/securite.ts) */
   limiteParMinute: 12,
-  limiteParJour: { conception: 40, retouche: 60, discussion: 80, meuble: 30, notice: 20 } as Record<Tache, number>,
+  limiteParJour: { conception: 40, retouche: 60, discussion: 80, meuble: 30, notice: 20, "lecture-plan": 20 } as Record<Tache, number>,
   /** Taille maximale des réponses (tokens) */
-  tokensMax: { conception: 4000, retouche: 12000, discussion: 2500, meuble: 2000, notice: 4000 } as Record<Tache, number>,
+  tokensMax: { conception: 4000, retouche: 12000, discussion: 2500, meuble: 2000, notice: 4000, "lecture-plan": 6000 } as Record<Tache, number>,
   /**
    * Budget du jour : au-delà de cette part du quota (requêtes ou tokens), un modèle passe en fin de liste pour les
    * tâches courantes (discussion, retouche, meuble, notice), pour garder Groq gpt-oss-120b et les autres pour la conception.
    */
   seuilBudget: 0.8,
-  tachesEconomes: ["discussion", "retouche", "meuble", "notice"] as Tache[],
+  tachesEconomes: ["discussion", "retouche", "meuble", "notice", "lecture-plan"] as Tache[],
   /** Tokens d'une demande type (entrée + réponse), pour estimer la « capacité restante aujourd'hui » */
-  tokensParDemande: { conception: 3500, retouche: 6000, discussion: 2500, meuble: 2500, notice: 5000 } as Record<Tache, number>,
+  tokensParDemande: { conception: 3500, retouche: 6000, discussion: 2500, meuble: 2500, notice: 5000, "lecture-plan": 4000 } as Record<Tache, number>,
   /** Journal de l'usage réel : nombre de jours gardés */
   joursJournal: 30,
   /** Méthode du mode « L'IA conçoit » : « programme » (l'IA programme, le code dessine) ou « directe » (ancienne méthode) */

@@ -44,6 +44,15 @@ export function sauverProjetLocal(projet: Projet): boolean {
     localStorage.setItem(CLE_PROJET, JSON.stringify(projet));
     return true;
   } catch {
+    // place insuffisante : le calque de fond importé (image) est le plus lourd ; on garde au moins le plan
+    if (projet.fond) {
+      try {
+        localStorage.setItem(CLE_PROJET, JSON.stringify({ ...projet, fond: undefined }));
+        return true;
+      } catch {
+        /* rien */
+      }
+    }
     return false;
   }
 }

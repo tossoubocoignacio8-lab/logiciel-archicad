@@ -374,6 +374,12 @@ export function plancheSuivi(ctx: Contexte): Brouillon {
   let y = zone.y + 2;
   f.texteP(zone.x, y + 4, `${ctx.infos.projet} — indice en cours ${d.indice || "A"}, dossier du ${ctx.infos.date}`, 3.2, { gras: true });
   y += 9;
+  // projet créé à partir d'un plan importé (V1.11)
+  const o = a.projet.origine;
+  if (o) {
+    const genre = o.source === "dxf" ? "DXF" : o.source === "pdf" ? "PDF" : "image";
+    y += blocTexte(f, zone.x, y, Math.min(zone.w, 390), `Projet créé à partir du plan « ${o.fichier} » (${genre}) importé le ${dateFr(o.date.slice(0, 10))}${o.detail ? ` : ${o.detail}` : ""}.`, 2.2) + 3;
+  }
   // 1. historique des versions (versions figées + version en cours)
   const enCours = resumeVerification(a.projet);
   const periode = (debut: string, fin: string) => (debut ? (debut === fin ? dateFr(debut) : `${dateFr(debut)} → ${dateFr(fin)}`) : "—");

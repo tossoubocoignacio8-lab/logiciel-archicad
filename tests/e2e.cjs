@@ -1,6 +1,7 @@
 // e2e.cjs — test « de bout en bout » dans un vrai navigateur (Playwright)
 //
 // Prérequis (3 terminaux) :
+//   npx tsx tests/fabriquer-essais-import.ts   (fichiers d'essai de l'import, déjà dans tests/donnees/import)
 //   node tests/faux-gemini.mjs 4010
 //   npm run build && IA_TESTS=1 GEMINI_API_KEY=test GEMINI_BASE_URL=http://localhost:4010 npx next start -p 3000
 //   npx next start -p 3001            (serveur SANS clé, pour tester le message « IA non configurée »)
@@ -1004,6 +1005,218 @@ const cliquerPlan = async (page, x, y) => {
     verifier(pj4.variantes.liste.length === familles.length - 1, "suppression d'une variante");
     verifier(err4.length === 0, `Variantes : aucune erreur JavaScript ${err4.join(" | ")}`);
     await ctx4.close();
+  }
+
+  // ======================================================================
+  // V1.11 : partir d'un plan existant (DXF, image, PDF, IA avec accord)
+  // ======================================================================
+  {
+    const D = path.join(__dirname, "donnees", "import");
+    const C = JSON.parse(fs.readFileSync(path.join(D, "coordonnees.json"), "utf8"));
+    const ctx5 = await navigateur.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+    const p5 = await ctx5.newPage();
+    const err5 = [];
+    p5.on("pageerror", (e) => err5.push(e.message));
+    p5.on("dialog", (d) => d.accept());
+    await p5.goto(URL1);
+    await p5.waitForSelector('[data-testid="plan2d"] svg');
+    /** clic sur l'aperçu de l'image, en pixels du fichier d'origine (lw : largeur du fichier) */
+    const cliquerImage = async (q, lw) => {
+      const box = await p5.locator('[data-testid="import-apercu"]').boundingBox();
+      const vb = (await p5.getAttribute('[data-testid="import-apercu"]', "viewBox")).split(" ").map(Number);
+      const f = vb[2] / lw; // l'image a pu être agrandie ou réduite (PDF)
+      await p5.mouse.click(box.x + ((q.x * f) / vb[2]) * box.width, box.y + ((q.y * f) / vb[3]) * box.height);
+    };
+    const ouvrir = async (fichier) => {
+      await p5.click('[data-testid="bouton-importer-plan"]');
+      await p5.setInputFiles('[data-testid="import-fichier"]', path.join(D, fichier));
+    };
+    const creer = async () => {
+      await p5.click('[data-testid="import-creer"]');
+      await p5.waitForSelector('[data-testid="import-plan"]', { state: "detached" });
+      return lireProjet(p5);
+    };
+
+    // --- DXF aux calques nommés
+    await ouvrir("maison-3-chambres-calques-nommes.dxf");
+    await p5.waitForSelector('[data-testid="import-calques"]');
+    verifier((await p5.inputValue('[data-testid="import-role-A-MURS"]')) === "murs" && (await p5.inputValue('[data-testid="import-role-A-FENETRES"]')) === "fenetres" && (await p5.inputValue('[data-testid="import-role-HACHURES"]')) === "ignorer", "Import DXF : écran de correspondance des calques (murs, fenêtres, hachures ignorées)");
+    verifier((await p5.inputValue('[data-testid="import-unite"]')) === "0.001", "Import DXF : unité lue dans le fichier (millimètres)");
+    await p5.fill('[data-testid="import-cote-reelle"]', String(C.facade).replace(".", ","));
+    verifier(/Échelle juste/.test(await p5.locator('[data-testid="import-controle-cote"]').innerText()), "Import DXF : échelle vérifiée avec une cote connue");
+    await p5.screenshot({ path: path.join(captures, "v111-01-dxf-calques.png") });
+    await p5.click('[data-testid="import-analyser"]');
+    await p5.waitForSelector('[data-testid="import-revue"]');
+    verifier((await p5.locator('[data-testid="import-mur"]').count()) === 11 && (await p5.locator('[data-testid="import-ouverture"]').count()) === 19 && (await p5.locator('[data-testid="import-etiquette"]').count()) === 8, "Import DXF : 11 murs, 19 ouvertures et 8 noms proposés en surbrillance");
+    // corriger : écarter une fenêtre, changer l'épaisseur d'un mur, glisser une extrémité
+    await p5.locator('[data-testid="import-ouverture"][data-type="fenetre"]').first().click({ force: true });
+    await p5.click('[data-testid="import-basculer"]');
+    verifier((await p5.locator('[data-testid="import-ouverture"][data-accepte="non"]').count()) === 1, "Import DXF : une fenêtre écartée (grisée)");
+    await p5.click('[data-testid="import-basculer"]');
+    await p5.locator('[data-testid="import-mur"]').first().click({ force: true });
+    await p5.fill('[data-testid="import-epaisseur"]', "20");
+    verifier((await p5.locator('[data-testid="import-poignee-a"]').count()) === 1, "Import DXF : poignées pour glisser les extrémités du mur sélectionné");
+    await p5.screenshot({ path: path.join(captures, "v111-02-dxf-verification.png") });
+    let pj5 = await creer();
+    verifier(pj5.murs.length === 11 && pj5.portes.length === 8 && pj5.fenetres.length === 11 && pj5.pieces.length === 8, `Import DXF : projet créé (${pj5.murs.length} murs, ${pj5.portes.length} portes, ${pj5.fenetres.length} fenêtres, ${pj5.pieces.length} pièces)`);
+    verifier(pj5.origine?.fichier === "maison-3-chambres-calques-nommes.dxf" && (pj5.journal || []).some((j) => /Projet créé à partir du plan « maison-3-chambres-calques-nommes.dxf » importé le/.test(j.action)), "Import DXF : référence du fichier d'origine et journal « Projet créé à partir du plan … importé le … »");
+    verifier(pj5.fond?.source === "dxf" && (await p5.locator('[data-testid="calque-fond"]').count()) === 1, "Import DXF : dessin d'origine en calque de fond");
+    await p5.locator('[data-testid="fond-opacite"]').fill("80");
+    await p5.waitForTimeout(300);
+    verifier(Math.abs((await p5.getAttribute('[data-testid="calque-fond"]', "opacity")) - 0.8) < 0.01, "calque de fond : opacité réglable");
+    await p5.screenshot({ path: path.join(captures, "v111-03-dxf-projet.png") });
+    await p5.uncheck('[data-testid="fond-visible"]');
+    verifier((await p5.locator('[data-testid="calque-fond"]').count()) === 0, "calque de fond : masquable");
+    await p5.check('[data-testid="fond-visible"]');
+    // projet normal : vérification, 3D, dossier
+    await p5.click('nav.onglets button[role="tab"]:text-is("3D")');
+    await p5.waitForTimeout(2500);
+    await p5.screenshot({ path: path.join(captures, "v111-04-dxf-3d.png") });
+    await p5.click('nav.onglets button[role="tab"]:text-is("Plan 2D")');
+
+    // --- DXF aux calques mal nommés
+    await ouvrir("maison-3-chambres-calques-mal-nommes.dxf");
+    await p5.waitForSelector('[data-testid="import-calques"]');
+    verifier((await p5.inputValue('[data-testid="import-role-0"]')) === "murs" && (await p5.inputValue('[data-testid="import-role-Calque2"]')) === "portes" && (await p5.inputValue('[data-testid="import-unite"]')) === "0.01", "Import DXF mal nommé : rôles devinés par le contenu, unité déduite (cm)");
+    await p5.click('[data-testid="import-analyser"]');
+    await p5.waitForSelector('[data-testid="import-revue"]');
+    pj5 = await creer();
+    verifier(pj5.murs.length === 11 && pj5.portes.length === 8 && pj5.pieces.length === 8, "Import DXF mal nommé : projet créé (11 murs, 8 portes, 8 pièces)");
+
+    // --- plan scanné, avec un processeur ralenti 4× (ordinateur modeste type Core i3)
+    const cdp = await ctx5.newCDPSession(p5);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+    await ouvrir("plan-scan.png");
+    await p5.waitForSelector('[data-testid="import-apercu"]');
+    await cliquerImage(C.scan.a, C.scan.l);
+    await cliquerImage(C.scan.b, C.scan.l);
+    await p5.fill('[data-testid="import-distance"]', String(C.facade).replace(".", ","));
+    await p5.click('[data-testid="import-caler"]');
+    verifier(/1 m = 8\d,\d px/.test(await p5.locator('[data-testid="import-echelle"]').innerText()), "Import image : échelle calée par 2 points et une distance");
+    await p5.screenshot({ path: path.join(captures, "v111-05-scan-calage.png") });
+    const t0 = Date.now();
+    await p5.click('[data-testid="import-analyser-image"]');
+    const vuProgression = await p5.waitForSelector('[data-testid="import-progression"]', { timeout: 3000 }).then(() => true).catch(() => false);
+    await p5.waitForSelector('[data-testid="import-revue"]', { timeout: 60000 });
+    const ms = Date.now() - t0;
+    verifier(vuProgression && ms < 20000, `Import image : indicateur de progression, analyse en ${(ms / 1000).toFixed(1)} s avec un processeur ralenti 4×`);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+    verifier((await p5.locator('[data-testid="import-mur"]').count()) === 11, `Import image (scan) : ${await p5.locator('[data-testid="import-mur"]').count()} murs proposés`);
+    await p5.screenshot({ path: path.join(captures, "v111-06-scan-verification.png") });
+    pj5 = await creer();
+    verifier(pj5.murs.length === 11 && pj5.portes.length === 8 && pj5.pieces.length === 8 && pj5.fond?.source === "image", "Import image (scan) : projet créé avec l'image en calque de fond");
+
+    // --- photo prise de travers : 4 coins puis redressement
+    await ouvrir("photo-de-travers.jpg");
+    await p5.waitForSelector('[data-testid="import-apercu"]');
+    await p5.click('[data-testid="import-outil-coins"]');
+    for (const q of C.photo.coins) await cliquerImage(q, C.photo.l);
+    await p5.fill('[data-testid="import-largeur-reelle"]', String(C.photo.largeur).replace(".", ","));
+    await p5.fill('[data-testid="import-hauteur-reelle"]', String(C.photo.hauteur).replace(".", ","));
+    await p5.screenshot({ path: path.join(captures, "v111-07-photo-coins.png") });
+    await p5.click('[data-testid="import-redresser"]');
+    await p5.waitForSelector('[data-testid="import-echelle"]');
+    await p5.screenshot({ path: path.join(captures, "v111-08-photo-redressee.png") });
+    await p5.click('[data-testid="import-analyser-image"]');
+    await p5.waitForSelector('[data-testid="import-revue"]', { timeout: 60000 });
+    pj5 = await creer();
+    verifier(pj5.murs.length === 11 && pj5.portes.length === 8 && pj5.pieces.length === 8, `Import photo de travers : redressée, ${pj5.murs.length} murs, ${pj5.portes.length} portes, ${pj5.fenetres.length} fenêtres`);
+
+    // --- croquis à la main
+    await ouvrir("plan-croquis.png");
+    await p5.waitForSelector('[data-testid="import-apercu"]');
+    await cliquerImage(C.croquis.a, C.croquis.l);
+    await cliquerImage(C.croquis.b, C.croquis.l);
+    await p5.fill('[data-testid="import-distance"]', String(C.facade).replace(".", ","));
+    await p5.click('[data-testid="import-caler"]');
+    await p5.click('[data-testid="import-analyser-image"]');
+    await p5.waitForSelector('[data-testid="import-revue"]', { timeout: 60000 });
+    await p5.screenshot({ path: path.join(captures, "v111-09-croquis-verification.png") });
+    pj5 = await creer();
+    verifier(pj5.murs.length === 11 && pj5.portes.length === 8 && pj5.pieces.length === 8, "Import croquis à la main : 11 murs, 8 portes, 8 pièces");
+
+    // --- PDF de 2 pages : page choisie
+    await ouvrir("plan-scan-2-pages.pdf");
+    await p5.waitForSelector('[data-testid="import-page"]', { timeout: 30000 });
+    await p5.selectOption('[data-testid="import-page"]', "2");
+    await p5.waitForTimeout(1500);
+    await cliquerImage(C.scan.a, C.scan.l);
+    await cliquerImage(C.scan.b, C.scan.l);
+    await p5.fill('[data-testid="import-distance"]', String(C.facade).replace(".", ","));
+    await p5.click('[data-testid="import-caler"]');
+    await p5.click('[data-testid="import-analyser-image"]');
+    await p5.waitForSelector('[data-testid="import-revue"]', { timeout: 60000 });
+    pj5 = await creer();
+    verifier(pj5.murs.length === 11 && pj5.origine?.source === "pdf", `Import PDF (page 2 choisie) : ${pj5.murs.length} murs`);
+
+    if (!EN_LIGNE) {
+      // --- lecture par l'IA : accord demandé avant l'envoi
+      await reinitialiserIA();
+      await ouvrir("plan-scan.png");
+      await p5.waitForSelector('[data-testid="import-apercu"]');
+      await cliquerImage(C.scan.a, C.scan.l);
+      await cliquerImage(C.scan.b, C.scan.l);
+      await p5.fill('[data-testid="import-distance"]', String(C.facade).replace(".", ","));
+      await p5.click('[data-testid="import-caler"]');
+      let envois = 0;
+      p5.on("request", (r) => r.url().includes("/api/lecture-plan") && envois++);
+      await p5.click('[data-testid="import-lire-ia"]');
+      const texteAccord = await p5.locator('[data-testid="import-accord"]').innerText();
+      verifier(/service externe gratuit/.test(texteAccord) && /aucune information personnelle/i.test(texteAccord) && /noms, adresses/.test(texteAccord) && envois === 0, "IA : message d'accord (service externe gratuit, pas d'informations personnelles) avant tout envoi");
+      await p5.screenshot({ path: path.join(captures, "v111-10-accord-ia.png") });
+      await p5.click('[data-testid="import-accord-oui"]');
+      await p5.waitForSelector('[data-testid="import-revue"]', { timeout: 60000 });
+      verifier(envois === 1 && (await p5.locator('[data-testid="import-etiquette"]').count()) === 8 && (await p5.locator('[data-testid="import-mur"]').count()) === 11, "IA : murs et noms de pièces proposés par-dessus l'image");
+      await p5.locator('[data-testid="import-etiquette"]').first().click({ force: true });
+      await p5.fill('[data-testid="import-nom"]', "Grand séjour");
+      await p5.screenshot({ path: path.join(captures, "v111-11-ia-verification.png") });
+      pj5 = await creer();
+      verifier(pj5.pieces.some((x) => x.nom === "Grand séjour") && pj5.pieces.length === 8 && !pj5.pieces.some((x) => /^Pièce \d/.test(x.nom)), "IA : nom corrigé avant création, pièces nommées");
+      // --- refus : rien n'est envoyé, décalque à la main
+      envois = 0;
+      await ouvrir("plan-croquis.png");
+      await p5.waitForSelector('[data-testid="import-apercu"]');
+      await cliquerImage(C.croquis.a, C.croquis.l);
+      await cliquerImage(C.croquis.b, C.croquis.l);
+      await p5.fill('[data-testid="import-distance"]', String(C.facade).replace(".", ","));
+      await p5.click('[data-testid="import-caler"]');
+      await p5.click('[data-testid="import-lire-ia"]');
+      await p5.click('[data-testid="import-accord-non"]');
+      await p5.waitForSelector('[data-testid="import-plan"]', { state: "detached" });
+      pj5 = await lireProjet(p5);
+      verifier(envois === 0 && pj5.murs.length === 0 && pj5.fond?.visible, "IA refusée : aucune image envoyée, le plan devient un calque de fond à décalquer");
+      await p5.click('[data-outil="mur"]');
+      await cliquerPlan(p5, 0, 0);
+      await cliquerPlan(p5, 6, 0);
+      await p5.keyboard.press("Escape");
+      pj5 = await lireProjet(p5);
+      verifier(pj5.murs.length === 1, "décalque à la main avec l'outil Mur habituel");
+      await p5.screenshot({ path: path.join(captures, "v111-12-decalque.png") });
+    }
+    verifier(err5.length === 0, `Import : aucune erreur JavaScript ${err5.join(" | ")}`);
+    await ctx5.close();
+
+    if (!EN_LIGNE) {
+      // --- IA indisponible (serveur sans clé) : le décalque reste possible
+      const ctx6 = await navigateur.newContext({ viewport: { width: 1440, height: 900 } });
+      const p6 = await ctx6.newPage();
+      await p6.goto(URL2);
+      await p6.waitForSelector('[data-testid="plan2d"] svg');
+      await p6.click('[data-testid="bouton-importer-plan"]');
+      await p6.setInputFiles('[data-testid="import-fichier"]', path.join(D, "plan-scan.png"));
+      await p6.waitForSelector('[data-testid="import-apercu"]');
+      const box = await p6.locator('[data-testid="import-apercu"]').boundingBox();
+      await p6.mouse.click(box.x + (C.scan.a.x / C.scan.l) * box.width, box.y + (C.scan.a.y / C.scan.h) * box.height);
+      await p6.mouse.click(box.x + (C.scan.b.x / C.scan.l) * box.width, box.y + (C.scan.b.y / C.scan.h) * box.height);
+      await p6.fill('[data-testid="import-distance"]', "10,85");
+      await p6.click('[data-testid="import-caler"]');
+      await p6.click('[data-testid="import-lire-ia"]');
+      await p6.click('[data-testid="import-accord-oui"]');
+      await p6.waitForSelector('[data-testid="import-ia-indisponible"]', { timeout: 30000 });
+      verifier(/décalque à la main/.test(await p6.locator('[data-testid="import-ia-indisponible"]').innerText()) && (await p6.locator('[data-testid="import-decalquer"]').isEnabled()), "IA indisponible : message clair, décalque à la main toujours proposé");
+      await p6.screenshot({ path: path.join(captures, "v111-13-ia-indisponible.png") });
+      await ctx6.close();
+    }
   }
 
   verifier(erreursPage.length === 0, `aucune erreur JavaScript dans la page ${erreursPage.join(" | ")}`);

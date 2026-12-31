@@ -192,7 +192,7 @@ const maintenant = () => new Date().toISOString().slice(0, 16);
 
 /** Le projet gardé dans une variante : sans historique ni discussion ni variantes imbriquées */
 function allege(projet: Projet): Projet {
-  return { ...projet, variantes: undefined, journal: undefined, discussion: [] };
+  return { ...projet, variantes: undefined, journal: undefined, discussion: [], fond: undefined };
 }
 
 function creerVariante(famille: Famille, graine: number, r: ResultatPlan, nom: string): Variante {

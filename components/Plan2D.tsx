@@ -1169,6 +1169,12 @@ export default function Plan2D(props: Props) {
           </g>
         )}
 
+        {/* V1.11 : le plan d'origine importé (image ou DXF), en calque de fond pour décalquer */}
+        {(() => {
+          const f = (props.complet ?? projet).fond;
+          if (!f || !f.visible || (f.niveauId && f.niveauId !== niveauActif(projet).id)) return null;
+          return <image data-testid="calque-fond" href={f.image} x={f.x} y={-(f.y + f.hauteur)} width={f.largeur} height={f.hauteur} opacity={f.opacite} preserveAspectRatio="none" style={{ pointerEvents: "none" }} />;
+        })()}
         {/* V1.8 : la parcelle (voie, limites, zone constructible, existants, aménagements, clôture, bornes) */}
         {calqueParcelle && <g data-testid="calque-parcelle" dangerouslySetInnerHTML={{ __html: calqueParcelle }} />}
         {/* le plan lui-même */}

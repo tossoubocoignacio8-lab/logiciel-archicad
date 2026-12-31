@@ -24,7 +24,9 @@ export type ReponseClient = {
   reflexion: boolean; // des morceaux de « réflexion » (thinking) ont été reçus
   reglages: string; // réglages finalement acceptés (ex. « json + extras », « sans extras »)
 };
-export type OptionsAppel = { json: boolean; tokensMax: number; delaiMs: number; premierMorceauMs?: number };
+/** Image jointe (lecture d'un plan, V1.11) : envoyée seulement aux modèles capables de lire les images */
+export type ImageJointe = { mime: "image/jpeg" | "image/png"; base64: string };
+export type OptionsAppel = { json: boolean; tokensMax: number; delaiMs: number; premierMorceauMs?: number; image?: ImageJointe };
 
 /** Estimation grossière du nombre de tokens d'un texte (≈ 3,5 caractères par token en français) */
 export const estimerTokens = (t: string) => Math.ceil(t.length / 3.5);
@@ -196,7 +198,7 @@ export async function appelerOpenAI(f: Fournisseur, m: Modele, id: string, consi
       model: id,
       messages: [
         { role: "system", content: consigne },
-        { role: "user", content: message },
+        { role: "user", content: o.image ? [{ type: "text", text: message }, { type: "image_url", image_url: { url: `data:${o.image.mime};base64,${o.image.base64}` } }] : message },
       ],
       temperature: 0.3,
       max_tokens: o.tokensMax,
@@ -258,7 +260,7 @@ export async function appelerGemini(f: Fournisseur, _m: Modele, id: string, cons
     let tokens = 0;
     const corps = JSON.stringify({
       systemInstruction: { parts: [{ text: consigne }] },
-      contents: [{ role: "user", parts: [{ text: message }] }],
+      contents: [{ role: "user", parts: [{ text: message }, ...(o.image ? [{ inlineData: { mimeType: o.image.mime, data: o.image.base64 } }] : [])] }],
       generationConfig: {
         ...(o.json ? { responseMimeType: "application/json" } : {}),
         temperature: 0.3,

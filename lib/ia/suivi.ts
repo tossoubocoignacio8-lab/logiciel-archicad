@@ -157,7 +157,7 @@ export async function noterQuotaAnnonce(m: Modele, valeur: number) {
 
 // --- journal quotidien de l'usage réel : requêtes par fournisseur et par tâche (30 jours)
 const jourUTC = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
-const TACHES: Tache[] = ["conception", "retouche", "discussion", "meuble", "notice"];
+const TACHES: Tache[] = ["conception", "retouche", "discussion", "meuble", "notice", "lecture-plan"];
 /** Compte une requête envoyée à un fournisseur (ou servie par le cache : fournisseur « cache ») */
 export async function noterJournal(fournisseur: string, tache: Tache) {
   await stockage().incrby(`${P}jr:${jourUTC()}:${fournisseur}:${tache}`, 1, (REGLAGES.joursJournal + 1) * 24 * 3600);

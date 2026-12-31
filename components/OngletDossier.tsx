@@ -251,7 +251,7 @@ export default function OngletDossier({ projet, ligneCoupe, onAppliquer, onModif
   const rediger = async () => {
     setNoticeIA(true);
     try {
-      const { discussion: _d, variantes: _v, ...pourIA } = projet;
+      const { discussion: _d, variantes: _v, fond: _f, ...pourIA } = projet;
       void _d;
       void _v;
       const r = await fetch("/api/notice", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ projet: pourIA }) });

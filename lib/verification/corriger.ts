@@ -265,7 +265,8 @@ function recalerOuvertures(projet: Projet, corrections: string[]) {
         const min = famille === "portes" ? 0.7 : 0.5;
         if (max >= min) {
           const l = Math.floor(max * 100) / 100;
-          const [a, b] = libres.find(([a, b]) => b - a >= l)!;
+          // le plus grand intervalle libre (pas de recherche par seuil : arrondis)
+          const [a, b] = libres.reduce((m, x) => (x[1] - x[0] > m[1] - m[0] ? x : m), libres[0]);
           corrections.push(`${nom} « ${o.id} » réduite de ${Math.round(o.largeur * 100)} à ${Math.round(l * 100)} cm pour tenir dans le mur.`);
           o.largeur = l;
           o.position = r2((a + b) / 2);

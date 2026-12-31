@@ -1,4 +1,4 @@
-# Ossature — atelier d'architecture piloté par l'IA (version 2 — 1.10)
+# Ossature — atelier d'architecture piloté par l'IA (version 2 — 1.11)
 
 **Ossature** est un logiciel d'architecture en ligne. On y conçoit un bâtiment
 en 2D et en 3D, **à la main** ou **en le décrivant à l'IA**, qui est le moteur
@@ -41,6 +41,7 @@ qu'on glisse sur le plan, et un **espace de travail personnalisable** (5 thèmes
   (pièces, surfaces, orientation, meubles). Un **générateur écrit en code** dessine les murs, le couloir, les portes,
   les fenêtres et pose les meubles par règles : les plans sortent **sans erreur géométrique** ;
 - **« Autre variante »** : 3 dispositions d'un même programme, sans nouvel appel à l'IA ; **« Comparer les variantes »** (1.10) : 3 ou 4 maisons vraiment différentes (compacte, en L, à patio, à étage ou de plain-pied), comparées côte à côte avec leur coût ;
+- **« Importer un plan »** (1.11) : partir d'un plan existant — DXF, PNG, JPG ou PDF (scan, photo, croquis) — transformé en projet modifiable, avec lecture assistée par l'IA (sur accord) ;
 - si **toutes les IA sont épuisées**, « L'IA conçoit » dessine quand même le plan à partir de votre texte ;
 - une page **État des IA** (fournisseurs actifs ou épuisés, consommation du jour) et, sous chaque réponse,
   la mention discrète de l'IA qui l'a produite.
@@ -719,6 +720,58 @@ perspectives, points forts et faibles, tableau, mention des prix) pour présente
 **journal de suivi** note la génération, le favori, le choix de la variante, l'export, avec la date et l'heure.
 Captures : `docs/essais/v1.10-*.png`.
 
+### Partir d'un plan existant (nouveau en 1.11)
+
+Le bouton **Importer un plan** (en haut, à côté d'Exporter) transforme un plan que vous possédez déjà en projet
+Ossature normal : vérification complète, cotations, 3D, niveaux, dossier, parcelle. Trois étapes : **Fichier**,
+puis **Calques et unité** (DXF) ou **Échelle** (image, PDF), puis **Vérification**.
+
+**Fichier DXF** (AutoCAD ou tout autre logiciel de dessin, jusqu'à 20 Mo) :
+- **écran de correspondance des calques** : pour chaque calque (nombre de lignes, arcs, blocs, textes, cotes), son
+  rôle — murs, portes, fenêtres, cotes, mobilier, noms de pièces ou *ignoré*. Les rôles sont devinés par le nom
+  (A-MURS, WALLS, PORTES, DOORS, COTATION…) et, pour des calques mal nommés (« 0 », « Calque2 »…), par leur contenu :
+  paires de lignes parallèles → murs, arcs d'un quart de tour → portes, lignes doublées courtes → fenêtres, blocs →
+  mobilier, textes, cotes. Les hachures et calques inutiles sont ignorés ;
+- **unité** : lue dans l'en-tête du fichier ($INSUNITS) ou déduite des dimensions (mm, cm, m), modifiable ; elle se
+  **vérifie avec une cote connue** : une cote du fichier (ou une mesure) et la longueur réelle, l'écart s'affiche
+  (« Échelle juste » sous 2 %), avec un bouton pour corriger l'unité ;
+- **détection** : les **murs** à partir des paires de lignes parallèles (épaisseur mesurée, raccordés aux angles et
+  aux T), les **portes** à partir des arcs et des blocs, les **fenêtres** à partir des blocs, des traits de châssis
+  et des **ruptures dans les murs** ; les noms de pièces à partir des textes (surfaces et numéros retirés), les meubles
+  à partir des blocs (par leur nom, sinon par leurs dimensions).
+
+**Image ou PDF** (PNG, JPG, PDF — première page ou page choisie —, 20 Mo au plus ; l'image est réduite à 2 400 px pour
+l'analyse) :
+- **Redresser** une photo prise de travers : placer les 4 coins d'un rectangle connu (le contour de la maison) et ses
+  dimensions réelles ;
+- **Caler l'échelle** : cliquer deux points d'une cote connue et saisir la distance réelle ;
+- **Lecture automatique (sans envoi)** : analyse dans votre navigateur (murs pleins ou en double trait, arcs de
+  portes, traits de fenêtres), avec **indicateur de progression** par étape ; moins d'une seconde sur un ordinateur
+  modeste ;
+- **Lecture assistée par l'IA** : l'image (réduite à 1 280 px) est envoyée à un modèle capable de lire les images,
+  dans les offres gratuites (Gemini Flash-Lite, puis Gemini Flash, Llama 4 Scout chez Groq, Gemma chez OpenRouter),
+  **uniquement depuis le serveur** ; il propose murs, portes, fenêtres et noms de pièces. **Avant tout envoi, un
+  message demande votre accord**, en rappelant que l'image passe par un service externe gratuit et ne doit contenir
+  aucune information personnelle (noms, adresses). Sans accord, seul le décalque à la main est proposé ; si l'IA est
+  indisponible, un message le dit et le décalque reste possible ;
+- **Décalquer à la main** : l'image devient le calque de fond du plan, à l'échelle, et vous redessinez avec les
+  outils habituels (mur, porte, fenêtre).
+
+**Vérification avant création** : le résultat proposé est affiché **en surbrillance par-dessus le plan d'origine**
+(murs en rouge, portes en vert, fenêtres en bleu, éléments douteux en orange). Cliquez un élément pour le corriger
+(épaisseur et façade d'un mur, extrémités à glisser, type d'ouverture, nom de pièce) ou l'**écarter** ; « Ce mur mesure
+en vrai… » remet toute l'échelle d'après une longueur connue. **Créer le projet** fabrique murs (type de mur le plus
+proche), portes et fenêtres (type du catalogue le plus proche), pièces fermées et nommées, meubles et dalle, puis
+passe les corrections automatiques et la vérification.
+
+**Après l'import** : la fiche de suivi et le journal gardent la référence du fichier (« Projet créé à partir du plan
+« maison.dxf » importé le 31/12/2026 … ») ; l'image ou le dessin DXF d'origine reste en **calque de fond**, avec un
+petit panneau en bas à droite du plan : **Plan d'origine** (afficher / masquer), **opacité** réglable, **Retirer**.
+Le calque de fond n'est jamais envoyé aux IA (conception, génie civil, notice).
+
+Fichiers d'essai : `tests/donnees/import/` (deux DXF, scan, photo de travers, croquis, PDF de 2 pages).
+Captures : `docs/essais/v1.11/`.
+
 ### Étages, escaliers, toitures et éclairage (nouveau en V2)
 
 **Les niveaux.** Le panneau **Niveau** en haut du plan 2D (toujours visible) permet de changer d'étage,
@@ -990,6 +1043,8 @@ réponse moyen : `node tests/mesure-temps.mjs resultat.json 4` (4 conceptions, 4
 | `app/personnaliser/page.tsx` | La page « Personnaliser mon espace ». |
 | `app/globals.css` | L'apparence : tout passe par des **variables CSS** (`--fond`, `--accent`, `--rayon`…). |
 | `catalogue/*.json` | **Le catalogue** (données, sans code) : `murs.json`, `portes.json`, `fenetres.json`, `materiaux.json`, `sols.json`, `revetements-muraux.json`, `mobilier.json`, `decoration.json`, et `formes.json` (la forme 3D des meubles). `mobilier-monde.json` et `formes-monde.json` sont produits par `outils/generer_catalogue_monde.py`. |
+| `lib/import/*.ts` | **V1.11** : import d'un plan existant — lecture DXF (`dxf.ts`), rôles des calques, unité, cotes, portes, fenêtres et meubles (`analyse-dxf.ts`), murs par paires de traits et ruptures (`murs.ts`), pièces fermées (`pieces.ts`), analyse d'image, calage, redressement (`image.ts`), réponse de l'IA (`lecture-ia.ts`), fichiers et PDF côté navigateur (`fichier.ts`), création du projet (`projet.ts`). |
+| `components/ImporterPlan.tsx`, `app/api/lecture-plan/route.ts`, `lib/ia/lecture-plan.ts` | **V1.11** : l'assistant « Partir d'un plan existant » ; la route serveur de lecture d'image par l'IA (accord obligatoire). |
 | `lib/variantes/*.ts` | **V1.10** : familles de variantes (compacte, L, patio, étage, plain-pied), vérification et rejet, indicateurs (devis rapide, confort, jardin…), points forts et faibles, régénération, planche PDF « Comparaison des variantes », vignettes 3D. |
 | `components/OngletVariantes.tsx` | **V1.10** : l'écran « Comparer les variantes » (cartes, tableau, favori, choix, export). |
 | `lib/parcelle/*.ts` | **V1.8** : géométrie de la parcelle (bornes, limites, zone constructible), import DXF, implantation automatique et variantes, aménagements extérieurs, contrôles d'implantation, dessin 2D et 3D. |
@@ -1211,6 +1266,15 @@ navigateur (`e2e.cjs`, nécessite Playwright) : il vérifie aussi les règles, l
 guides, la saisie d'une longueur de mur, l'export PDF, les outils 3D, la visite, le nombre d'images par
 seconde en qualité Basse, et l'onglet **Dossier** (génération, perspectives, déplacement d'étiquette, exports
 PDF / DXF / XLSX / IFC, toit-terrasse, notice rédigée par l'IA simulée). Les instructions sont en tête de chaque fichier.
+
+La V1.11 ajoute `tests/import.ts` : un DXF de maison 3 chambres aux calques nommés (mm) et un DXF aux calques mal
+nommés (cm, sans en-tête), un plan scanné, une photo prise de travers (redressée par 4 coins) et un croquis à la main
+avec cotes, produits à partir du même plan connu (`tests/outils-import.ts`), plus la lecture par l'IA simulée. Pour
+chacun : échelle juste à 2 % près sur la cote de façade, murs retrouvés (11/11), portes et fenêtres, pièces nommées, et
+projet créé sans erreur bloquante, cotations, dossier et fiche de suivi. Le test navigateur importe les deux DXF, le
+scan (processeur ralenti 4×), la photo, le croquis et la page 2 d'un PDF, demande l'accord avant la lecture par l'IA
+(refus → décalque, accord → proposition, serveur sans clé → message), règle l'opacité du calque de fond. Les fichiers
+d'essai se refont avec `npx tsx tests/fabriquer-essais-import.ts`.
 
 La V1.10 ajoute `tests/variantes.ts` : T3 de 70 m², maison 4 chambres de 150 m² sur une parcelle de 20 × 25 m et
 R+1 de 120 m² — au moins 3 variantes de familles et de formes différentes, chacune sans erreur, dans la tolérance de

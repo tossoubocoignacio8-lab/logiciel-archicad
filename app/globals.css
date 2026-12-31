@@ -2463,3 +2463,41 @@ details.regles summary { cursor: pointer; font-weight: 600; }
 .variantes-ecartees { margin-top: 14px; font-size: 0.86rem; color: var(--texte-doux); }
 .variantes-ecartees summary { cursor: pointer; }
 .chargement-vue { padding: 20px; color: var(--texte-doux); }
+
+/* ===================== V1.11 : importer un plan ===================== */
+.import-voile { position: fixed; inset: 0; z-index: 60; background: rgba(15, 20, 30, 0.45); display: flex; align-items: stretch; justify-content: center; padding: 18px; }
+.import-fenetre { position: relative; background: var(--panneau); color: var(--texte); border-radius: 12px; width: min(1280px, 100%); display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.25); }
+.import-entete { display: flex; align-items: center; gap: 16px; padding: 12px 18px; border-bottom: 1px solid var(--bordure); }
+.import-entete h2 { margin: 0; font-size: 1.1rem; }
+.import-etapes { display: flex; gap: 6px; list-style: none; margin: 0 auto 0 0; padding: 0; font-size: 0.85rem; }
+.import-etapes li { padding: 3px 10px; border-radius: 999px; color: var(--texte-doux); border: 1px solid var(--bordure); }
+.import-etapes li.actif { color: var(--accent-texte); background: var(--accent-clair); border-color: var(--accent); }
+.import-progression { display: flex; align-items: center; gap: 12px; padding: 8px 18px; background: var(--accent-clair); font-size: 0.9rem; }
+.import-progression progress { flex: 1; max-width: 360px; }
+.import-erreur { color: #b3261e; margin: 8px 18px; }
+.import-ok { color: #166534; }
+.import-attention { color: #a16207; }
+.import-depot { margin: 28px auto; max-width: 640px; border: 2px dashed var(--bordure-forte); border-radius: 12px; padding: 26px 30px; text-align: center; }
+.import-depot ul { text-align: left; }
+.import-depot .doux, .import-fenetre .doux { color: var(--texte-doux); font-size: 0.85rem; }
+.import-corps { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 0; flex: 1; min-height: 0; }
+.import-corps > section { overflow: auto; padding: 14px 18px; }
+.import-corps > section + section { border-left: 1px solid var(--bordure); }
+.import-corps h3 { font-size: 0.98rem; margin: 14px 0 6px; }
+.import-corps h4 { margin: 4px 0 6px; font-size: 0.92rem; }
+.import-corps label { display: block; margin: 6px 0; font-size: 0.9rem; }
+.import-calques { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.import-calques td, .import-calques th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--bordure); vertical-align: top; }
+.import-apercu { display: flex; flex-direction: column; align-items: center; background: var(--fond); }
+.import-image { position: relative; width: 100%; max-height: 74vh; }
+.import-image img, .import-image svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.import-revue { width: 100%; height: 70vh; background: #fff; border: 1px solid var(--bordure); border-radius: 8px; }
+.import-legende { margin-top: 8px; }
+.import-ligne { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.import-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.import-avertissements { font-size: 0.85rem; color: #a16207; padding-left: 18px; }
+.import-edition { border: 1px solid var(--bordure); border-radius: 8px; padding: 8px 10px; margin: 10px 0; }
+.import-accord { position: absolute; inset: 0; background: rgba(15, 20, 30, 0.4); display: flex; align-items: center; justify-content: center; z-index: 2; }
+.import-accord > div { background: var(--panneau); max-width: 560px; border-radius: 12px; padding: 18px 22px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3); }
+.controle-fond { position: absolute; right: 12px; bottom: 12px; z-index: 5; display: flex; gap: 8px; align-items: center; background: var(--panneau); border: 1px solid var(--bordure); border-radius: 8px; padding: 6px 10px; font-size: 0.85rem; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1); }
+@media (max-width: 900px) { .import-corps { grid-template-columns: 1fr; } .import-corps > section + section { border-left: 0; border-top: 1px solid var(--bordure); } }

@@ -11,3 +11,4 @@ next-env.d.ts
 .env*.local
 outils/*.ifc
 tests/captures/
+/public/pdf.worker.min.mjs

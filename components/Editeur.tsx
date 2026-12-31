@@ -45,6 +45,10 @@ import { surParcelle } from "@/lib/parcelle/controles";
 import type { ProgrammeNormalise } from "@/lib/generateur/programme";
 import { VueCoupe, VueFacades } from "./VuesElevation";
 import { Icone, Logo } from "./Icones";
+import type { ResultatImport } from "@/lib/import/projet";
+
+// assistant d'import (V1.11) : chargé à la demande (lecture DXF, images, PDF)
+const ImporterPlan = dynamic(() => import("./ImporterPlan"), { ssr: false });
 
 // La 3D (three.js) est chargée seulement quand on ouvre l'onglet 3D : la page démarre plus vite
 const Vue3D = dynamic(() => import("./Vue3D"), {
@@ -147,6 +151,7 @@ export default function Editeur() {
     fournisseur: "",
   });
   const [menuExport, setMenuExport] = useState(false);
+  const [importOuvert, setImportOuvert] = useState(false);
   const fichierRef = useRef<HTMLInputElement>(null);
 
   const lectureSeule = projet.statut === "valide";
@@ -369,7 +374,7 @@ export default function Editeur() {
         body: JSON.stringify({
           mode: modeIA,
           demande: texte,
-          projet: modeIA === "modifier" ? { ...projet, variantes: undefined } : undefined, // les variantes restent ici
+          projet: modeIA === "modifier" ? { ...projet, variantes: undefined, fond: undefined } : undefined, // les variantes et le calque de fond restent ici
           selection: modeIA === "modifier" ? selection : undefined,
           parcelle: modeIA === "concevoir" && surParcelle(present) ? { terrain: present.terrain, regles: present.regles } : undefined,
         }),
@@ -541,6 +546,18 @@ export default function Editeur() {
     }
   };
 
+  /** V1.11 : projet créé à partir d'un plan importé (DXF, image, PDF) */
+  const creerDepuisImport = (r: ResultatImport) => {
+    setImportOuvert(false);
+    appliquer({ ...r.projet, discussion, etudeSol }, true, `Import du plan « ${r.projet.origine?.fichier ?? "importé"} »`);
+    setSelection(null);
+    setLigneCoupe(null);
+    setVerification(false);
+    setOnglet("plan");
+    setCadrage((c) => c + 1);
+    message(`Projet créé à partir du plan importé : ${r.resume}.${r.avertissements.length ? " " + r.avertissements[0] : ""}`);
+  };
+
   const nouveau = (type: "vide" | "exemple") => {
     if (
       !confirm(
@@ -693,6 +710,9 @@ export default function Editeur() {
           </button>
           <button type="button" className="icone" onClick={retablir} disabled={h.index >= h.etapes.length - 1} title="Rétablir (Ctrl+Y)" aria-label="Rétablir">
             <Icone.retablir />
+          </button>
+          <button type="button" className="bouton" onClick={() => setImportOuvert(true)} data-testid="bouton-importer-plan" title="Partir d'un plan existant : DXF, image (scan, photo, croquis) ou PDF">
+            Importer un plan
           </button>
           <div className="menu">
             <button type="button" className="bouton" onClick={() => setMenuExport((m) => !m)} aria-expanded={menuExport}>
@@ -936,6 +956,17 @@ export default function Editeur() {
               </div>
             )}
             {onglet === "plan" && vuePlan}
+            {onglet === "plan" && projet.fond && (
+              <div className="controle-fond" data-testid="controle-fond">
+                <label className="case" title={`Plan d'origine : ${projet.fond.fichier}`}>
+                  <input type="checkbox" checked={projet.fond.visible} data-testid="fond-visible" onChange={(e) => modifier((p) => (p.fond ? { ...p, fond: { ...p.fond, visible: e.target.checked } } : p), e.target.checked ? "Calque de fond affiché" : "Calque de fond masqué")} /> Plan d&apos;origine
+                </label>
+                <input type="range" min={5} max={100} step={5} value={Math.round(projet.fond.opacite * 100)} aria-label="Opacité du plan d'origine" data-testid="fond-opacite" onChange={(e) => modifier((p) => (p.fond ? { ...p, fond: { ...p.fond, opacite: Number(e.target.value) / 100 } } : p), "Opacité du calque de fond")} />
+                <button type="button" className="bouton petit" data-testid="fond-retirer" onClick={() => confirm("Retirer le plan d'origine du calque de fond ? (Ctrl+Z pour revenir)") && appliquer({ ...projet, fond: undefined }, true, "Calque de fond retiré")}>
+                  Retirer
+                </button>
+              </div>
+            )}
             {/* la 3D reste montée (cachée) après sa première ouverture : retour Plan ↔ 3D sans rechargement */}
             {(onglet === "3d" || vu3d) && (
               <div className="calque-3d" hidden={onglet !== "3d"}>
@@ -1117,6 +1148,7 @@ export default function Editeur() {
           IA : {etatIA.configure === null ? "…" : etatIA.configure ? "prête" : "non configurée"}
         </a>
       </footer>
+      {importOuvert && <ImporterPlan onCreer={creerDepuisImport} onFermer={() => setImportOuvert(false)} />}
     </div>
   );
 }
