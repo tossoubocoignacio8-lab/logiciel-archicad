@@ -9,7 +9,9 @@ import { useMemo } from "react";
 import type { Niveau, Projet, TypeNiveau } from "@/lib/modele/schema";
 import { TYPES_NIVEAU } from "@/lib/modele/schema";
 import { ajouterNiveau, dupliquerNiveau, infosNiveau, modifierNiveau, niveauActif, niveauxTries, supprimerNiveau, texteAltitude } from "@/lib/niveaux";
-import { REGLES_MODIFIABLES, REGLES_DEFAUT, regles, valeurRegle } from "@/lib/regles";
+import { MENTION_DEFAUT_CLIMAT, REGLES_MODIFIABLES, REGLES_DEFAUT, regles, valeurRegle } from "@/lib/regles";
+import { directionTexte, VILLE_DEFAUT, VILLES } from "@/lib/climat";
+import { nomAnnexe } from "@/lib/climat/annexes";
 import { altitudesPourPente, terrassement, terrainComplet } from "@/lib/pentes";
 import { oublisGardeCorps, poserGardeCorpsManquants } from "@/lib/garde-corps";
 import { bilanEclairage, placerEclairage } from "@/lib/eclairage";
@@ -176,6 +178,70 @@ export default function PanneauNiveaux({ projet, ro, onAppliquer, onMessage }: P
           </div>
         </>
       )}
+
+      {/* V1.9 : climat du projet (ville, vents dominants) */}
+      <details className="regles" data-testid="climat-projet">
+        <summary>Climat (chaud et humide)</summary>
+        <label className="champ">
+          <span>Ville</span>
+          <select
+            value={projet.climat?.ville ?? VILLE_DEFAUT.id}
+            disabled={ro}
+            onChange={(e) => onAppliquer({ ...projet, climat: { ville: e.target.value, trottoir: projet.climat?.trottoir ?? true } }, "Ville du projet")}
+            data-testid="climat-ville"
+          >
+            {VILLES.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.nom} — {v.climat}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="champ">
+          <span>Vents dominants venant du</span>
+          <select
+            value={String(Math.round(valeurRegle(R, "climat.ventsDominants") / 45) * 45 % 360)}
+            disabled={ro}
+            onChange={(e) => {
+              const regl = { ...(projet.regles ?? {}) };
+              const x = Number(e.target.value);
+              if (x === valeurRegle(REGLES_DEFAUT, "climat.ventsDominants")) delete regl["climat.ventsDominants"];
+              else regl["climat.ventsDominants"] = x;
+              onAppliquer({ ...projet, regles: regl }, "Vents dominants");
+            }}
+            data-testid="climat-vents"
+          >
+            {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+              <option key={a} value={a}>
+                {directionTexte(a)}
+                {a === valeurRegle(REGLES_DEFAUT, "climat.ventsDominants") ? " (par défaut, à vérifier)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="case-dossier">
+          <input type="checkbox" checked={projet.climat?.trottoir ?? true} disabled={ro} onChange={(e) => onAppliquer({ ...projet, climat: { ville: projet.climat?.ville ?? VILLE_DEFAUT.id, trottoir: e.target.checked } }, "Trottoir périphérique")} /> Trottoir périphérique en pente
+        </label>
+        <p className="astuce">{MENTION_DEFAUT_CLIMAT}. Les autres valeurs (débords, surélévation, descentes) sont dans les règles ci-dessous.</p>
+        {(projet.annexes?.length ?? 0) > 0 && (
+          <div data-testid="liste-annexes">
+            <strong>Espaces et équipements extérieurs</strong>
+            <ul className="liste-annexes">
+              {projet.annexes!.map((a) => (
+                <li key={a.id}>
+                  {nomAnnexe(a)} · {a.largeur.toFixed(1).replace(".", ",")} × {a.profondeur.toFixed(1).replace(".", ",")} m
+                  {!ro && (
+                    <button type="button" className="lien" title="Supprimer" onClick={() => onAppliquer({ ...projet, annexes: projet.annexes!.filter((x) => x.id !== a.id) }, `${nomAnnexe(a)} supprimé(e)`)}>
+                      ✕
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="astuce">Ajoutez-en depuis la bibliothèque (onglet « Extérieurs ») ; glissez-les sur le plan pour les déplacer.</p>
+          </div>
+        )}
+      </details>
 
       <details className="regles">
         <summary>Règles (valeurs par défaut modifiables)</summary>

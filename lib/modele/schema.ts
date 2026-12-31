@@ -110,6 +110,8 @@ export const OuvertureSchema = z.object({
   materiau: Materiau.default("bois"),
   typeId: z.string().max(60).optional(), // type de porte ou de fenêtre du catalogue
   protection: z.enum(PROTECTIONS).optional().catch(undefined), // fenêtres : volets, grille...
+  // V1.9 : protection solaire extérieure (auvent au-dessus, brise-soleil à lames verticales, claustra devant)
+  pareSoleil: z.enum(["auvent", "brise-soleil", "claustra"]).optional().catch(undefined),
 });
 
 export const USAGES_DALLE = ["plancher", "dallage", "balcon", "loggia", "terrasse", "coursive"] as const;
@@ -391,6 +393,9 @@ const champsToiture = {
   charpente: z.enum(["bois", "metal"]).catch("bois").default("bois"),
   fauxPlafond: z.boolean().default(true),
   gouttieres: z.boolean().default(true),
+  // V1.9 : confort sous une toiture en tôle (absent = valeur des règles « climat.* »)
+  isolation: z.boolean().optional().catch(undefined),
+  ventilationCombles: z.boolean().optional().catch(undefined),
 };
 export const ToitureSchema = z.object(champsToiture);
 export const ZoneToitureSchema = z.object({
@@ -543,6 +548,53 @@ export const CotationSchema = z.object({
   texte: z.coerce.number().min(0).max(6).catch(0).default(0), // mm imprimés ; 0 = selon l'échelle
 });
 
+// -----------------------------------------------------------------------------
+// V1.9 : climat du projet, annexes et équipements extérieurs (varangue, cuisine extérieure, guérite…)
+// -----------------------------------------------------------------------------
+
+export const TYPES_ANNEXE = [
+  "varangue",
+  "cuisine-exterieure",
+  "aire-lavage",
+  "douche-exterieure",
+  "wc-exterieur",
+  "logement-gardien",
+  "guerite",
+  "citerne",
+  "chateau-eau",
+  "forage",
+  "groupe-electrogene",
+  "panneaux-solaires",
+] as const;
+export type TypeAnnexe = (typeof TYPES_ANNEXE)[number];
+/**
+ * Annexe : élément construit hors du volume principal. (x, y) = centre (repère du plan), `largeur` le long de l'axe
+ * de l'annexe, `rotation` en degrés (sens inverse des aiguilles d'une montre). `attachee` : accolée au bâtiment
+ * (varangue, cuisine extérieure…), elle suit la maison quand on la déplace et compte dans l'emprise au sol.
+ */
+export const AnnexeSchema = z.object({
+  id: Id,
+  type: z.enum(TYPES_ANNEXE),
+  nom: z.string().max(60).optional().catch(undefined),
+  catalogueId: z.string().max(60).optional().catch(undefined),
+  niveauId: z.string().max(60).optional().catch(undefined),
+  x: z.coerce.number().min(-1000).max(1000),
+  y: z.coerce.number().min(-1000).max(1000),
+  largeur: metres(3, 0.3, 60),
+  profondeur: metres(3, 0.3, 60),
+  rotation: z.coerce.number().min(-360).max(360).catch(0).default(0),
+  hauteur: z.coerce.number().min(0.1).max(20).optional().catch(undefined),
+  attachee: z.boolean().default(false),
+  /** côté du bâtiment contre lequel l'annexe est accolée (direction de la façade, repère du plan) */
+  cote: z.enum(["sud", "nord", "est", "ouest"]).optional().catch(undefined),
+});
+export type Annexe = z.infer<typeof AnnexeSchema>;
+export const ClimatSchema = z.object({
+  ville: z.string().max(60).default("porto-novo"),
+  trottoir: z.boolean().default(true), // trottoir périphérique en pente (évacuation des eaux)
+});
+export type Climat = z.infer<typeof ClimatSchema>;
+
 export const ProjetSchema = z.object({
   version: z.literal(1).default(1),
   nom: z.string().max(120).default("Nouveau projet"),
@@ -578,6 +630,9 @@ export const ProjetSchema = z.object({
   cotation: CotationSchema.optional(),
   // V1.7 : journal des actions importantes (date et heure), enregistré avec le projet
   journal: z.array(EvenementJournalSchema).max(500).optional().catch(undefined),
+  // V1.9 : climat (ville, trottoir) et annexes extérieures
+  climat: ClimatSchema.optional().catch(undefined),
+  annexes: z.array(AnnexeSchema).max(40).optional().catch(undefined),
 });
 
 // Les « types » TypeScript, déduits automatiquement des schémas

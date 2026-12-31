@@ -300,7 +300,14 @@ function enveloppe(groupes: FaceToit[][]): Visible[] {
         }
       });
       const reste = masques.length ? difference([f.region], masques) : [{ contour: f.region, trous: [] }];
-      for (const r of reste) if (aireAnneau(r.contour) > 1e-4) res.push({ pts: simplifier(r.contour, 1e-5), trous: r.trous, plan: f.plan, nom: f.nom });
+      for (const r of reste) {
+        const aire = aireAnneau(r.contour);
+        if (aire <= 1e-4) continue;
+        // lamelle (moins de 5 cm de large) : reste de découpe, ignorée (elle fausserait égouts et descentes)
+        const per = r.contour.reduce((s, q, i) => s + Math.hypot(r.contour[(i + 1) % r.contour.length].x - q.x, r.contour[(i + 1) % r.contour.length].y - q.y), 0);
+        if (per > 0 && (2 * aire) / per < 0.025) continue;
+        res.push({ pts: simplifier(r.contour, 1e-5), trous: r.trous, plan: f.plan, nom: f.nom });
+      }
     }
   });
   return res;
@@ -372,9 +379,10 @@ function classerAretes(vis: Visible[], zEgout: number, plat: boolean): Arete[] {
       const pa = P3(a, f), pb = P3(b, f);
       if (plat) aretes.push({ a: pa, b: pb, genre: "acrotere" });
       else {
-        const horizontal = Math.abs(pa.z - pb.z) < 1e-4;
+        // tolérances au millimètre : les sommets arrondis (débords, demi-largeurs comme 4,225 m) décalent un peu les altitudes
+        const horizontal = Math.abs(pa.z - pb.z) < 2e-3;
         const zmin = Math.min(...vis[f].pts.map((q) => zDe(vis[f].plan, q.x, q.y)));
-        const bas = horizontal && Math.abs(pa.z - zmin) < 1e-3;
+        const bas = horizontal && Math.abs(Math.min(pa.z, pb.z) - zmin) < 5e-3;
         aretes.push({ a: pa, b: pb, genre: bas && pa.z <= zEgout + 0.5 ? "egout" : bas ? "egout" : "rive" });
       }
     }

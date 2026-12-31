@@ -12,6 +12,8 @@ import type { Projet, Selection } from "@/lib/modele/schema";
 import { Moteur3D, NOMS_QUALITE, type Coupe, type ModeNiveaux, type NomVue, type Qualite } from "@/lib/vues/moteur3d";
 import { cleDe, type Coloration } from "@/lib/vues/scene3d";
 import { directionSoleil, instantLocal, PORTO_NOVO, positionSoleil } from "@/lib/vues/soleil";
+import { ensoleillement, HEURES_TYPES, SAISONS } from "@/lib/climat/ensoleillement";
+import { VILLES } from "@/lib/climat";
 import { repereDe } from "@/lib/vues/mesures";
 
 export type Reglages3D = { qualite: "auto" | Qualite; coloration: Coloration; latitude: number; longitude: number; fuseau: number };
@@ -155,6 +157,8 @@ export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", 
     [jour, heure, R.fuseau, R.latitude, R.longitude],
   );
   useEffect(() => moteur.current?.setSoleil(directionSoleil(soleil, nord)), [soleil, nord, pret]);
+  const villeCourante = VILLES.find((v) => Math.abs(v.latitude - R.latitude) < 0.005 && Math.abs(v.longitude - R.longitude) < 0.005);
+  const etude = useMemo(() => ensoleillement({ latitude: R.latitude, longitude: R.longitude, fuseau: R.fuseau }, jour), [R.latitude, R.longitude, R.fuseau, jour]);
 
   // --- Animation de présentation (projet validé)
   useEffect(() => {
@@ -280,6 +284,58 @@ export default function Vue3D({ projet, selection, animation, fond = "#e9eef3", 
             Heure <input type="range" min={5} max={19.5} step={0.25} value={heure} onChange={(e) => setHeure(Number(e.target.value))} data-testid="soleil-heure" />
             <span>{heureTexte(heure)}</span>
           </label>
+          {/* V1.9 : étude d'ensoleillement simple — saisons, heures types, ville du Bénin */}
+          <div className="boutons-saisons" data-testid="soleil-saisons">
+            {SAISONS.map((x) => (
+              <button key={x.id} type="button" className={jour.slice(5) === x.jour ? "actif" : ""} onClick={() => setJour(`${jour.slice(0, 4)}-${x.jour}`)} title={x.nom}>
+                {x.nom.split(" (")[0]}
+              </button>
+            ))}
+          </div>
+          <div className="boutons-saisons" data-testid="soleil-heures">
+            {HEURES_TYPES.map((h) => (
+              <button key={h} type="button" className={heure === h ? "actif" : ""} onClick={() => setHeure(h)}>
+                {heureTexte(h)}
+              </button>
+            ))}
+          </div>
+          <label>
+            Ville{" "}
+            <select
+              value={villeCourante?.id ?? ""}
+              onChange={(e) => {
+                const v = VILLES.find((x) => x.id === e.target.value);
+                if (v) onReglages?.({ latitude: v.latitude, longitude: v.longitude, fuseau: v.fuseau });
+              }}
+              data-testid="soleil-ville"
+            >
+              {!villeCourante && <option value="">Autre lieu</option>}
+              {VILLES.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.nom}
+                </option>
+              ))}
+            </select>
+          </label>
+          <table className="tableau-ensoleillement" data-testid="soleil-facades">
+            <thead>
+              <tr>
+                <th>Façade</th>
+                <th>Soleil direct</th>
+                <th>dont bas</th>
+              </tr>
+            </thead>
+            <tbody>
+              {etude.facades.map((x) => (
+                <tr key={x.facade} className={(x.facade === "est" || x.facade === "ouest") && x.heuresBasses > 1 ? "moyen" : ""}>
+                  <td>{x.facade[0].toUpperCase() + x.facade.slice(1)}</td>
+                  <td>{virgule(x.heures)} h</td>
+                  <td>{virgule(x.heuresBasses)} h</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="discret">Soleil à midi : {virgule(etude.hauteurMidi, 0)}° au-dessus de l&apos;horizon. Les soleils bas (moins de 35°) du matin et du soir frappent l&apos;Est et l&apos;Ouest : à protéger.</p>
           <label>
             Latitude{" "}
             <input type="number" step={0.01} min={-66} max={66} value={R.latitude} onChange={(e) => onReglages?.({ latitude: Math.max(-66, Math.min(66, Number(e.target.value) || 0)) })} data-testid="soleil-latitude" />°

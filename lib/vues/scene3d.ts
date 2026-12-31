@@ -19,6 +19,8 @@ import type { Mur, Point, Projet, Selection } from "@/lib/modele/schema";
 import { niveauxTries, vueNiveau } from "@/lib/niveaux";
 import { morceauxNiveauV2, terrain3D, toitures3D, tremies3D, type LumiereScene, type MorceauV2 } from "./scene3d-v2";
 import { parcelle3D } from "@/lib/parcelle/vue3d";
+import { annexes3D } from "@/lib/climat/vue3d";
+import { regles } from "@/lib/regles";
 import { parcellePlan } from "@/lib/parcelle/geometrie";
 import { boiteEnglobante, coteExterieur, directionMur, morceauxDeMur, ouverturesDuMur, pointSurMur } from "@/lib/modele/geometrie";
 import { chargerModele, modeleCharge } from "@/lib/catalogue/modeles3d";
@@ -327,6 +329,16 @@ export function construireScene(projet: Projet, o: OptionsScene): Scene3D {
   } catch {
     /* parcelle incomplète : on garde le sol simple */
   }
+  // V1.9 : annexes (varangue, cuisine extérieure, citerne, château d'eau…)
+  try {
+    const an = annexes3D(projet);
+    if (an) {
+      groupe.add(an);
+      boite.union(new THREE.Box3().setFromObject(an));
+    }
+  } catch {
+    /* annexe incomplète : ignorée en 3D */
+  }
   // Terrain naturel en pente (talus, soutènement)
   try {
     const t = surLaParcelle ? null : terrain3D(projet);
@@ -480,6 +492,12 @@ function construireNiveau(projet: Projet, o: OptionsScene, b: Base): Scene3D {
         }
         if (f === "nacos") {
           for (let z = z1 + ep + 0.05; z < z2 - ep; z += 0.1) ajouter(boiteMur(mur, d1 + ep, d2 - ep, z - 0.035, z + 0.035, 0.012, verre), c2, s2, "vitrage", nomF, asVerre);
+        } else if (f === "claustra") {
+          // V1.9 : claustra béton (grille ajourée), sans vitrage
+          const cb = couleurDe("menuiserie", t?.couleur ?? "#d9d2c3");
+          const asB = { rugosite: 0.9, metal: 0 };
+          for (let x = d1 + 0.15; x < d2 - 0.05; x += 0.15) ajouter(boiteMur(mur, x - 0.02, x + 0.02, z1, z2, mur.epaisseur * 0.8, cb), c2, s2, "menuiserie", nomF, asB);
+          for (let z = z1 + 0.15; z < z2 - 0.05; z += 0.15) ajouter(boiteMur(mur, d1, d2, z - 0.02, z + 0.02, mur.epaisseur * 0.8, cb), c2, s2, "menuiserie", nomF, asB);
         } else ajouter(boiteMur(mur, d1 + ep, d2 - ep, z1 + ep, z2 - ep, 0.012, verre), c2, s2, "vitrage", nomF, asVerre);
         // protections, côté extérieur
         const protection = ov.protection ?? t?.protection ?? "aucune";
@@ -496,6 +514,22 @@ function construireNiveau(projet: Projet, o: OptionsScene, b: Base): Scene3D {
           for (let x = d1 + 0.1; x < d2 - 0.05; x += 0.12) ajouter(boiteMur(mur, x - 0.008, x + 0.008, z1, z2, 0.016, fer, dec), c2, s2, "menuiserie", nomF, asFer);
           ajouter(boiteMur(mur, d1, d2, z1 + 0.1, z1 + 0.12, 0.016, fer, dec), c2, s2, "menuiserie", nomF, asFer);
           ajouter(boiteMur(mur, d1, d2, z2 - 0.12, z2 - 0.1, 0.016, fer, dec), c2, s2, "menuiserie", nomF, asFer);
+        }
+        // V1.9 : protection solaire extérieure (auvent, brise-soleil, claustra)
+        if (ov.pareSoleil) {
+          const cb = couleurDe("menuiserie", "#d6cfc2");
+          const asB = { rugosite: 0.9, metal: 0 };
+          if (ov.pareSoleil === "auvent") {
+            const av = regles(projet).climat.profondeurAuvent;
+            ajouter(boiteMur(mur, d1 - 0.15, d2 + 0.15, Math.min(mur.hauteur - 0.02, z2 + 0.08), Math.min(mur.hauteur, z2 + 0.16), av, cb, sExt * (e2 + av / 2)), c2, s2, "menuiserie", nomF, asB);
+          } else if (ov.pareSoleil === "brise-soleil") {
+            const pas = Math.max(0.15, ov.largeur / 6);
+            for (let x = d1 - 0.05; x <= d2 + 0.05 + 1e-6; x += pas) ajouter(boiteMur(mur, x - 0.03, x + 0.03, Math.max(0, z1 - 0.1), Math.min(mur.hauteur, z2 + 0.15), 0.32, cb, sExt * (e2 + 0.18)), c2, s2, "menuiserie", nomF, asB);
+            ajouter(boiteMur(mur, d1 - 0.08, d2 + 0.08, Math.min(mur.hauteur - 0.06, z2 + 0.15), Math.min(mur.hauteur, z2 + 0.21), 0.34, cb, sExt * (e2 + 0.18)), c2, s2, "menuiserie", nomF, asB);
+          } else {
+            for (let x = d1; x <= d2 + 1e-6; x += 0.2) ajouter(boiteMur(mur, x - 0.025, x + 0.025, z1 - 0.05, z2 + 0.05, 0.08, cb, sExt * (e2 + 0.12)), c2, s2, "menuiserie", nomF, asB);
+            for (let z = z1; z <= z2 + 1e-6; z += 0.2) ajouter(boiteMur(mur, d1 - 0.05, d2 + 0.05, z - 0.025, z + 0.025, 0.08, cb, sExt * (e2 + 0.12)), c2, s2, "menuiserie", nomF, asB);
+          }
         }
       }
     }

@@ -20,6 +20,8 @@
  * - à la fin : garde-corps obligatoires, toiture choisie, luminaires, terrain en pente et rampe d'accès.
  */
 
+import { adapterAuClimat } from "../climat/adapter";
+import { placerAnnexes } from "../climat/placer";
 import type { Dalle, Escalier, Mur, Niveau, Ouverture, Piece, Point, Projet } from "../modele/schema";
 import { DEFAUTS, epaisseurType, materiauStructure, typeFenetre, typeMur, typePorte } from "../catalogue";
 import { projetVide } from "../modele/operations";
@@ -57,12 +59,19 @@ const COTE_MIN: Record<TypePiece, number> = {
   cellier: 1.2,
   entree: 1.6,
   dressing: 1.4,
+  "salon-reception": 3.6,
+  magasin: 1.6,
+  boutique: 2.8,
 };
-const JOUR: TypePiece[] = ["sejour", "sejour-cuisine", "cuisine", "entree"];
-const EAU: TypePiece[] = ["salle-eau", "wc", "buanderie", "cellier"];
+const JOUR: TypePiece[] = ["sejour", "sejour-cuisine", "cuisine", "entree", "salon-reception", "boutique"];
+const EAU: TypePiece[] = ["salle-eau", "wc", "buanderie", "cellier", "magasin"];
+/** Pièces principales : elles reçoivent la place en trop (jamais les WC, salles d'eau ou rangements) */
+const PRINCIPALES: TypePiece[] = ["sejour", "sejour-cuisine", "salon-reception", "cuisine", "chambre", "bureau", "boutique"];
+/** Ordre des pièces de la façade principale : boutique (sur la rue), salon de réception, séjour, cuisine */
+const RANG_SUD: Partial<Record<TypePiece, number>> = { boutique: 0, "salon-reception": 0.5, sejour: 1, "sejour-cuisine": 1, cuisine: 2 };
 
 function sol(type: TypePiece | "degagement"): string {
-  if (type === "sejour" || type === "sejour-cuisine" || type === "entree" || type === "degagement") return "sol-carrelage-60x60";
+  if (type === "sejour" || type === "sejour-cuisine" || type === "entree" || type === "degagement" || type === "salon-reception" || type === "boutique") return "sol-carrelage-60x60";
   if (type === "salle-eau" || type === "wc" || type === "buanderie") return "sol-carrelage-30x30";
   return DEFAUTS.sol;
 }
@@ -89,7 +98,7 @@ function repartirNiveaux(p: ProgrammeNormalise, avertissements: string[]): Piece
   const sde = libres.filter((x) => x.type === "salle-eau");
   const wcs = libres.filter((x) => x.type === "wc");
   for (const x of libres) {
-    if (JOUR.includes(x.type) || x.type === "buanderie" || x.type === "cellier") niveaux[0].push(x);
+    if (JOUR.includes(x.type) || x.type === "buanderie" || x.type === "cellier" || x.type === "magasin") niveaux[0].push(x);
   }
   // chambres : réparties sur les étages, du bas vers le haut
   const parEtage = Math.ceil(chambres.length / Math.max(1, N));
@@ -273,6 +282,9 @@ const FENETRES: Partial<Record<TypePiece, string[][]>> = {
   bureau: [["fenetre-battante-2v-120", "fenetre-battante-1v-80"]],
   "salle-eau": [["fenetre-soufflet-60", "fenetre-fixe-60"]],
   buanderie: [["fenetre-soufflet-60"]],
+  "salon-reception": [["fenetre-battante-2v-140", "fenetre-battante-2v-120"], ["fenetre-battante-2v-120", "fenetre-battante-1v-80"]],
+  boutique: [["baie-vitree-240", "fenetre-battante-2v-140", "fenetre-battante-2v-120"]],
+  magasin: [["claustra-beton-60"]],
 };
 
 // ---------------------------------------------------------------------------
@@ -409,7 +421,7 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
     const sud: Salle[] = [];
     const nord: Salle[] = [];
     // l'entrée va au nord, contre la cage d'escalier (hall) : le séjour garde toute la façade sud
-    const jour = salles.filter((s) => JOUR.includes(s.type) && s.type !== "entree").sort((a, b) => (a.type === "cuisine" ? 2 : 1) - (b.type === "cuisine" ? 2 : 1));
+    const jour = salles.filter((s) => JOUR.includes(s.type) && s.type !== "entree").sort((a, b) => (RANG_SUD[a.type] ?? 1) - (RANG_SUD[b.type] ?? 1));
     sud.push(...jour);
     nord.push(...salles.filter((s) => s.type === "entree"));
     nord.push(...salles.filter((s) => EAU.includes(s.type)).sort((a, b) => EAU.indexOf(a.type) - EAU.indexOf(b.type)));
@@ -476,7 +488,7 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
   const cage: Rect = cfg.cageEst ? { x0: r2(W - cw), x1: W, y0: yN0, y1: D } : { x0: 0, x1: cw, y0: yN0, y1: D };
 
   /** Largeur au-delà de laquelle une pièce dépasserait sa surface de référence maximale */
-  const largeurMax = (x: Salle, D: number) => Math.max(COTE_MIN[x.type], (x.nom === "Pièce polyvalente" ? 1e9 : surfaceMaxRef(x.type)) / D);
+  const largeurMax = (x: Salle, D: number) => Math.max(COTE_MIN[x.type], (surfaceMaxRef(x.type) * ((x as Salle & { agrandir?: number }).agrandir ?? 1)) / D);
   /**
    * Répartit des pièces sur [x0, x1] (profondeur D) : largeur ∝ surface, au moins le côté minimal.
    * La place en trop va d'abord aux pièces encore sous leur surface maximale de référence.
@@ -502,11 +514,14 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
         if (ps <= 0) break;
         w = w.map((x, i) => (libres[i] ? Math.min(maxi[i], x + (reste * poids[i] * x) / ps) : x));
       }
-      // tout le monde au maximum et encore de la place (pas de pièce polyvalente possible) : on répartit quand même
+      // tout le monde au maximum et encore de la place : les pièces principales (séjour, cuisine, chambres…)
+      // grandissent encore ; jamais un WC ou une salle d'eau quand une pièce principale peut la prendre
       const reste = L - somme(w);
       if (reste > 1e-3) {
-        const ps = somme(poids.map((q, i) => q * w[i]));
-        w = w.map((x, i) => x + (reste * poids[i] * x) / ps);
+        const principales = salles.map((s) => PRINCIPALES.includes(s.type));
+        const pf = principales.some(Boolean) ? poids.map((q, i) => (principales[i] ? q : 0)) : poids;
+        const ps = somme(pf.map((q, i) => q * w[i]));
+        w = w.map((x, i) => x + (reste * pf[i] * x) / ps);
       }
     }
     let x = x0;
@@ -540,20 +555,45 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
     const { sud, nord } = bandes[i];
     const niveauId = idsNiveaux[i];
     const prefixe = `n${i}-`;
-    // bande sud (avec l'aile du plan en L sur la dernière pièce, côté opposé à la cage)
-    // Place en trop : les pièces grandissent jusqu'à leur surface de référence maximale ; s'il reste au moins
-    // une pièce de 7 m², on ajoute une « pièce polyvalente » (bureau, chambre d'amis…) plutôt que d'étirer un
-    // WC ou une salle d'eau (essai en ligne du 19/12/2026 : « WC 30,9 m² » au RDC d'un R+1).
-    const polyvalente = (bande: Salle[], L: number, D: number, cote: "sud" | "nord") => {
-      const place = L - somme(bande.map((s) => largeurMax(s, D)));
-      if (place * D < 7 || place < 2.4) return;
-      const poly = { id: `${prefixe}polyvalente-${cote}`, nom: "Pièce polyvalente", type: "bureau", cible: r2(place * D), min: 7, meubles: p.meuble ? ["bureau", "chaise"] : [], niveau: i, rect: { x0: 0, x1: 0, y0: 0, y1: 0 } } as Salle;
-      // à côté des pièces de vie ou des chambres, loin de la cage
-      bande.push(poly);
-      avertissements.push(`${niveaux[i].nom} : il reste de la place dans la bande ${cote} (${p.cible ? "surface demandée" : "emprise commune à tous les niveaux"}), pièce polyvalente d'environ ${Math.round(place * D)} m² ajoutée plutôt que d'agrandir les pièces de service.`);
+    // V1.9 — PLACE EN TROP : plus de « pièce polyvalente » non demandée. Dans l'ordre :
+    //   1. le séjour (et le salon) s'agrandit, 2. puis la cuisine, 3. puis un magasin (réserve) de 6 m² au plus,
+    //   4. puis les chambres ; ce qui reste va encore aux pièces principales (jamais aux WC ni aux salles d'eau).
+    //   La surface totale reste visée par le recalage de l'emprise (tolérance −5 % / +10 %) : quand la place vient
+    //   de l'emprise commune à tous les niveaux, l'emprise ne peut pas être réduite sans déborder à l'autre niveau.
+    const redistribuer = (bande: Salle[], L: number, D: number, cote: "sud" | "nord") => {
+      const place = () => L - somme(bande.map((s) => largeurMax(s, D)));
+      if (place() * D < 1) return;
+      const agrandir = (types: TypePiece[], facteur: number) => {
+        for (const s of bande) if (types.includes(s.type)) (s as Salle & { agrandir?: number }).agrandir = facteur;
+      };
+      agrandir(["sejour", "sejour-cuisine", "salon-reception"], 1.6);
+      if (place() * D < 1) return;
+      agrandir(["cuisine"], 1.6);
+      if (place() * D < 1) return;
+      const pl = place();
+      // un seul magasin par niveau (demandé ou ajouté)
+      if (![...sud, ...nord].some((s) => s.type === "magasin" || (s.type === "cellier" && bande.includes(s))) && pl >= COTE_MIN.magasin && pl * D >= 3) {
+        const cibleM = r2(Math.min(6, pl * D));
+        // 6 m² au plus : ce n'est pas une pièce polyvalente déguisée
+        bande.push({ id: `${prefixe}magasin-${cote}`, nom: "Magasin", type: "magasin", cible: cibleM, min: 3, meubles: [], niveau: i, rect: { x0: 0, x1: 0, y0: 0, y1: 0 }, agrandir: 6 / surfaceMaxRef("magasin") } as Salle);
+        const grandi = bande.some((s) => ["sejour", "sejour-cuisine", "salon-reception", "cuisine"].includes(s.type));
+        avertissements.push(`${niveaux[i].nom} : place disponible dans la bande ${cote}${grandi ? ", séjour et cuisine agrandis" : ""}, magasin (réserve) ajouté plutôt qu'une pièce non demandée.`);
+        if (place() * D < 1) return;
+      }
+      agrandir(["chambre", "bureau"], 1.4);
+      // une boutique prend le reste de sa bande (local commercial plus grand plutôt qu'une pièce vide)
+      agrandir(["boutique"], 3);
     };
-    polyvalente(sud, aile && sud.length >= 2 ? W - largeurAile : W, Ds, "sud");
-    polyvalente(nord, W - cw, Dn, "nord");
+    // bande nord sans pièce principale (entrée, WC…) alors qu'il y reste de la place : la cuisine passe au nord
+    // (côté service, comme souvent au Bénin) et le séjour garde toute la façade sud
+    const placeNord = W - cw - somme(nord.map((s) => largeurMax(s, Dn)));
+    const cuisineSud = sud.find((s) => s.type === "cuisine");
+    if (placeNord * Dn >= 6 && cuisineSud && !nord.some((s) => PRINCIPALES.includes(s.type)) && sud.length >= 2 && placeNord >= COTE_MIN.cuisine) {
+      sud.splice(sud.indexOf(cuisineSud), 1);
+      nord.push(cuisineSud);
+    }
+    redistribuer(sud, aile && sud.length >= 2 ? W - largeurAile : W, Ds, "sud");
+    redistribuer(nord, W - cw, Dn, "nord");
     const ordreSud = cfg.inverser ? [...sud].reverse() : sud;
     if (aile && ordreSud.length >= 2) {
       // plan en L : l'aile (même largeur à tous les niveaux) prolonge la pièce du bout vers le sud
@@ -606,8 +646,17 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
     // portes : entrée (RDC), puis de proche en proche depuis le dégagement / la pièce d'accueil
     const INT = ["porte-battante-83", "porte-battante-73"];
     const relies = new Set<string>([degagement.id]);
+    // V1.9 : boutique autonome, ouverte sur la rue par sa propre porte (aucune porte vers le logement)
+    const autonomes = new Set<string>();
+    for (const b of ordreSud.filter((s) => s.type === "boutique")) {
+      const fb = plan.facades.filter((x) => x.local === b.id).sort((x, y) => Number(estSud(y.mur)) - Number(estSud(x.mur)) || y.span[1] - y.span[0] - (x.span[1] - x.span[0]))[0];
+      if (fb && ajouterOuverture(local, "portes", fb.mur, fb.span, ["porte-entree-vitree-90", "porte-entree-pleine-90"], fb.span[0] + Math.min(1.0, (fb.span[1] - fb.span[0]) / 4), he, prefixe)) {
+        relies.add(b.id);
+        autonomes.add(b.id);
+      }
+    }
     if (i === 0) {
-      const hub = [...ordreNord, ...ordreSud].find((s) => s.type === "entree") ?? ordreSud.find((s) => s.type.startsWith("sejour")) ?? ordreSud[0];
+      const hub = [...ordreNord, ...ordreSud].find((s) => s.type === "entree") ?? ordreSud.find((s) => s.type.startsWith("sejour")) ?? ordreSud.find((s) => s.type !== "boutique") ?? ordreNord[0];
       const f = plan.facades.find((x) => x.local === hub.id && Math.abs(x.mur.debut.y - x.mur.fin.y) < 1e-6 && x.mur.debut.y <= hub.rect.y0 + 1e-6);
       const fa = f ?? plan.facades.find((x) => x.local === hub.id);
       if (fa) ajouterOuverture(local, "portes", fa.mur, fa.span, ["porte-entree-pleine-90", "porte-entree-pleine-100"], hub.type === "entree" ? "centre" : fa.span[0] + Math.min(1.2, (fa.span[1] - fa.span[0]) / 3), he, prefixe);
@@ -618,7 +667,7 @@ function construireEtages(p: ProgrammeNormalise, cfg: ConfigEtages, options: Opt
       for (const l of locaux) {
         if (relies.has(l.id)) continue;
         const candidats = plan.cloisons
-          .filter((c) => (c.a === l.id && relies.has(c.b)) || (c.b === l.id && relies.has(c.a)))
+          .filter((c) => (c.a === l.id && relies.has(c.b) && !autonomes.has(c.b)) || (c.b === l.id && relies.has(c.a) && !autonomes.has(c.a)))
           .map((c) => ({ c, autre: c.a === l.id ? c.b : c.a }))
           .sort((x, y) => score(typeDe(y.autre), l.type) - score(typeDe(x.autre), l.type));
         for (const { c } of candidats) {
@@ -725,7 +774,7 @@ function raccourcirCouloir(sud: Salle[], nord: Salle[], cfg: ConfigEtages, W: nu
   const regle = (x: Salle, largeur: number, D: number) => {
     const [mi, ma] = surfacesReference(x.type);
     const aire = largeur * D;
-    return largeur >= COTE_MIN[x.type] - 1e-6 && aire >= mi * 0.95 && (x.nom === "Pièce polyvalente" || aire <= ma * 1.3);
+    return largeur >= COTE_MIN[x.type] - 1e-6 && aire >= mi * 0.95 && aire <= ma * 1.3 * ((x as Salle & { agrandir?: number }).agrandir ?? 1);
   };
   /** Déplace la limite (repère cage) entre une pièce et sa voisine côté cage ; false si une règle serait violée */
   const deplacer = (l: Salle[], x: Salle, nouvelle: number, D: number): boolean => {
@@ -893,6 +942,13 @@ export function finaliserV2(projet: Projet, p: ProgrammeNormalise, avertissement
       }
     }
   }
+  // V1.9 : annexes (varangue, cuisine extérieure, guérite, citerne…), puis adaptation au climat chaud et humide
+  if (p.annexes?.length) {
+    const a = placerAnnexes(res, p.annexes, { varangue: p.varangue });
+    res = a.projet;
+    avertissements.push(...a.avertissements);
+  }
+  res = adapterAuClimat(res).projet;
   if (p.eclairage) res = placerEclairage(res).projet;
   return res;
 }

@@ -14,6 +14,9 @@
  * meubles vus de dessus, objets en hauteur (luminaires...) en pointillés.
  */
 
+import { niveauRDC } from "../niveaux";
+import { piecesDeChaqueCote } from "../verification/outils";
+import { dessinerAnnexes2D, dessinerParesSoleil2D } from "../climat/vue2d";
 import type { Mur, Point, Projet } from "../modele/schema";
 import {
   centrePolygone,
@@ -216,6 +219,18 @@ export function dessinerPlan(projet: Projet, tailleTexte = 0.28, pal: PalettePla
 
   // 6 bis. Éléments V2 : trémies, rampes, escaliers, garde-corps, flèches de pente, luminaires
   parties.push(dessinerV2(projet, complet, niveauId, tailleTexte, pal, { textesEscaliers: !parCotation.escaliers, pentes: !parCotation.pentes }));
+
+  // 6 ter. V1.9 : annexes extérieures (au rez-de-chaussée) et protections solaires des fenêtres
+  if (complet.annexes?.length && niveauId === niveauRDC(complet).id) parties.push(dessinerAnnexes2D(complet, tailleTexte, { fond: pal.fond, traits: pal.traits, texte: pal.texte, police: POLICE, epaisseur: ep }));
+  if (projet.fenetres.some((f) => f.pareSoleil))
+    parties.push(
+      dessinerParesSoleil2D(projet, niveauId, { fond: pal.fond, traits: pal.traits, texte: pal.texte, police: POLICE, epaisseur: ep }, (murId, pos) => {
+        const mur = projet.murs.find((m) => m.id === murId);
+        if (!mur) return 0;
+        const c = piecesDeChaqueCote(projet, mur, pos);
+        return c.gauche && !c.droite ? -1 : c.droite && !c.gauche ? 1 : 0;
+      }),
+    );
 
   // 7. Noms et surfaces des pièces (avec un halo pour rester lisibles sur les meubles)
   for (const piece of projet.pieces) {

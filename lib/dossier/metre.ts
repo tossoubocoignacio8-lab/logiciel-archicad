@@ -10,6 +10,9 @@
  * (ou le prix modifié dans le projet : projet.dossier.prix[code]).
  */
 
+import { modeleAnnexe, nomAnnexe, quantiteAnnexe } from "../climat/annexes";
+import { reglagesToiture } from "../toitures";
+import { regles } from "../regles";
 import prixJSON from "../../catalogue/prix.json";
 import { bordereau, etatPrix, SOURCE_EXEMPLE, type EtatPrix, type SourcePrix } from "../prix";
 import { longueurMur, ouverturesDuMur, surfacePolygone } from "../modele/geometrie";
@@ -233,6 +236,10 @@ export function calculerMetre(a: Analyse, st: Structure, toit: GeoToiture, elec:
     L("Toiture", "TO-FAITIERE", faitieres, "faîtage et arêtiers");
     L("Toiture", "TO-GOUTT", toit.gouttieres.reduce((s, g) => s + Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y), 0), "le long des égouts");
     L("Toiture", "TO-PLAFOND", surfaces.parNiveau[0]?.pieces.reduce((s, p) => s + p.sdp, 0) ?? 0, "sous la toiture, dans toutes les pièces");
+    // V1.9 : confort sous la tôle (isolation et ventilation des combles)
+    const rt = reglagesToiture(projet);
+    if (rt.isolation) L("Toiture", "TO-ISOL", toit.surfaceProjetee, "sur le faux plafond, sous la tôle");
+    if (rt.ventilationCombles) L("Toiture", "TO-VENTIL", Math.max(2, Math.ceil(toit.surfaceProjetee / 25)), "1 grille ou chatière pour 25 m² environ, en vis-à-vis");
   }
   L("Toiture", "TO-DESC", toit.descentes.length * (toit.zEgout + 0.2), `${toit.descentes.length} descente(s)`);
 
@@ -351,6 +358,27 @@ export function calculerMetre(a: Analyse, st: Structure, toit: GeoToiture, elec:
   L("Revêtements", "FI-PLINTHE", plinthes, "pièces sèches");
   L("Peinture", "FI-PEINT-INT", Math.max(0, enduitInt - faience) + plafonds, "murs (hors faïence) et plafonds");
   L("Peinture", "FI-PEINT-EXT", enduitExt, "façades");
+
+  // ---------------- V1.9 : climat (protections solaires, claustras, trottoir) et annexes
+  let brise = 0, auvent = 0, claustra = 0;
+  for (const fe of projet.fenetres) {
+    const t = typeFenetre(fe.typeId);
+    if (t?.fonctionnement === "claustra") claustra += fe.largeur * fe.hauteur;
+    if (fe.pareSoleil === "brise-soleil") brise += (fe.largeur + 0.1) * (fe.hauteur + 0.25);
+    else if (fe.pareSoleil === "auvent") auvent += fe.largeur + 0.3;
+    else if (fe.pareSoleil === "claustra") claustra += (fe.largeur + 0.1) * (fe.hauteur + 0.1);
+  }
+  L("Menuiseries", "ME-BRISE", brise, "devant les fenêtres Est et Ouest");
+  L("Menuiseries", "ME-AUVENT", auvent, "au-dessus des fenêtres, largeur + 30 cm");
+  L("Maçonnerie", "GO-CLAUSTRA", claustra, "ouvertures de ventilation et protections en claustras");
+  if (projet.climat?.trottoir !== false && murs0.length) {
+    const lt = regles(projet).climat.largeurTrottoir;
+    L("Maçonnerie", "GO-TROTTOIR", (perimetre + 4 * lt) * lt, `périmètre × ${f(lt)} m, pente ${regles(projet).climat.penteTrottoir} % vers l'extérieur`);
+  }
+  for (const an of projet.annexes ?? []) {
+    const mo = modeleAnnexe(an.type);
+    L("Aménagements extérieurs", mo.prix, quantiteAnnexe(an), mo.metre === "surface" ? `${f(an.largeur)} × ${f(an.profondeur)} m` : mo.metre === "volume" ? "volume utile" : "forfait", nomAnnexe(an));
+  }
 
   // ---------------- Aménagements extérieurs (V1.8 : projet sur une parcelle)
   if (surParcelle(projet)) for (const x of quantitesExterieurs(projet)) L("Aménagements extérieurs", x.code, x.quantite, x.detail, x.designation, x.unite);

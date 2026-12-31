@@ -1,4 +1,4 @@
-# Ossature — atelier d'architecture piloté par l'IA (version 2)
+# Ossature — atelier d'architecture piloté par l'IA (version 2 — 1.9)
 
 **Ossature** est un logiciel d'architecture en ligne. On y conçoit un bâtiment
 en 2D et en 3D, **à la main** ou **en le décrivant à l'IA**, qui est le moteur
@@ -631,6 +631,55 @@ volumes voisins simplifiés. Le dossier (onglet Dossier) construit le **plan de 
 plus proches, diagonale de contrôle) ; la planche « Normes, hypothèses et limites » reprend les règles d'implantation
 utilisées et leur provenance. Captures : `docs/essais/v1.8-*.png`.
 
+### Conception adaptée au Bénin et au climat tropical (nouveau en 1.9)
+
+Ossature conçoit désormais pour un **climat chaud et humide**. Les règles sont dans
+`catalogue/regles-construction.json` (groupe `climat`) et se modifient dans le panneau **Niveaux › Règles** ; ce sont des
+**valeurs par défaut — à vérifier** selon la ville et le site, aucune n'est officielle :
+vents dominants du **Sud-Ouest** (225°), débord de toiture **80 cm**, sol fini **20 cm** au-dessus du terrain, baies de
+**1,20 m** au plus à l'Est et à l'Ouest, **25 %** au plus des vitrages à l'Est et à l'Ouest, trottoir périphérique de
+80 cm en pente de 2 %, averse de calcul de 150 mm/h, 1 cm² de descente par m² de toiture, faux plafond, isolation et
+ventilation des combles sous la tôle.
+
+- **Climat du projet** (panneau Niveaux › Climat) : ville (Porto-Novo par défaut ; Cotonou, Abomey-Calavi, Ouidah,
+  Lokossa, Abomey, Bohicon, Parakou, Djougou, Natitingou, Kandi, Malanville — liste dans `catalogue/villes.json`),
+  direction des vents dominants, trottoir. La liste des espaces extérieurs du projet s'y trouve aussi (✕ pour en retirer un).
+- **Ventilation traversante** : le générateur ouvre les pièces principales sur deux façades opposées (ou en angle),
+  dans l'axe des vents quand c'est possible ; sinon une **porte à imposte** et un **claustra** sur le dégagement
+  font circuler l'air. Le rapport dit, pièce par pièce, « ventilation traversante : oui / non ».
+- **Protection solaire** : près de l'équateur le soleil de midi est presque vertical (le débord protège) ; ce sont les
+  soleils bas du matin et du soir qui frappent l'Est et l'Ouest. Les baies y sont réduites et reçoivent un
+  **brise-soleil** ; les fenêtres Nord et Sud un **auvent** ; une **varangue** devant une façade la protège aussi.
+- **Pluie** : débord de 80 cm, gouttières, descentes dimensionnées (diamètre conseillé affiché), sol surélevé,
+  trottoir en pente autour de la maison.
+- **Toiture en tôle** : faux plafond, isolation et ventilation des combles proposés par défaut (et comptés au métré).
+- **Score « Confort climatique »** sur 100 (ventilation 40, protection solaire 35, pluie 25), expliqué dans le rapport
+  de vérification, avec des conseils d'amélioration. Trois contrôles s'ajoutent (ventilation, protection solaire, pluie) :
+  ce sont des conseils, jamais des erreurs bloquantes.
+- **Étude d'ensoleillement** (3D › Soleil) : boutons Équinoxe / Solstice de juin / Solstice de décembre, heures types
+  (8 h à 17 h 30), choix de la ville, et tableau des heures de soleil direct par façade (dont soleil bas).
+
+**Pièces et espaces courants au Bénin** (tous optionnels, compris dans le texte, le texte explicite reste prioritaire —
+« sans véranda » est respecté) : varangue ou véranda, cuisine extérieure (« cuisine dehors »), aire de lavage et de
+séchage, magasin (réserve), buanderie, **salon de réception** séparé du séjour, douche et WC visiteurs ou extérieurs,
+logement de gardien, **guérite**, **boutique** sur la rue (au rez-de-chaussée, avec sa propre porte sur la rue ; avec
+« logement à l'étage », le logement monte au R+1), citerne, château d'eau, forage, groupe électrogène, panneaux
+solaires. Les espaces extérieurs (`catalogue/annexes.json`) sont dessinés en 2D et en 3D, comptés au métré, et se
+trouvent dans la bibliothèque (onglet **Extérieurs**) : glissez-les sur le plan, puis glissez-les pour les ajuster.
+Placement automatique : varangue devant le séjour (côté jardin ou côté voie si demandé), cuisine extérieure et aire de
+lavage côté service, guérite près du portail en limite de voie, équipements au fond de la parcelle.
+Dans la bibliothèque, le filtre **☀ Adapté au climat** met en avant les BTC, les claustras béton, les enduits clairs à
+la chaux et les portes à imposte.
+
+**Fin des pièces polyvalentes non demandées** : s'il reste de la place, le générateur agrandit d'abord le séjour, puis
+la cuisine, puis ajoute un magasin d'environ 6 m² (un seul par niveau) ; un bureau ou une « pièce polyvalente » n'est
+dessiné que si la demande le cite. La surface reste dans la tolérance (−5 % à +10 %).
+
+**Sur une parcelle**, en orientation « auto », le séjour regarde de préférence le Nord ou le Sud (celui qui reçoit les
+vents dominants) ; une boutique place la façade de jour côté rue. Si la forme de la parcelle impose des façades
+principales à l'Est et à l'Ouest, un avertissement le dit et les fenêtres y sont réduites et protégées.
+Captures : `docs/essais/v1.9-*.png`.
+
 ### Étages, escaliers, toitures et éclairage (nouveau en V2)
 
 **Les niveaux.** Le panneau **Niveau** en haut du plan 2D (toujours visible) permet de changer d'étage,
@@ -1121,6 +1170,13 @@ navigateur (`e2e.cjs`, nécessite Playwright) : il vérifie aussi les règles, l
 guides, la saisie d'une longueur de mur, l'export PDF, les outils 3D, la visite, le nombre d'images par
 seconde en qualité Basse, et l'onglet **Dossier** (génération, perspectives, déplacement d'étiquette, exports
 PDF / DXF / XLSX / IFC, toit-terrasse, notice rédigée par l'IA simulée). Les instructions sont en tête de chaque fichier.
+
+La V1.9 ajoute `tests/climat.ts` : règles et villes, ensoleillement, lecture du texte (véranda, cuisine dehors,
+boutique sur la rue, « sans véranda »), les trois demandes types (« plain-pied 4 chambres avec véranda, cuisine
+extérieure et magasin », sans parcelle et sur une parcelle de 20 × 25 m ; « R+1 avec boutique au rez-de-chaussée sur la
+rue et logement à l'étage » ; « maison 3 chambres avec salon de réception et guérite ») : éléments présents, ventilation
+traversante dans les chambres et le séjour, peu d'ouvertures à l'Est et à l'Ouest, débords, descentes, aucune pièce
+polyvalente, surface dans la tolérance, aucune erreur ; et le R+1 de 120 m² à 3 chambres sans pièce polyvalente.
 
 La V1.8 ajoute `tests/parcelle.ts` : saisie (rectangle, côtés et angles, bornes, DXF), zone constructible, puis six
 parcelles types — 20 × 25 m (500 m²), 15 × 20 m (300 m²), parcelle d'angle avec deux voies et un arbre gardé, trapèze

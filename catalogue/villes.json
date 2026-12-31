@@ -1,0 +1,18 @@
+{
+  "$commentaire": "V1.9 — VILLES (liste modifiable : ajoutez une ligne pour une autre ville). Coordonnées approximatives (centre-ville). « zone » et « climat » sont des indications générales, pas des données météorologiques officielles : à vérifier. Les vents dominants et l'intensité des pluies se règlent dans l'onglet Climat (règles « climat.* »).",
+  "defaut": "porto-novo",
+  "villes": [
+    { "id": "porto-novo", "nom": "Porto-Novo", "pays": "Bénin", "latitude": 6.4969, "longitude": 2.6289, "fuseau": 1, "zone": "sud", "climat": "chaud et humide (deux saisons des pluies)" },
+    { "id": "cotonou", "nom": "Cotonou", "pays": "Bénin", "latitude": 6.3654, "longitude": 2.4183, "fuseau": 1, "zone": "sud", "climat": "chaud et humide (deux saisons des pluies)" },
+    { "id": "abomey-calavi", "nom": "Abomey-Calavi", "pays": "Bénin", "latitude": 6.4485, "longitude": 2.3557, "fuseau": 1, "zone": "sud", "climat": "chaud et humide (deux saisons des pluies)" },
+    { "id": "ouidah", "nom": "Ouidah", "pays": "Bénin", "latitude": 6.3631, "longitude": 2.0851, "fuseau": 1, "zone": "sud", "climat": "chaud et humide (deux saisons des pluies)" },
+    { "id": "lokossa", "nom": "Lokossa", "pays": "Bénin", "latitude": 6.6387, "longitude": 1.7167, "fuseau": 1, "zone": "sud", "climat": "chaud et humide (deux saisons des pluies)" },
+    { "id": "abomey", "nom": "Abomey", "pays": "Bénin", "latitude": 7.1829, "longitude": 1.9912, "fuseau": 1, "zone": "centre", "climat": "chaud, humide en saison des pluies" },
+    { "id": "bohicon", "nom": "Bohicon", "pays": "Bénin", "latitude": 7.1782, "longitude": 2.0667, "fuseau": 1, "zone": "centre", "climat": "chaud, humide en saison des pluies" },
+    { "id": "parakou", "nom": "Parakou", "pays": "Bénin", "latitude": 9.3372, "longitude": 2.6303, "fuseau": 1, "zone": "nord", "climat": "tropical, une saison des pluies, harmattan en saison sèche" },
+    { "id": "djougou", "nom": "Djougou", "pays": "Bénin", "latitude": 9.7085, "longitude": 1.6660, "fuseau": 1, "zone": "nord", "climat": "tropical, une saison des pluies, harmattan en saison sèche" },
+    { "id": "natitingou", "nom": "Natitingou", "pays": "Bénin", "latitude": 10.3042, "longitude": 1.3796, "fuseau": 1, "zone": "nord", "climat": "tropical, une saison des pluies, harmattan en saison sèche" },
+    { "id": "kandi", "nom": "Kandi", "pays": "Bénin", "latitude": 11.1342, "longitude": 2.9386, "fuseau": 1, "zone": "nord", "climat": "tropical sec, une saison des pluies, harmattan en saison sèche" },
+    { "id": "malanville", "nom": "Malanville", "pays": "Bénin", "latitude": 11.8619, "longitude": 3.3862, "fuseau": 1, "zone": "nord", "climat": "tropical sec, une saison des pluies, harmattan en saison sèche" }
+  ]
+}

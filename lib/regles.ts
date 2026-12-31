@@ -111,6 +111,24 @@ const ReglesSchema = z.object({
     margeArbre: N, // distance entre le bâtiment et la couronne d'un arbre gardé
     margeExistant: N, // distance entre le bâtiment et une construction existante gardée
   }),
+  // V1.9 : climat chaud et humide (valeurs par défaut — à vérifier)
+  climat: z.object({
+    ventsDominants: N, // azimut D'OÙ vient le vent (°, 0 = nord, sens horaire) : 225 = Sud-Ouest
+    debordToiture: N, // m
+    surelevationSol: N, // m (sol fini au-dessus du terrain)
+    largeurMaxBaieEstOuest: N, // m
+    partOuverturesEstOuestMax: N, // % des surfaces vitrées
+    largeurTrottoir: N, // m (trottoir périphérique)
+    penteTrottoir: N, // %
+    intensitePluie: N, // mm/h (averse de calcul)
+    sectionDescenteParM2: N, // cm² de descente par m² de toiture en plan
+    surfaceToitureParDescente: N, // m² de toiture en plan par descente
+    fauxPlafondSousTole: N, // 1 = proposé par défaut
+    isolationSousTole: N,
+    ventilationCombles: N,
+    profondeurVarangue: N, // m
+    profondeurAuvent: N, // m
+  }),
 });
 export type Regles = z.infer<typeof ReglesSchema>;
 
@@ -138,6 +156,26 @@ export const REGLES_IMPLANTATION: { cle: string; nom: string; unite: string }[] 
   { cle: "implantation.puisardPuits", nom: "Puisard : distance à un puits", unite: "m" },
   { cle: "implantation.vidangeMax", nom: "Fosse : distance maximale à la voie (vidange)", unite: "m" },
 ];
+
+/** V1.9 — règles climatiques modifiables (onglet Climat) */
+export const REGLES_CLIMAT: { cle: string; nom: string; unite: string }[] = [
+  { cle: "climat.ventsDominants", nom: "Direction d'où viennent les vents dominants (0 = nord, 90 = est, 180 = sud, 270 = ouest)", unite: "°" },
+  { cle: "climat.debordToiture", nom: "Débord de toiture", unite: "m" },
+  { cle: "climat.surelevationSol", nom: "Sol fini au-dessus du terrain", unite: "m" },
+  { cle: "climat.largeurMaxBaieEstOuest", nom: "Largeur maximale d'une baie à l'Est ou à l'Ouest", unite: "m" },
+  { cle: "climat.partOuverturesEstOuestMax", nom: "Part maximale des surfaces vitrées à l'Est et à l'Ouest", unite: "%" },
+  { cle: "climat.largeurTrottoir", nom: "Largeur du trottoir périphérique", unite: "m" },
+  { cle: "climat.penteTrottoir", nom: "Pente d'évacuation autour de la maison", unite: "%" },
+  { cle: "climat.intensitePluie", nom: "Intensité de l'averse de calcul", unite: "mm/h" },
+  { cle: "climat.sectionDescenteParM2", nom: "Section de descente par m² de toiture", unite: "cm²/m²" },
+  { cle: "climat.surfaceToitureParDescente", nom: "Surface de toiture par descente", unite: "m²" },
+  { cle: "climat.fauxPlafondSousTole", nom: "Faux plafond sous toiture en tôle (1 = oui, 0 = non)", unite: "" },
+  { cle: "climat.isolationSousTole", nom: "Isolation sous toiture en tôle (1 = oui, 0 = non)", unite: "" },
+  { cle: "climat.ventilationCombles", nom: "Ventilation des combles (1 = oui, 0 = non)", unite: "" },
+  { cle: "climat.profondeurVarangue", nom: "Profondeur d'une varangue", unite: "m" },
+  { cle: "climat.profondeurAuvent", nom: "Avancée des auvents au-dessus des fenêtres", unite: "m" },
+];
+export const MENTION_DEFAUT_CLIMAT = "Valeurs par défaut — à vérifier selon la ville, le site et le projet";
 
 /** Libellés des règles modifiables dans l'interface (clé « groupe.nom ») */
 export const REGLES_MODIFIABLES: { cle: string; nom: string; unite: string }[] = [
@@ -177,6 +215,7 @@ export const REGLES_MODIFIABLES: { cle: string; nom: string; unite: string }[] =
   { cle: "surfaces.tolerancePlus", nom: "Surface habitable : écart toléré en plus", unite: "%" },
   { cle: "surfaces.circulationsMax", nom: "Part maximale des circulations", unite: "%" },
   ...REGLES_IMPLANTATION,
+  ...REGLES_CLIMAT,
 ];
 
 export const MENTION_DEFAUT_IMPLANTATION = "Valeurs par défaut — à vérifier auprès de la mairie ou du règlement du lotissement";

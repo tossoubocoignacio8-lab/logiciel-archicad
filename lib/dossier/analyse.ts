@@ -32,14 +32,14 @@ export function typeLocal(nom: string): TypeLocal {
   const n = sansAccent(nom);
   if (/degagement|couloir|circulation|palier/.test(n)) return "degagement";
   if (/garage|parking|abri voiture/.test(n)) return "garage";
-  if (/terrasse|veranda|balcon|loggia|auvent/.test(n)) return "terrasse";
+  if (/terrasse|veranda|varangue|balcon|loggia|auvent/.test(n)) return "terrasse";
   return typeDePiece(nom) ?? "autre";
 }
 
 /** Pièces principales (au sens de l'assainissement et du logement) */
 export const PIECES_PRINCIPALES: TypeLocal[] = ["sejour", "sejour-cuisine", "chambre", "bureau"];
 /** Pièces non comptées dans la surface habitable */
-const NON_HABITABLES: TypeLocal[] = ["garage", "terrasse"];
+const NON_HABITABLES: TypeLocal[] = ["garage", "terrasse", "boutique"];
 
 export type InfoPiece = {
   piece: Piece;

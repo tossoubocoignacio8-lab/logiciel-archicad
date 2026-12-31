@@ -26,6 +26,8 @@ import { migrerProjet, recadrerOuvertures } from "../modele/operations";
 import { genererPlan, NB_VARIANTES, ProgrammeImpossible } from "../generateur/generer";
 import { concevoirSurParcelle, ParcelleTropPetite, resumeParcelle, type VarianteImplantation } from "../parcelle/implanter";
 import { surParcelle } from "../parcelle/controles";
+import { appliquerLogementEtage, elementsDemandes, typeDePiece } from "../generateur/programme";
+import { TYPES_ANNEXE } from "../modele/schema";
 import { ajusterChambres, chambresDemandees, fusionnerCuisineOuverte, normaliserProgramme, programmeDepuisTexte, ProgrammeSchema, TYPES_PIECE, type ProgrammeNormalise } from "../generateur/programme";
 import {
   DEFAUTS,
@@ -98,6 +100,9 @@ RÈGLES :
 - "escalier": {"type": "escalier-demi-tournant"} parmi escalier-droit, escalier-quart-tournant, escalier-deux-quarts, escalier-demi-tournant, escalier-l-palier, escalier-balance, escalier-helicoidal (seulement si des étages).
 - "toiture": {"type": "terrasse|1-pan|2-pans|4-pans|demi-croupe|pyramidale|mansarde|papillon|sheds", "couverture": "tole-bac|tole-ondulee|bac-alu|tuile-terre-cuite|tuile-beton|bardeaux|dalle|vegetalisee", "pente": 30, "accessible": false}. "terrasse": true = toiture-terrasse accessible (garde-corps posés automatiquement).
 - "balcons" : nombre de balcons à l'étage ; "forme": "rectangle" ou "L" ; "eclairage": true pour placer les luminaires ; "penteTerrain" : pente du terrain en %.
+- BÉNIN (climat chaud et humide) : "salon-reception" (salon de réception séparé du séjour familial), "magasin" (réserve), "boutique" (local commercial sur la rue, au RDC, avec sa propre porte), WC ou douche visiteurs ("wc" ou "salle-eau" avec "nom": "WC visiteurs"). Seulement si l'utilisateur les demande.
+- "annexes" (facultatif, hors de la maison) parmi : ${TYPES_ANNEXE.join(", ")} (« véranda » = varangue, « cuisine dehors » = cuisine-exterieure). "varangue": "jardin" ou "voie" si le côté est précisé.
+- N'ajoute JAMAIS de bureau ni de « pièce polyvalente » non demandés : le code agrandit le séjour et la cuisine s'il reste de la place.
 - Pas de coordonnées : le code dessine les niveaux, l'escalier, les garde-corps et la toiture.`;
 
 /** Lit et vérifie le programme renvoyé par l'IA (erreur = fournisseur suivant) */
@@ -128,6 +133,24 @@ export function validerProgramme(texte: string, demande = ""): { programme: Prog
     } else {
       delete d.surfaceHabitable;
       delete d.surfaceParNiveau;
+    }
+    // V1.9 : espaces demandés dans le texte (véranda, boutique, salon de réception, guérite…) : le texte prime
+    const el = elementsDemandes(demande);
+    for (const x of el.pieces) {
+      const deja = d.pieces.some((y) => typeDePiece(y.type) === x.type && (!x.nom || (y.nom ?? "").toLowerCase().includes("visiteur")));
+      if (!deja) {
+        d.pieces.push({ ...x });
+        ajustes.push(`${x.nom ?? x.type.replace("-", " ")} ajouté(e) comme demandé`);
+      }
+    }
+    if (el.annexes.length) d.annexes = [...new Set([...(d.annexes ?? []), ...el.annexes])];
+    if (el.varangue) d.varangue = el.varangue;
+    if (el.logementEtage && (d.niveaux ?? t.niveaux ?? 0) > 0) appliquerLogementEtage(d.pieces);
+    // bureau ou « pièce polyvalente » que la demande ne cite pas : retiré (la place va au séjour et à la cuisine)
+    if (!/bureau|polyvalent|etude|bibliotheque|chambre d.amis|salle de travail/.test(demande.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase())) {
+      const avant = d.pieces.length;
+      d.pieces = d.pieces.filter((x) => typeDePiece(x.type) !== "bureau" && !/polyvalent/i.test(x.nom ?? ""));
+      if (d.pieces.length < avant) ajustes.push("bureau non demandé retiré");
     }
     // nombre de chambres écrit dans la demande (« T3 » = 2 chambres, « 4 chambres ») : imposé au programme
     const voulu = chambresDemandees(demande);

@@ -6,6 +6,8 @@
  * « annuler / rétablir » très simple : on garde les anciennes versions.
  */
 
+import { creerAnnexe, nomAnnexe } from "../climat/annexes";
+import type { TypeAnnexe } from "./schema";
 import type { Cote, Famille, ModeCote, Mobilier, Mur, Ouverture, Point, Projet, Selection, Texte } from "./schema";
 import {
   arrondi,
@@ -537,6 +539,12 @@ export function deposer(projet: Projet, catalogueId: string, point: Point, toler
     const t = typeEscalier(catalogueId);
     const e = { id: nouvelId("esc"), niveauId: niveauCourant(projet).id, catalogueId, x: p.x, y: p.y, rotation: 0, largeur: t.largeur, sens: "gauche" as const, materiau: t.materiau, mainCourante: "droite" as const, exterieur: /exterieur|secours/.test(catalogueId) || undefined };
     return { projet: { ...projet, escaliers: [...projet.escaliers, e] }, selection: { famille: "escaliers", id: e.id }, message: `${t.nom} posé (le départ est au point choisi, la trémie est créée au niveau du dessus).` };
+  }
+  // V1.9 : espace ou équipement extérieur (varangue, citerne…) posé au point choisi, au rez-de-chaussée
+  if (genre === "annexes") {
+    const type = catalogueId.replace(/^annexe-/, "") as TypeAnnexe;
+    const a = creerAnnexe(type, p.x, p.y, { id: nouvelId("annexe") });
+    return { projet: { ...projet, annexes: [...(projet.annexes ?? []), a] }, selection: null, message: `${nomAnnexe(a)} posé(e) : glissez-le pour l'ajuster ; il figure au métré (supprimer : panneau Niveaux › Climat).` };
   }
   if (genre === "eclairage") {
     const t = typeLuminaire(catalogueId);

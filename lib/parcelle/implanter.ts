@@ -16,6 +16,9 @@
  * vérifiées (réduire la surface, ajouter un niveau, construire en limite si c'est autorisé).
  */
 
+import { bilanSoleil } from "../climat";
+import { adapterAuClimat } from "../climat/adapter";
+import { placerAnnexes } from "../climat/placer";
 import type { Amenagement, Point, Projet, Terrain } from "../modele/schema";
 import { TerrainSchema } from "../modele/schema";
 import { genererPlan, ProgrammeImpossible, type ResultatPlan } from "../generateur/generer";
@@ -415,10 +418,19 @@ export function coteDuPlan(azimut: number, nordPlan: number): Orientation {
 const AZIMUTS: Record<"nord" | "sud" | "est" | "ouest", number> = { nord: 0, est: 90, sud: 180, ouest: 270 };
 
 /** Façades possibles pour le séjour, dans l'ordre de préférence (jamais à l'opposé de la voie : l'entrée doit lui faire face) */
-export function facadesSejour(t: Terrain, pp: ParcellePlan, entree: Orientation): { cote: Orientation; raison: string }[] {
+export function facadesSejour(t: Terrain, pp: ParcellePlan, entree: Orientation, o: { vents?: number; boutique?: boolean } = {}): { cote: Orientation; raison: string }[] {
   const pref = t.orientationSejour;
-  const ordre: ("nord" | "sud" | "est" | "ouest")[] = pref === "auto" ? ["nord", "sud", "est", "ouest"] : [pref, ...(["nord", "sud", "est", "ouest"] as const).filter((x) => x !== pref)];
+  // V1.9 (climat chaud et humide) : en « auto », les façades Nord et Sud d'abord (soleil haut, facile à protéger),
+  // celle qui reçoit les vents dominants en premier ; l'Est et l'Ouest (soleil bas) en dernier
+  const ecart = (a: number) => Math.abs((((a - (o.vents ?? 0)) % 360) + 540) % 360 - 180);
+  const auto: ("nord" | "sud" | "est" | "ouest")[] = o.vents === undefined ? ["nord", "sud", "est", "ouest"] : ecart(AZIMUTS.sud) <= ecart(AZIMUTS.nord) ? ["sud", "nord", "est", "ouest"] : ["nord", "sud", "est", "ouest"];
+  const ordre: ("nord" | "sud" | "est" | "ouest")[] = pref === "auto" ? auto : [pref, ...(["nord", "sud", "est", "ouest"] as const).filter((x) => x !== pref)];
   const res: { cote: Orientation; raison: string }[] = [];
+  // une boutique demandée ouvre sur la rue : la façade de jour (boutique, séjour) est côté voie
+  if (o.boutique) {
+    const r = (["nord", "sud", "est", "ouest"] as const).find((x) => coteDuPlan(AZIMUTS[x], pp.nordPlan) === entree) ?? "sud";
+    res.push({ cote: entree, raison: pref === "auto" ? r : pref });
+  }
   for (const o of ordre) {
     const c = coteDuPlan(AZIMUTS[o], pp.nordPlan);
     if (c === OPPOSE[entree] || res.some((x) => x.cote === c)) continue;
@@ -454,7 +466,7 @@ function concevoirSansSolutions(programme: ProgrammeNormalise, base: Pick<Projet
   }
   const empriseMax = (R.cesMax / 100) * pp.surface;
   const entree = coteVoiePlan(pp);
-  const facades = facadesSejour(t, pp, entree);
+  const facades = facadesSejour(t, pp, entree, { vents: regles(ctx).climat.ventsDominants, boutique: prog.pieces.some((x) => x.type === "boutique") });
   let dernier = "";
   for (const fac of facades) {
     const p2: ProgrammeNormalise = { ...prog, terrain: { largeur: L, profondeur: P }, entree, sejour: fac.cote };
@@ -486,7 +498,21 @@ function concevoirSansSolutions(programme: ProgrammeNormalise, base: Pick<Projet
       dernier = "la maison ne tient pas dans la zone constructible";
       continue;
     }
+    // V1.9 : l'orientation réelle a changé : nouvelle adaptation au climat (baies Est-Ouest, ventilation)
     projet = imp.projet;
+    // annexes : replacées dans la parcelle (côté service, guérite près du portail…)
+    if (prog.annexes?.length) {
+      const a = placerAnnexes(projet, prog.annexes, { varangue: prog.varangue });
+      projet = a.projet;
+      avertissements.push(...a.avertissements);
+    }
+    projet = adapterAuClimat(projet).projet;
+    {
+      const so = bilanSoleil(projet);
+      const max = regles(projet).climat.partOuverturesEstOuestMax;
+      if (so.partEstOuest > max + 1e-6)
+        avertissements.push(`Climat : la forme de la parcelle impose des façades principales à l'Est et à l'Ouest (${Math.round(so.partEstOuest)} % des vitrages, ${max} % conseillés) ; les fenêtres y sont réduites et protégées (brise-soleil, varangue).`);
+    }
     if (fac.raison !== (t.orientationSejour === "auto" ? "nord" : t.orientationSejour) && t.orientationSejour !== "auto")
       avertissements.push(`Séjour orienté vers le ${fac.raison} (l'entrée doit donner sur la voie).`);
     const rapport = verifierPlan(projet, r.options);

@@ -68,6 +68,12 @@ import {
 } from "@/lib/catalogue";
 import { couleurLumiere, couleurMateriauEscalier, typeEscalier, typeGardeCorps, typeLuminaire } from "@/lib/catalogue/v2";
 import { MIME_CATALOGUE } from "./Plan2D";
+import { adapteAuClimat } from "@/lib/catalogue";
+import { modeleAnnexe } from "@/lib/climat/annexes";
+import type { TypeAnnexe } from "@/lib/modele/schema";
+
+/** V1.9 : filtre « adapté au climat » (pseudo-catégorie) */
+const CLIMAT = "__climat__";
 
 type Props = {
   genre: Genre;
@@ -127,7 +133,7 @@ export default function Bibliotheque({ genre, onGenre, actifs, desactive, onChoi
   // Une recherche porte sur TOUS les genres ; sinon on montre le genre choisi
   const resultats = useMemo(() => {
     if (texte.trim()) return BIBLIOTHEQUES.flatMap((b) => rechercher(b.elements, texte).filter((e) => filtrer(e, b.genre)).map((e) => ({ ...e, genre: b.genre })));
-    return biblio.elements.filter((e) => (!categorie || e.categorie === categorie) && filtrer(e, biblio.genre)).map((e) => ({ ...e, genre: biblio.genre }));
+    return biblio.elements.filter((e) => (!categorie || e.categorie === categorie || (categorie === CLIMAT && adapteAuClimat(biblio.genre, e))) && filtrer(e, biblio.genre)).map((e) => ({ ...e, genre: biblio.genre }));
   }, [texte, biblio, categorie, piece, style, largeur]); // eslint-disable-line react-hooks/exhaustive-deps
   const categories = useMemo(() => [...new Set(biblio.elements.map((e) => e.categorie))], [biblio]);
   const filtresActifs = !!(piece || style || largeur);
@@ -269,6 +275,11 @@ export default function Bibliotheque({ genre, onGenre, actifs, desactive, onChoi
                   {c}
                 </button>
               ))}
+              {biblio.elements.some((e) => adapteAuClimat(biblio.genre, e)) && biblio.genre !== "annexes" && (
+                <button type="button" className={`climat${categorie === CLIMAT ? " actif" : ""}`} onClick={() => setCategorie(CLIMAT)} title="Matériaux et éléments adaptés au climat chaud et humide" data-testid="filtre-climat">
+                  ☀ Adapté au climat
+                </button>
+              )}
             </div>
           )}
         </>
@@ -293,6 +304,11 @@ export default function Bibliotheque({ genre, onGenre, actifs, desactive, onChoi
           >
             <Vignette genre={e.genre} id={e.id} />
             <span>{e.nom}</span>
+            {adapteAuClimat(e.genre, e) && e.genre !== "annexes" && (
+              <em className="badge-climat" title="Adapté au climat chaud et humide">
+                ☀
+              </em>
+            )}
           </div>
         ))}
         {!resultats.length && <p className="biblio-aide">{texte.trim() ? `Aucun élément ne correspond à « ${texte} ».` : "Aucun élément avec ces filtres."}</p>}
@@ -444,6 +460,7 @@ const Vignette = memo(function Vignette({ genre, id }: { genre: Genre; id: strin
   else if (genre === "escaliers") contenu = <VEscalier id={id} />;
   else if (genre === "gardecorps") contenu = <VGardeCorps id={id} />;
   else if (genre === "eclairage") contenu = <VLuminaire id={id} />;
+  else if (genre === "annexes") contenu = <VAnnexe id={id} />;
   else contenu = <VSurface genre={genre} id={id} />;
   return (
     <svg viewBox={`0 0 ${L} ${H}`} aria-hidden>
@@ -652,6 +669,24 @@ function VLuminaire({ id }: { id: string }) {
 }
 
 /** Échantillon de sol, de revêtement mural ou de matériau */
+/** V1.9 : espace ou équipement extérieur, vu de dessus */
+function VAnnexe({ id }: { id: string }) {
+  const m = modeleAnnexe(id.replace(/^annexe-/, "") as TypeAnnexe);
+  const ech = Math.min((L - 12) / m.largeur, (H - 12) / m.profondeur);
+  const w = m.largeur * ech, h = m.profondeur * ech;
+  const rond = m.type === "citerne" || m.type === "chateau-eau";
+  return (
+    <g>
+      {rond ? (
+        <circle cx={L / 2} cy={H / 2} r={Math.min(w, h) / 2} fill={m.couleur} stroke={fonce(m.couleur, 0.35)} strokeWidth={1.2} />
+      ) : (
+        <rect x={(L - w) / 2} y={(H - h) / 2} width={w} height={h} fill={m.couleur} stroke={fonce(m.couleur, 0.35)} strokeWidth={1.2} strokeDasharray={m.couvert ? "3 2" : undefined} />
+      )}
+      {m.type === "panneaux-solaires" && [1, 2, 3].map((i) => <line key={i} x1={(L - w) / 2} x2={(L + w) / 2} y1={(H - h) / 2 + (h * i) / 4} y2={(H - h) / 2 + (h * i) / 4} stroke={fonce(m.couleur, 0.4)} strokeWidth={0.8} />)}
+    </g>
+  );
+}
+
 function VSurface({ genre, id }: { genre: Genre; id: string }) {
   const el = genre === "sols" ? SOLS.find((s) => s.id === id) : genre === "revetements" ? REVETEMENTS_MURAUX.find((r) => r.id === id) : MATERIAUX.find((m) => m.id === id);
   if (!el) return null;

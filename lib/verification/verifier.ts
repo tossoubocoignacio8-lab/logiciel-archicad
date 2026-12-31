@@ -12,6 +12,7 @@
  * et dans les tests automatiques (plans volontairement faux).
  */
 
+import { confortClimatique, type ConfortClimatique } from "../climat";
 import type { Famille, Mobilier, Mur, Piece, Point, Projet } from "../modele/schema";
 import { directionMur, longueurMur, pointDansPolygone, pointSurMur, surfacePolygone, centrePolygone } from "../modele/geometrie";
 import { dimensionsMobilier } from "../catalogue";
@@ -78,6 +79,10 @@ export const CONTROLES = [
   // V1.8 : parcelle réelle
   { code: "implantation", libelle: "Implantation : reculs, emprise au sol, hauteur, existants" },
   { code: "assainissement", libelle: "Assainissement : distances aux limites, au bâtiment et aux puits" },
+  // V1.9 : climat chaud et humide
+  { code: "ventilation", libelle: "Ventilation traversante des chambres et du séjour" },
+  { code: "protection-solaire", libelle: "Peu de vitrages à l'Est et à l'Ouest, protégés du soleil bas" },
+  { code: "pluie", libelle: "Pluie : débords, descentes, sol surélevé" },
 ] as const;
 export type CodeControle = (typeof CONTROLES)[number]["code"];
 
@@ -89,6 +94,8 @@ export type Rapport = {
   nbAvertissements: number;
   /** Surface habitable par niveau et totale, écart à la demande, part des circulations */
   surfaces?: BilanSurfaces;
+  /** V1.9 : confort climatique (ventilation, protection solaire, pluie) */
+  climat?: ConfortClimatique;
 };
 
 export type OptionsVerification = {
@@ -241,6 +248,28 @@ export function verifierPlan(projet: Projet, options: OptionsVerification = {}):
     if (surfaces.partCirculations > surfaces.circulationsMax + 1e-9 && surfaces.circulations > 4 * nbNiv)
       pb.push({ code: "circulations", gravite: "avertissement", message: `Circulations : ${f(surfaces.circulations)} m², soit ${f(surfaces.partCirculations)} % de la surface habitable (conseillé : ${surfaces.circulationsMax} % au plus).`, elements: [] });
   }
+  // V1.9 : confort climatique (conseils, jamais bloquants)
+  let climat: ConfortClimatique | undefined;
+  try {
+    if (projet.murs.length && projet.pieces.length) {
+      climat = confortClimatique(projet);
+      const sans = climat.ventilation.filter((v) => !v.traversante);
+      if (sans.length)
+        pb.push({ code: "ventilation", gravite: "avertissement", message: `Ventilation traversante absente : ${sans.map((v) => v.piece.nom).join(", ")} (ajoutez une ouverture sur une autre façade ou une porte à imposte).`, elements: sans.map((v) => ({ famille: "pieces" as const, id: v.piece.id })) });
+      const so = climat.soleil;
+      if (so.baiesTropLarges.length || so.nonProtegees.length)
+        pb.push({ code: "protection-solaire", gravite: "avertissement", message: `${so.baiesTropLarges.length + so.nonProtegees.length} fenêtre(s) à l'Est ou à l'Ouest trop larges ou sans protection (brise-soleil, claustra, volets, varangue).`, elements: [...new Set([...so.baiesTropLarges, ...so.nonProtegees].map((e) => e.o.id))].map((id) => ({ famille: "fenetres" as const, id })) });
+      const pl = climat.pluie;
+      const manques = [
+        pl.enPente && pl.debord + 1e-6 < pl.debordConseille ? `débord de toiture ${Math.round(pl.debord * 100)} cm (conseillé ${Math.round(pl.debordConseille * 100)} cm)` : "",
+        !pl.descentesSuffisantes ? `${pl.descentes} descente(s) d'eaux pluviales pour ${pl.descentesConseillees} conseillées` : "",
+        pl.surelevation + 1e-6 < pl.surelevationConseillee ? `sol fini à ${Math.round(pl.surelevation * 100)} cm au-dessus du terrain (conseillé ${Math.round(pl.surelevationConseillee * 100)} cm)` : "",
+      ].filter(Boolean);
+      if (manques.length) pb.push({ code: "pluie", gravite: "avertissement", message: `Pluie : ${manques.join(" ; ")}.`, elements: [] });
+    }
+  } catch {
+    climat = undefined;
+  }
   const controles = CONTROLES.map((c) => ({
     code: c.code,
     libelle: c.libelle,
@@ -253,6 +282,7 @@ export function verifierPlan(projet: Projet, options: OptionsVerification = {}):
     nbErreurs: pb.filter((p) => p.gravite === "erreur").length,
     nbAvertissements: pb.filter((p) => p.gravite === "avertissement").length,
     surfaces,
+    climat,
   };
 }
 

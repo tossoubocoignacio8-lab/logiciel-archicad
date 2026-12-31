@@ -19,7 +19,7 @@ import { regles } from "./regles";
 
 const sansAccent = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 export const estCirculation = (nom: string) => /degagement|couloir|circulation|palier/.test(sansAccent(nom));
-export const nonHabitable = (nom: string) => /garage|parking|terrasse|veranda|balcon|loggia|auvent|edicule/.test(sansAccent(nom));
+export const nonHabitable = (nom: string) => /garage|parking|terrasse|veranda|varangue|balcon|loggia|auvent|edicule|boutique|local commercial|commerce/.test(sansAccent(nom));
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
 export type BilanNiveau = { id: string; nom: string; habitable: number; circulations: number };

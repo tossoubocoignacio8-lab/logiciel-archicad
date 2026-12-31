@@ -11,6 +11,7 @@
  * Pour ajouter un élément : voir LISEZMOI.md, partie « Ajouter un élément au catalogue ».
  */
 
+import annexesJSON from "../../catalogue/annexes.json";
 import { z } from "zod";
 import type { MeublePerso, Mobilier, Mur, Point, Projet } from "../modele/schema";
 
@@ -91,7 +92,7 @@ export const TypeFenetreSchema = z.object({
   allege: z.number().min(0).max(5),
   materiau: Id,
   couleur: Couleur,
-  fonctionnement: z.enum(["battant", "coulissant", "oscillo-battant", "fixe", "soufflet", "nacos", "toit"]),
+  fonctionnement: z.enum(["battant", "coulissant", "oscillo-battant", "fixe", "soufflet", "nacos", "toit", "claustra"]),
   vantaux: z.number().int().min(1).max(6),
   protection: z.enum(["aucune", "volets", "volet-roulant", "grille"]),
   ifc: z.object({
@@ -205,8 +206,19 @@ export const FORMES: Record<string, Recette> = Object.fromEntries(
 );
 
 /** Les 8 bibliothèques, dans l'ordre du panneau « Bibliothèque » */
-export type Genre = "murs" | "portes" | "fenetres" | "materiaux" | "sols" | "revetements" | "mobilier" | "decoration" | "escaliers" | "gardecorps" | "eclairage";
-export type ElementBiblio = { id: string; nom: string; categorie: string; motsCles?: string[]; styles?: string[]; pieces?: string[]; largeur?: number; profondeur?: number };
+export type Genre = "murs" | "portes" | "fenetres" | "materiaux" | "sols" | "revetements" | "mobilier" | "decoration" | "escaliers" | "gardecorps" | "eclairage" | "annexes";
+export type ElementBiblio = { id: string; nom: string; categorie: string; motsCles?: string[]; styles?: string[]; pieces?: string[]; largeur?: number; profondeur?: number; climat?: boolean };
+
+/** V1.9 : éléments mis en avant pour le climat chaud et humide (BTC, claustras, enduits clairs, portes à imposte) */
+export function adapteAuClimat(genre: Genre, e: ElementBiblio): boolean {
+  if (genre === "annexes") return true;
+  if (genre === "murs") return /btc|terre/i.test(`${e.id} ${e.categorie}`) || /enduit chaux/i.test(e.nom);
+  if (genre === "fenetres") return /claustra|persienne|nacos/i.test(`${e.id} ${e.nom} ${e.categorie}`);
+  if (genre === "portes") return /imposte|persienne/i.test(`${e.id} ${e.nom}`);
+  if (genre === "materiaux") return ["btc", "enduit-chaux", "claustra-beton"].includes(e.id) || /^peinture-(blanc|blanche|claire)/.test(e.id);
+  if (genre === "revetements") return /chaux|clair|blanc/i.test(`${e.id} ${e.nom}`);
+  return false;
+}
 export const BIBLIOTHEQUES: { genre: Genre; nom: string; elements: ElementBiblio[] }[] = [
   { genre: "mobilier", nom: "Mobilier", elements: MOBILIER },
   { genre: "decoration", nom: "Décoration", elements: DECORATION },
@@ -220,6 +232,19 @@ export const BIBLIOTHEQUES: { genre: Genre; nom: string; elements: ElementBiblio
   { genre: "escaliers", nom: "Escaliers", elements: TYPES_ESCALIERS.map((t) => ({ id: t.id, nom: t.nom, categorie: t.categorie ?? "Escaliers", largeur: t.largeur })) },
   { genre: "gardecorps", nom: "Garde-corps", elements: TYPES_GARDE_CORPS.map((t) => ({ id: t.id, nom: t.nom, categorie: t.categorie ?? "Garde-corps" })) },
   { genre: "eclairage", nom: "Éclairage", elements: TYPES_LUMINAIRES.map((t) => ({ id: t.id, nom: t.nom, categorie: t.categorie ?? "Éclairage", largeur: t.longueur ?? t.diametre, profondeur: t.diametre })) },
+  // V1.9 : espaces et équipements extérieurs (catalogue/annexes.json)
+  {
+    genre: "annexes",
+    nom: "Extérieurs",
+    elements: (annexesJSON.annexes as { type: string; nom: string; largeur: number; profondeur: number; description: string; metre: string }[]).map((a) => ({
+      id: `annexe-${a.type}`,
+      nom: a.nom,
+      categorie: ["citerne", "chateau-eau", "forage", "groupe-electrogene", "panneaux-solaires"].includes(a.type) ? "Équipements" : "Espaces extérieurs",
+      motsCles: [a.description, a.type.replace(/-/g, " ")],
+      largeur: a.largeur,
+      profondeur: a.profondeur,
+    })),
+  },
 ];
 
 // Index : identifiant → élément (tous genres confondus)

@@ -17,6 +17,8 @@
  * les changements à l'éditeur principal (onAppliquer).
  */
 
+import { niveauActif, niveauRDC } from "@/lib/niveaux";
+import { contourAnnexe, nomAnnexe } from "@/lib/climat/annexes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Famille, Guide, ModeCote, Point, Projet, Selection } from "@/lib/modele/schema";
 import { coterPlan, FAMILLES_COTES, reglagesCotes, type FamilleCote } from "@/lib/cotation";
@@ -151,7 +153,8 @@ type Glisser =
   | { type: "gomme"; effaces: number }
   | { type: "guide"; id: string | null; axe: "x" | "y"; original: Projet }
   | { type: "maison"; depart: Point; original: Projet; bouge: boolean }
-  | { type: "exterieur"; liste: "amenagements" | "existants"; id: string; depart: Point; original: Projet; bouge: boolean };
+  | { type: "exterieur"; liste: "amenagements" | "existants"; id: string; depart: Point; original: Projet; bouge: boolean }
+  | { type: "annexe"; id: string; depart: Point; original: Projet; bouge: boolean };
 
 const memePoint = (a: Point, b: Point) => Math.abs(a.x - b.x) < 0.02 && Math.abs(a.y - b.y) < 0.02;
 
@@ -558,6 +561,17 @@ export default function Plan2D(props: Props) {
         return;
       }
       const touche = toucher(brut);
+      // V1.9 : une annexe (varangue, citerne…) se glisse avec la souris, au rez-de-chaussée
+      const tout = props.complet ?? projet;
+      if (!lectureSeule && (!touche || touche.famille === "pieces" || touche.famille === "dalles") && tout.annexes?.length && niveauActif(projet).id === niveauRDC(tout).id) {
+        const an = [...tout.annexes].reverse().find((a) => pointDansPolygone(brut, contourAnnexe(a)));
+        if (an && !(touche?.famille === "pieces")) {
+          props.onSelection(null);
+          glisser.current = { type: "annexe", id: an.id, depart: brut, original: tout, bouge: false };
+          props.onMessage?.(`${nomAnnexe(an)} : glissez pour la déplacer (supprimer : panneau Niveaux › Climat).`);
+          return;
+        }
+      }
       const guide = lectureSeule ? null : guideSous(brut);
       if (guide && (!touche || touche.famille === "pieces" || touche.famille === "dalles")) {
         tirerGuide(guide.axe, guide.id, e);
@@ -724,6 +738,17 @@ export default function Plan2D(props: Props) {
       props.onDebutGeste();
     }
 
+    if (g.type === "annexe") {
+      let dx = brut.x - g.depart.x;
+      let dy = brut.y - g.depart.y;
+      if (aimantation) {
+        dx = Math.round(dx / 0.05) * 0.05;
+        dy = Math.round(dy / 0.05) * 0.05;
+      }
+      const appliquerTout = props.onAppliquerComplet ?? props.onAppliquer;
+      appliquerTout({ ...g.original, annexes: (g.original.annexes ?? []).map((a) => (a.id === g.id ? { ...a, id: a.id.replace(/^auto-/, "annexe-"), x: arrondi(a.x + dx), y: arrondi(a.y + dy) } : a)) }, false);
+      return;
+    }
     if (g.type === "maison" || g.type === "exterieur") {
       let dx = brut.x - g.depart.x;
       let dy = brut.y - g.depart.y;

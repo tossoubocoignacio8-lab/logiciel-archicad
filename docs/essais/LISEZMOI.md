@@ -153,3 +153,34 @@ puisard respectées, surface dans la tolérance, aucune erreur au rapport.
 ![Plan de masse : bornes, limites cotées, reculs, tableau des surfaces](v1.8-plan-de-masse.png)
 
 ![Plan d'implantation : coordonnées des angles dans le repère du géomètre, rattachement aux bornes](v1.8-plan-implantation-piquetage.png)
+
+
+## V1.9 — Conception adaptée au Bénin et au climat tropical (31 décembre 2026)
+
+Trois demandes, générées sans IA (secours en code) et vérifiées par `tests/climat.ts` :
+
+| Demande | Éléments demandés | Ventilation traversante | Vitrages Est-Ouest | Pièce polyvalente | Erreurs | Confort |
+|---|---|---|---|---|---|---|
+| Plain-pied 4 chambres avec véranda, cuisine extérieure et magasin, parcelle 20 × 25 m | varangue, cuisine extérieure, magasin | 6 / 6 pièces | 78 % (orientation imposée par la parcelle, signalée ; toutes protégées) — 18 % sans parcelle | aucune | 0 | 84 / 100 (92 sans parcelle) |
+| R+1 avec boutique au RDC sur la rue et logement à l'étage | boutique (porte sur la rue), logement au R+1 | 4 / 4 | 19 % | aucune | 0 | 93 / 100 |
+| Maison 3 chambres avec salon de réception et guérite, parcelle 20 × 25 m | salon de réception, guérite en limite de voie | 6 / 6 | 22 % | aucune | 0 | 93 / 100 |
+
+Le R+1 de 120 m² à 3 chambres ne contient plus de pièce polyvalente (3 variantes, de +2,3 % à +5,5 %).
+
+![Plain-pied 4 chambres sur parcelle : plan et rapport « Confort climatique »](v1.9-1-plain-pied-4ch-veranda-plan-rapport.png)
+
+![Varangue et cuisine extérieure en 3D, étude d'ensoleillement (équinoxe, 16 h)](v1.9-1-plain-pied-4ch-veranda-3d-soleil.png)
+
+![R+1 avec boutique sur la rue : rez-de-chaussée](v1.9-2-r1-boutique-plan-rapport.png)
+
+![R+1 avec boutique : 3D et soleil](v1.9-2-r1-boutique-3d-soleil.png)
+
+![Maison avec salon de réception et guérite](v1.9-3-salon-reception-guerite-plan-rapport.png)
+
+![Salon de réception et guérite : 3D et soleil](v1.9-3-salon-reception-guerite-3d-soleil.png)
+
+![Bloc « Confort climatique » du rapport](v1.9-3-salon-reception-guerite-confort-climatique.png)
+
+Limites connues : sur une parcelle étroite (zone constructible de moins de 16 m de large pour 4 chambres de plain-pied),
+les façades principales sont à l'Est et à l'Ouest ; au rez-de-chaussée d'un R+1 avec boutique, la place laissée par
+l'emprise de l'étage va au magasin (réserve de 17 m² environ).

@@ -9,6 +9,7 @@
 import { useState } from "react";
 import type { Point } from "@/lib/modele/schema";
 import type { Probleme, Rapport } from "@/lib/verification";
+import { directionTexte, TEXTE_VENTILATION } from "@/lib/climat";
 
 type Props = {
   rapport: Rapport;
@@ -24,6 +25,7 @@ const f1 = (v: number) => v.toFixed(1).replace(".", ",");
 
 export default function RapportVerification({ rapport, corrections, toursIA, lectureSeule, onAller, onCorriger, onBasculerSurface }: Props) {
   const S = rapport.surfaces;
+  const K = rapport.climat;
   const [voirCorrections, setVoirCorrections] = useState(false);
   const erreurs = rapport.problemes.filter((p) => p.gravite === "erreur");
   const avertissements = rapport.problemes.filter((p) => p.gravite === "avertissement");
@@ -110,6 +112,59 @@ export default function RapportVerification({ rapport, corrections, toursIA, lec
             </tbody>
           </table>
           <p className="astuce">Mesurée entre les faces des murs, sans les escaliers. Tolérance : −{S.cible?.toleranceMoins ?? 5} % à +{S.cible?.tolerancePlus ?? 10} %.</p>
+        </div>
+      )}
+      {K && (
+        <div className="bilan-climat" data-testid="bilan-climat">
+          <h3>Confort climatique</h3>
+          <p className={`score-climat ${K.score >= 70 ? "ok" : K.score >= 50 ? "moyen" : "ko"}`}>
+            <strong data-testid="score-climat">{K.score}</strong>/100 · {K.appreciation}
+            <span className="astuce"> — {K.ville.nom}, climat chaud et humide, vents dominants du {directionTexte(K.ventsDominants)} (à vérifier)</span>
+          </p>
+          <table className="tableau-surfaces">
+            <tbody>
+              {K.parties.map((p) => (
+                <tr key={p.nom} className={p.points >= p.max * 0.75 ? "ok" : p.points >= p.max * 0.5 ? "moyen" : "ko"} title={p.explication}>
+                  <td>{p.nom}</td>
+                  <td>
+                    {Math.round(p.points)}/{p.max}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <ul className="explications-climat">
+            {K.parties.map((p) => (
+              <li key={p.nom}>
+                <strong>{p.nom} :</strong> {p.explication}
+              </li>
+            ))}
+          </ul>
+          {K.ventilation.length > 0 && (
+            <>
+              <h4>Ventilation traversante</h4>
+              <table className="tableau-surfaces" data-testid="ventilation-pieces">
+                <tbody>
+                  {K.ventilation.map((v) => (
+                    <tr key={v.piece.id} className={v.traversante ? "ok" : "ko"}>
+                      <td>{v.piece.nom}</td>
+                      <td title={TEXTE_VENTILATION[v.niveau]}>{v.traversante ? "oui" : "non"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+          {K.conseils.length > 0 && (
+            <>
+              <h4>Conseils d&apos;amélioration</h4>
+              <ul data-testid="conseils-climat">
+                {K.conseils.slice(0, 8).map((c, i) => (
+                  <li key={i}>{c}</li>
+                ))}
+              </ul>
+            </>
+          )}
         </div>
       )}
       <h3>Contrôles</h3>

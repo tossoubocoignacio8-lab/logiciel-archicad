@@ -2400,3 +2400,22 @@ details.regles summary { cursor: pointer; font-weight: 600; }
   flex: 1;
   min-width: 0;
 }
+
+/* V1.9 : confort climatique dans le rapport */
+.bilan-climat .score-climat { margin: 0.2rem 0 0.5rem; }
+.bilan-climat .score-climat strong { font-size: 1.4rem; }
+.bilan-climat .score-climat.ok strong { color: var(--ok, #2e7d32); }
+.bilan-climat .score-climat.moyen strong { color: #b26a00; }
+.bilan-climat .score-climat.ko strong { color: #c62828; }
+.bilan-climat h4 { margin: 0.6rem 0 0.2rem; font-size: 0.9rem; }
+.bilan-climat .explications-climat, .bilan-climat ul { font-size: 0.82rem; padding-left: 1.1rem; margin: 0.3rem 0; }
+.soleil3d .boutons-saisons { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.25rem 0; }
+.soleil3d .boutons-saisons button { font-size: 0.75rem; padding: 0.1rem 0.4rem; border: 1px solid var(--bordure, #ccd); border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
+.soleil3d .boutons-saisons button.actif { background: var(--accent, #2563eb); color: #fff; border-color: transparent; }
+.soleil3d .tableau-ensoleillement { font-size: 0.78rem; border-collapse: collapse; margin: 0.3rem 0; width: 100%; }
+.soleil3d .tableau-ensoleillement td, .soleil3d .tableau-ensoleillement th { padding: 0.1rem 0.3rem; text-align: left; }
+.soleil3d .tableau-ensoleillement tr.moyen td { color: #b26a00; font-weight: 600; }
+.vignette { position: relative; }
+.vignette .badge-climat { position: absolute; top: 2px; right: 4px; font-style: normal; font-size: 0.8rem; color: #c98a00; }
+.biblio-cats button.climat { border-color: #c98a00; }
+.liste-annexes { font-size: 0.82rem; padding-left: 1rem; margin: 0.2rem 0; } .liste-annexes .lien { margin-left: 0.4rem; }

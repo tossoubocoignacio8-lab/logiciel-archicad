@@ -28,7 +28,7 @@ import { verifierPlan, type OptionsVerification, type Rapport } from "../verific
 import { meubler } from "./meubler";
 import { finaliserV2, genererEtages } from "./etages";
 import { regles } from "../regles";
-import { normaliserProgramme, type Orientation, type PieceNormalisee, type Programme, type ProgrammeNormalise, type TypePiece } from "./programme";
+import { normaliserProgramme, surfaceMaxRef, type Orientation, type PieceNormalisee, type Programme, type ProgrammeNormalise, type TypePiece } from "./programme";
 
 export const NB_VARIANTES = 3;
 const COULOIR = 1.2; // largeur du couloir (axe à axe)
@@ -74,13 +74,16 @@ const COTE_MIN: Record<TypePiece, number> = {
   cellier: 1.2,
   entree: 1.6,
   dressing: 1.4,
+  "salon-reception": 3.6,
+  magasin: 1.6,
+  boutique: 2.8,
 };
-const JOUR: TypePiece[] = ["sejour", "sejour-cuisine", "cuisine", "entree"];
+const JOUR: TypePiece[] = ["sejour", "sejour-cuisine", "cuisine", "entree", "salon-reception", "boutique", "magasin"];
 const ANGLES: Record<Orientation, number> = { sud: 0, est: 90, nord: 180, ouest: 270 };
 
 /** Revêtement de sol selon la pièce */
 function sol(type: TypePiece): string {
-  if (type === "sejour" || type === "sejour-cuisine" || type === "entree") return "sol-carrelage-60x60";
+  if (type === "sejour" || type === "sejour-cuisine" || type === "entree" || type === "salon-reception" || type === "boutique") return "sol-carrelage-60x60";
   if (type === "salle-eau" || type === "wc" || type === "buanderie") return "sol-carrelage-30x30";
   return DEFAUTS.sol;
 }
@@ -116,14 +119,15 @@ export function genererPlan(programme: Programme | ProgrammeNormalise, variante 
   const ecartDe = (r: ResultatPlan) => r.rapport.surfaces?.cible?.ecart ?? 0;
   // une disposition de repli (identique à une autre variante) n'est gardée que si elle est nettement meilleure
   const note = (r: ResultatPlan) => r.rapport.nbErreurs * 1000 + (r.rapport.surfaces?.cible?.dansTolerance ? 0 : 200) + (r.repli ? 50 : 0) + Math.abs(ecartDe(r) - milieu);
-  let r = avecCible(genererPlainPied(p, v, options));
+  const pr = redistribuerSurface(p, cible.valeur);
+  let r = avecCible(genererPlainPied(pr, v, options));
   let meilleur = r;
   let k = 1;
   for (let essai = 0; essai < 5 && (Math.abs(ecartDe(r) - milieu) > 3 || r.repli); essai++) {
     const sh = r.rapport.surfaces?.habitable ?? 0;
     if (sh <= 0) break;
     k *= (cible.valeur * (1 + milieu / 100) + 3) / (sh + 3);
-    const p2: ProgrammeNormalise = { ...p, pieces: p.pieces.map((x) => ({ ...x, cible: Math.max(x.min, x.cible * k) })) };
+    const p2: ProgrammeNormalise = { ...pr, pieces: pr.pieces.map((x) => ({ ...x, cible: Math.max(x.min, x.cible * k) })) };
     try {
       r = avecCible(genererPlainPied(p2, v, optionsProgramme(p2)));
     } catch (e) {
@@ -134,6 +138,34 @@ export function genererPlan(programme: Programme | ProgrammeNormalise, variante 
   }
   if (!meilleur.rapport.surfaces?.cible?.dansTolerance) meilleur.avertissements.push(`Surface habitable hors tolérance (écart ${ecartDe(meilleur) > 0 ? "+" : ""}${ecartDe(meilleur).toFixed(1).replace(".", ",")} %) : le programme ne remplit pas bien la surface demandée.`);
   return meilleur;
+}
+
+/**
+ * V1.9 — Surface demandée plus grande que le programme : la différence va d'abord au séjour (et au salon),
+ * puis à la cuisine, puis à un magasin (réserve) de 6 m² au plus, puis aux chambres. Jamais de pièce
+ * polyvalente non demandée ; le recalage final (toutes les pièces ensemble) ne corrige plus que le reste.
+ */
+export function redistribuerSurface(p: ProgrammeNormalise, valeur: number): ProgrammeNormalise {
+  const pieces = p.pieces.map((x) => ({ ...x }));
+  let manque = valeur * 0.88 - somme(pieces.map((x) => x.cible)); // ≈ 12 % de circulations et de murs
+  if (manque <= 1) return p;
+  const agrandir = (types: TypePiece[], facteur: number) => {
+    for (const x of pieces) {
+      if (manque <= 0 || !types.includes(x.type)) continue;
+      const ajout = Math.max(0, Math.min(manque, surfaceMaxRef(x.type) * facteur - x.cible));
+      x.cible = r2(x.cible + ajout);
+      manque -= ajout;
+    }
+  };
+  agrandir(["sejour", "sejour-cuisine", "salon-reception"], 1.6);
+  agrandir(["cuisine"], 1.6);
+  if (manque >= 3 && !pieces.some((x) => x.type === "magasin" || x.type === "cellier")) {
+    const s = r2(Math.min(6, manque));
+    pieces.push({ type: "magasin", nom: "Magasin", cible: s, min: 3, meubles: [] });
+    manque -= s;
+  }
+  agrandir(["chambre"], 1.4);
+  return { ...p, pieces, surfaceTotale: somme(pieces.map((x) => x.cible)) };
 }
 
 /** Plan de plain-pied (essaie plusieurs dispositions jusqu'à un plan sans erreur) */
@@ -191,6 +223,8 @@ function construire(p: ProgrammeNormalise, cfg: Config, options: OptionsVerifica
   const angle = ANGLES[p.sejour];
   const coteEntree = p.entree ? relatif(p.entree, angle) : "sud";
   const hub = jour.find((s) => s.type === "entree") ?? jour.find((s) => s.type.startsWith("sejour"))!;
+  // V1.9 : boutique autonome (porte sur la rue, aucune porte vers le logement)
+  const estBoutique = (s: Salle) => s.type === "boutique";
 
   // --- ordre des pièces de jour : entrée, séjour, cuisine
   const ordreJour = [...jour].sort((a, b) => rangJour(a) - rangJour(b));
@@ -383,14 +417,18 @@ function construire(p: ProgrammeNormalise, cfg: Config, options: OptionsVerifica
     ok = porte(sud, s, entreeTypes, hub.type === "entree" ? "centre" : s[0] + Math.min(1.2, (s[1] - s[0]) / 3));
   }
   if (!ok) return null;
+  for (const b of ordreJour.filter(estBoutique)) {
+    const sb = portion(sud, b.x0, b.x1);
+    if (!porte(sud, sb, ["porte-entree-vitree-90", "porte-entree-pleine-90"], sb[0] + Math.min(1.0, (sb[1] - sb[0]) / 4))) return null;
+  }
 
-  const relies = new Set<string>([hub.id]);
+  const relies = new Set<string>([hub.id, ...ordreJour.filter(estBoutique).map((b) => b.id)]);
   // 2. pièces de jour entre elles (à partir de la pièce d'accueil)
   for (let k = 0; k < ordreJour.length; k++) {
     for (let i = 0; i < ordreJour.length - 1; i++) {
       const a = ordreJour[i];
       const b = ordreJour[i + 1];
-      if (relies.has(a.id) === relies.has(b.id)) continue;
+      if (relies.has(a.id) === relies.has(b.id) || estBoutique(a) || estBoutique(b)) continue;
       // l'entrée ne dessert pas directement la cuisine si le séjour est entre les deux
       const m = verticales.get(`${a.id}|${b.id}`)!;
       if (porte(m, portion(m, 0, Ds), INT, "centre")) {
@@ -401,7 +439,7 @@ function construire(p: ProgrammeNormalise, cfg: Config, options: OptionsVerifica
   }
   // 3. couloir
   if (couloir) {
-    const candidats = [hub, ...ordreJour.filter((s) => s.type.startsWith("sejour")), ...ordreJour].filter((s) => relies.has(s.id));
+    const candidats = [hub, ...ordreJour.filter((s) => s.type.startsWith("sejour")), ...ordreJour].filter((s) => relies.has(s.id) && !estBoutique(s));
     let relieCouloir = false;
     for (const s of candidats) {
       const a = Math.max(s.x0, xc0);
@@ -431,7 +469,7 @@ function construire(p: ProgrammeNormalise, cfg: Config, options: OptionsVerifica
       // vers la pièce de jour qui la touche le plus (de préférence le séjour)
       const voisines = ordreJour
         .map((j) => ({ j, a: Math.max(s.x0, j.x0), b: Math.min(s.x1, j.x1) }))
-        .filter((x) => x.b - x.a >= 1.1 && relies.has(x.j.id))
+        .filter((x) => x.b - x.a >= 1.1 && relies.has(x.j.id) && !estBoutique(x.j))
         .sort((x, y) => Number(y.j.type.startsWith("sejour")) - Number(x.j.type.startsWith("sejour")) || y.b - y.a - (x.b - x.a));
       if (!voisines.some((x) => porte(murJourNuit!, portion(murJourNuit!, x.a, x.b), INT, "centre"))) return null;
       relies.add(s.id);
@@ -468,6 +506,9 @@ function construire(p: ProgrammeNormalise, cfg: Config, options: OptionsVerifica
     bureau: [["fenetre-battante-2v-120", "fenetre-battante-1v-80"]],
     "salle-eau": [["fenetre-soufflet-60", "fenetre-fixe-60"]],
     buanderie: [["fenetre-soufflet-60"]],
+    "salon-reception": [["fenetre-battante-2v-140", "fenetre-battante-2v-120"], ["fenetre-battante-2v-120", "fenetre-battante-1v-80"]],
+    boutique: [["baie-vitree-240", "fenetre-battante-2v-140", "fenetre-battante-2v-120"]],
+    magasin: [["claustra-beton-60"]],
   };
   for (const s of toutes) {
     const listes = TYPES_FENETRES[s.type];
@@ -509,9 +550,9 @@ function construire(p: ProgrammeNormalise, cfg: Config, options: OptionsVerifica
   return { projet: final, rapport, corrections: c.corrections, variante, nbVariantes: NB_VARIANTES, avertissements };
 }
 
-/** Ordre des pièces de jour : entrée, séjour, cuisine */
+/** Ordre des pièces de jour : boutique (au bout, sur la rue), entrée, salon de réception, séjour, cuisine */
 function rangJour(s: Salle): number {
-  return s.type === "entree" ? 0 : s.type === "cuisine" ? 2 : 1;
+  return s.type === "boutique" ? -1 : s.type === "entree" ? 0 : s.type === "salon-reception" ? 0.5 : s.type === "cuisine" ? 2 : s.type === "magasin" ? 3 : 1;
 }
 
 /** Direction d'une façade, vue dans le repère du plan « séjour au sud » */
@@ -594,6 +635,7 @@ export function miroirProjet(projet: Projet, W: number): Projet {
     mobilier: projet.mobilier.map((m) => ({ ...m, ...s(m), rotation: (360 - m.rotation) % 360 })),
     cotes: projet.cotes.map((x) => ({ ...x, debut: s(x.fin), fin: s(x.debut) })),
     textes: projet.textes.map((x) => ({ ...x, position: s(x.position) })),
+    ...(projet.annexes ? { annexes: projet.annexes.map((a) => ({ ...a, ...s(a), rotation: (180 - (a.rotation ?? 0) + 360) % 360 })) } : {}),
   };
 }
 
@@ -627,5 +669,6 @@ export function tournerProjet(projet: Projet, angle: number): Projet {
     luminaires: (projet.luminaires ?? []).map((l) => ({ ...l, ...t(l), rotation: (l.rotation + angle) % 360 })),
     rampes: (projet.rampes ?? []).map((r) => ({ ...r, debut: t(r.debut), fin: t(r.fin) })),
     toitures: (projet.toitures ?? []).map((z) => ({ ...z, zone: z.zone.map(t) })),
+    ...(projet.annexes ? { annexes: projet.annexes.map((a) => ({ ...a, ...t(a), rotation: ((a.rotation ?? 0) + angle) % 360 })) } : {}),
   };
 }

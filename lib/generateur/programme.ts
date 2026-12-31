@@ -14,9 +14,9 @@
 import { z } from "zod";
 import { objetCatalogue, typeMur } from "../catalogue";
 import { regles } from "../regles";
-import type { Projet } from "../modele/schema";
+import { TYPES_ANNEXE, type Projet, type TypeAnnexe } from "../modele/schema";
 
-export const TYPES_PIECE = ["sejour", "sejour-cuisine", "cuisine", "chambre", "salle-eau", "wc", "bureau", "buanderie", "cellier", "entree", "dressing"] as const;
+export const TYPES_PIECE = ["sejour", "sejour-cuisine", "cuisine", "chambre", "salle-eau", "wc", "bureau", "buanderie", "cellier", "entree", "dressing", "salon-reception", "magasin", "boutique"] as const;
 export type TypePiece = (typeof TYPES_PIECE)[number];
 export const ORIENTATIONS = ["sud", "nord", "est", "ouest"] as const;
 export type Orientation = (typeof ORIENTATIONS)[number];
@@ -28,6 +28,9 @@ export function typeDePiece(t: string): TypePiece | null {
   const n = sansAccent(t).trim();
   if ((TYPES_PIECE as readonly string[]).includes(n)) return n as TypePiece;
   const table: [RegExp, TypePiece][] = [
+    [/salon (de )?reception|salle de reception|salon (des |pour les )?(visiteurs|invites)/, "salon-reception"],
+    [/boutique|local commercial|commerce|echoppe/, "boutique"],
+    [/magasin|reserve\b/, "magasin"],
     [/sejour.?cuisine|cuisine (ouverte|americaine)|living|studio|piece (de vie|principale|a vivre)/, "sejour-cuisine"],
     [/sejour|salon|salle a manger/, "sejour"],
     [/cuisine|kitchenette/, "cuisine"],
@@ -36,7 +39,7 @@ export function typeDePiece(t: string): TypePiece | null {
     [/\bwc\b|toilette/, "wc"],
     [/bureau/, "bureau"],
     [/buanderie|lingerie/, "buanderie"],
-    [/cellier|debarras|rangement|placard|reserve|magasin/, "cellier"],
+    [/cellier|debarras|rangement|placard/, "cellier"],
     [/entree|hall|vestibule/, "entree"],
     [/dressing/, "dressing"],
   ];
@@ -124,6 +127,9 @@ export const ProgrammeSchema = z.object({
   // surface habitable demandée : au total (tous niveaux) sauf si « par niveau » est précisé
   surfaceHabitable: z.coerce.number().min(10).max(3000).optional().catch(undefined),
   surfaceParNiveau: z.boolean().optional().catch(undefined),
+  // V1.9 : espaces extérieurs et équipements (varangue, cuisine extérieure, guérite, citerne…)
+  annexes: z.array(z.string().max(40)).max(15).optional().catch(undefined),
+  varangue: z.preprocess((v) => (typeof v === "string" ? sansAccent(v).trim() : v), z.enum(["jardin", "voie"])).optional().catch(undefined),
 });
 export type Programme = z.infer<typeof ProgrammeSchema>;
 
@@ -150,7 +156,79 @@ export type ProgrammeNormalise = {
   penteTerrain: number;
   /** Surface habitable demandée (le générateur la vise, tolérance dans les règles) */
   cible?: { valeur: number; parNiveau: boolean };
+  /** V1.9 : annexes extérieures et équipements, côté de la varangue */
+  annexes: TypeAnnexe[];
+  varangue?: "jardin" | "voie";
 };
+
+/** Reconnaît une annexe écrite librement (« véranda », « cuisine dehors », « château d'eau »…) */
+export function typeAnnexeDe(t: string): TypeAnnexe | null {
+  const n = sansAccent(t).trim();
+  if ((TYPES_ANNEXE as readonly string[]).includes(n)) return n as TypeAnnexe;
+  const table: [RegExp, TypeAnnexe][] = [
+    [/varangue|veranda|terrasse couverte|apatam|paillote/, "varangue"],
+    [/cuisine.{0,12}(exterieure|dehors|de cour|en plein air)|cuisine en deux parties|cuisine.{0,20}(interieure|dedans).{0,6}(et|\+).{0,6}(exterieure|dehors)/, "cuisine-exterieure"],
+    [/aire de (lavage|sechage)|lavage.{0,20}(linge|sechage)|sechage du linge|etendoir|lavoir/, "aire-lavage"],
+    [/douches? (exterieures?|dehors|visiteurs? exterieure)/, "douche-exterieure"],
+    [/(wc|toilettes?|latrines?) (exterieur(?:e|es|s)?|dehors)/, "wc-exterieur"],
+    [/(logement|chambre|studio) (du |de |pour le )?(gardien|service|personnel|boy|domestique)|gardiennage|maison du gardien/, "logement-gardien"],
+    [/guerite|poste de garde/, "guerite"],
+    [/chateau d.eau|reservoir sureleve|cuve surelevee|tour d.eau/, "chateau-eau"],
+    [/citerne|cuve|bache a eau|recuperation (de l.|d.)?eau/, "citerne"],
+    [/forage/, "forage"],
+    [/groupe electrogene|groupe\b|generateur/, "groupe-electrogene"],
+    [/panneaux? (solaires?|photovoltaiques?)|photovoltai|solaire/, "panneaux-solaires"],
+  ];
+  return table.find(([r]) => r.test(n))?.[1] ?? null;
+}
+
+/**
+ * V1.9 — Espaces courants au Bénin écrits dans la demande (le texte explicite prime sur l'IA) :
+ * pièces (salon de réception, magasin, boutique, WC ou douche visiteurs) et annexes (varangue, cuisine
+ * extérieure, aire de lavage, guérite, logement de gardien, citerne, château d'eau, forage, groupe, panneaux).
+ */
+export function elementsDemandes(texte: string): {
+  pieces: { type: TypePiece; nom?: string; niveau?: number }[];
+  annexes: TypeAnnexe[];
+  varangue?: "jardin" | "voie";
+  logementEtage: boolean;
+} {
+  const t = sansAccent(texte);
+  // « sans véranda », « pas de guérite » : ignorés
+  const dit = (re: RegExp) => {
+    const g = new RegExp(re.source, "g");
+    let m: RegExpExecArray | null;
+    while ((m = g.exec(t))) {
+      const avant = t.slice(Math.max(0, m.index - 14), m.index);
+      if (!/(sans|pas de|pas d.|ni)\s*(une |un |de |d.|la |le )?$/.test(avant)) return true;
+    }
+    return false;
+  };
+  const pieces: { type: TypePiece; nom?: string; niveau?: number }[] = [];
+  const annexes: TypeAnnexe[] = [];
+  if (dit(/salon (de )?reception|salle de reception|salon (des |pour les )?(visiteurs|invites)/)) pieces.push({ type: "salon-reception" });
+  if (dit(/boutique|local commercial|commerce\b|echoppe/)) pieces.push({ type: "boutique", niveau: 0 });
+  if (dit(/magasin|reserve\b(?! d.eau)/)) pieces.push({ type: "magasin" });
+  if (dit(/(wc|toilettes?) (des |pour les )?visiteurs|(douche|douches) (et (wc|toilettes) )?(des |pour les )?visiteurs/)) {
+    if (/douche/.test(t.match(/(douche|wc|toilettes?)[^.]{0,20}visiteurs/)?.[0] ?? "")) pieces.push({ type: "salle-eau", nom: "Douche visiteurs", niveau: 0 });
+    pieces.push({ type: "wc", nom: "WC visiteurs", niveau: 0 });
+  }
+  if (dit(/varangue|veranda|terrasse couverte|apatam|paillote/)) annexes.push("varangue");
+  if (dit(/cuisine.{0,12}(exterieure|dehors|de cour|en plein air)|cuisine en deux parties|cuisine.{0,20}(interieure|dedans).{0,6}(et|\+).{0,6}(exterieure|dehors)/)) annexes.push("cuisine-exterieure");
+  if (dit(/aire de (lavage|sechage)|lavage.{0,20}(linge|sechage)|sechage du linge|etendoir|lavoir/)) annexes.push("aire-lavage");
+  if (dit(/douches? (et (wc|toilettes) )?(exterieur(?:e|es|s)?|dehors)/)) annexes.push("douche-exterieure");
+  if (dit(/(wc|toilettes?|latrines?) (exterieur(?:e|es|s)?|dehors)|douches? et (wc|toilettes) (exterieur(?:e|es|s)?|dehors)/)) annexes.push("wc-exterieur");
+  if (dit(/(logement|chambre|studio) (du |de |pour le )?(gardien|service|personnel|boy|domestique)|gardiennage|maison du gardien|\bgardien\b/)) annexes.push("logement-gardien");
+  if (dit(/guerite|poste de garde/)) annexes.push("guerite");
+  if (dit(/chateau d.eau|reservoir sureleve|cuve surelevee|tour d.eau/)) annexes.push("chateau-eau");
+  if (dit(/citerne|bache a eau|recuperation (de l.|d.)?eau|reserve d.eau|\bcuve\b(?! surelevee)/)) annexes.push("citerne");
+  if (dit(/forage/)) annexes.push("forage");
+  if (dit(/groupe electrogene|groupe\b(?! de)|generateur/)) annexes.push("groupe-electrogene");
+  if (dit(/panneaux? (solaires?|photovoltaiques?)|photovoltai|energie solaire/)) annexes.push("panneaux-solaires");
+  const varangue = /(varangue|veranda|terrasse couverte)[^.]{0,40}(rue|voie|devant|facade avant|cote entree)/.test(t) ? "voie" : /(varangue|veranda|terrasse couverte)[^.]{0,40}(jardin|arriere|cour)/.test(t) ? "jardin" : undefined;
+  const logementEtage = /(logement|appartement|habitation|maison|chambres et sejour|famille)[^.]{0,20}(a|au) l?.?etage|(logement|appartement|habitation) (au.dessus|en haut)|etage.{0,15}(pour le |le )?logement/.test(t);
+  return { pieces, annexes: [...new Set(annexes)], varangue, logementEtage };
+}
 
 /** Surfaces habituelles (m²) : [cible, minimum] */
 const SURFACES: Record<TypePiece, [number, number]> = {
@@ -165,6 +243,9 @@ const SURFACES: Record<TypePiece, [number, number]> = {
   cellier: [3, 1.5],
   entree: [4.5, 3],
   dressing: [4, 2.5],
+  "salon-reception": [20, 18],
+  magasin: [5, 3],
+  boutique: [16, 9],
 };
 
 const NOMS: Record<TypePiece, string> = {
@@ -179,6 +260,9 @@ const NOMS: Record<TypePiece, string> = {
   cellier: "Cellier",
   entree: "Entrée",
   dressing: "Dressing",
+  "salon-reception": "Salon de réception",
+  magasin: "Magasin",
+  boutique: "Boutique",
 };
 
 /** Le nom doit rester reconnaissable par le vérificateur (une chambre s'appelle « Chambre … ») */
@@ -194,6 +278,9 @@ const MOTIF_NOM: Record<TypePiece, RegExp> = {
   cellier: /cellier|rangement|placard|debarras/,
   entree: /entree|hall|vestibule/,
   dressing: /dressing/,
+  "salon-reception": /salon|reception/,
+  magasin: /magasin|reserve/,
+  boutique: /boutique|commerce|commercial/,
 };
 
 /** Meubles proposés quand le plan doit être meublé et que le programme n'en précise pas */
@@ -213,6 +300,8 @@ export function meublesParDefaut(type: TypePiece, rang = 0): string[] {
       return ["wc"];
     case "bureau":
       return ["bureau", "chaise"];
+    case "salon-reception":
+      return ["canape-3-places", "canape-2-places", "table-basse"];
     default:
       return [];
   }
@@ -270,6 +359,8 @@ export function normaliserProgramme(p: Programme): ProgrammeNormalise {
     surfaceTotale: pieces.reduce((s, x) => s + x.cible, 0),
     ...extrasV2(p),
     cible: p.surfaceHabitable ? { valeur: p.surfaceHabitable, parNiveau: !!p.surfaceParNiveau } : undefined,
+    annexes: [...new Set((p.annexes ?? []).map((a) => typeAnnexeDe(a)).filter((a): a is TypeAnnexe => !!a))],
+    varangue: p.varangue,
   };
 }
 
@@ -302,6 +393,12 @@ export function surfacesReference(type: TypePiece, projet?: Pick<Projet, "regles
       return [3, 8];
     case "dressing":
       return [2.5, 7];
+    case "salon-reception":
+      return [R.sejourMin, R.sejourMax];
+    case "magasin":
+      return [3, 8];
+    case "boutique":
+      return [9, 40];
   }
 }
 export const surfaceMaxRef = (type: TypePiece, projet?: Pick<Projet, "regles"> | null) => surfacesReference(type, projet)[1];
@@ -317,7 +414,10 @@ export function surfaceDemandee(texte: string): { valeur: number; parNiveau: boo
   let m: RegExpExecArray | null;
   while ((m = re.exec(t))) {
     const avant = t.slice(Math.max(0, m.index - 30), m.index);
-    if (/(chambre|sejour|salon|cuisine|salle|bureau|wc|terrasse|balcon|garage|terrain|parcelle|jardin)[^,.;\d]{0,15}$/.test(avant)) continue;
+    // « chambre de 12 m² », « séjour d'environ 30 m² » : surface d'une pièce (mais « 3 chambres 200 m² » : surface totale)
+    if (/(chambre|sejour|salon|cuisine|salle|bureau|wc|terrasse|balcon|garage|terrain|parcelle|jardin|boutique|magasin|veranda|varangue)[^,.;\d]{0,15}$/.test(avant) && !/chambres?\s*$/.test(avant)) continue;
+    // « parcelle de 20 × 25 m », « 15 m x 20 m » : dimensions, pas une surface
+    if (/\d\s*m?\s*[x×*]\s*$/.test(avant) || /^\s*[x×*]\s*\d/.test(t.slice(m.index + m[0].length))) continue;
     const v = Number(m[1].replace(",", "."));
     if (v < 10 || v > 3000) continue;
     return { valeur: v, parNiveau: !!m[3] || /par (niveau|etage)/.test(t.slice(m.index, m.index + 60)) };
@@ -425,10 +525,13 @@ export function programmeDepuisTexte(texte: string): Programme {
   for (let i = 0; i < chambres; i++) pieces.push({ type: "chambre", surface: i === 0 && chambres > 1 ? 13 : 11 });
   for (let i = 0; i < sde; i++) pieces.push({ type: "salle-eau" });
   if (chambres >= 2 || /\bwc\b|toilette/.test(t)) pieces.push({ type: "wc" });
-  // grande surface : bureau et buanderie, plutôt que des pièces démesurées
-  if (/bureau/.test(t) || (surface || 0) >= 180) pieces.push({ type: "bureau" });
+  // V1.9 : plus de bureau ajouté d'office (pièce non demandée) ; la place en trop agrandit séjour et cuisine
+  if (/bureau|piece polyvalente|chambre d.amis/.test(t)) pieces.push({ type: "bureau", ...(/polyvalente/.test(t) ? { nom: "Pièce polyvalente" } : {}) });
   if (/buanderie/.test(t) || (surface || 0) >= 200) pieces.push({ type: "buanderie" });
   if (/entree|hall/.test(t) || (surface || 0) >= 100) pieces.push({ type: "entree" });
+  // V1.9 : espaces courants au Bénin (salon de réception, magasin, boutique, visiteurs…)
+  const el = elementsDemandes(texte);
+  for (const x of el.pieces) if (!pieces.some((y) => y.type === x.type && (y.nom ?? "") === (x.nom ?? ""))) pieces.push({ ...x });
   // surface demandée (plain-pied) : le séjour absorbe la différence (circulations ≈ 10 %), sans dépasser
   // sa surface de référence. À étages, le générateur répartit lui-même la surface sur les niveaux.
   const aEtages = /\br\s*\+\s*[1-9]|etages?\b|duplex/.test(t);
@@ -448,6 +551,8 @@ export function programmeDepuisTexte(texte: string): Programme {
   const pente = Number(t.match(/pente (?:de |d.environ )?(\d{1,2}(?:[.,]\d)?)\s*%/)?.[1]?.replace(",", ".") ?? NaN);
   // à l'étage, un WC en plus et une salle d'eau par étage de chambres
   if (etages > 0 && !pieces.some((x) => x.type === "wc")) pieces.push({ type: "wc" });
+  // « boutique au rez-de-chaussée et logement à l'étage » : séjour, cuisine, chambres et salles d'eau montent
+  if (etages > 0 && el.logementEtage) appliquerLogementEtage(pieces);
   return {
     nom: studio ? "Studio" : `Maison ${etages ? `R+${etages} ` : ""}${chambres} chambre${chambres > 1 ? "s" : ""}`,
     message: "Programme déduit de votre texte (sans IA).",
@@ -463,5 +568,22 @@ export function programmeDepuisTexte(texte: string): Programme {
     penteTerrain: Number.isFinite(pente) ? pente : /terrain en pente|en pente/.test(t) ? 8 : undefined,
     surfaceHabitable: demandee?.valeur,
     surfaceParNiveau: demandee ? demandee.parNiveau : undefined,
+    annexes: el.annexes.length ? el.annexes : undefined,
+    varangue: el.varangue,
   };
+}
+
+/** Logement à l'étage : les pièces du logement montent au R+1 ; boutique, entrée et un WC restent au RDC */
+export function appliquerLogementEtage(pieces: Programme["pieces"]) {
+  let wcRdc = false;
+  for (const x of pieces) {
+    const type = typeDePiece(x.type);
+    if (type === "boutique" || type === "entree" || type === "magasin") x.niveau = 0;
+    else if (type === "wc" && !wcRdc && !/visiteur/i.test(x.nom ?? "")) {
+      x.niveau = 0;
+      wcRdc = true;
+    } else if (type === "wc" && /visiteur/i.test(x.nom ?? "")) x.niveau = 0;
+    else x.niveau = 1;
+  }
+  if (!pieces.some((x) => typeDePiece(x.type) === "entree")) pieces.push({ type: "entree", niveau: 0 });
 }

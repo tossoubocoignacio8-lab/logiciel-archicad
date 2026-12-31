@@ -79,5 +79,6 @@ export function translaterProjet(projet: Projet, dx: number, dy: number): Projet
     luminaires: (projet.luminaires ?? []).map((l) => ({ ...l, ...t(l) })),
     rampes: (projet.rampes ?? []).map((r) => ({ ...r, debut: t(r.debut), fin: t(r.fin) })),
     toitures: (projet.toitures ?? []).map((z) => ({ ...z, zone: z.zone.map(t) })),
+    ...(projet.annexes ? { annexes: projet.annexes.map((a) => ({ ...a, ...t(a) })) } : {}),
   };
 }

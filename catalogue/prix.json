@@ -95,6 +95,24 @@
     { "code": "FI-FAIENCE", "lot": "finitions", "designation": "Faïence murale posée", "unite": "m²", "prix": 13000 },
     { "code": "FI-PLINTHE", "lot": "finitions", "designation": "Plinthes carrelées", "unite": "ml", "prix": 2000 },
     { "code": "FI-PEINT-INT", "lot": "finitions", "designation": "Peinture intérieure (murs et plafonds, 2 couches)", "unite": "m²", "prix": 2500 },
-    { "code": "FI-PEINT-EXT", "lot": "finitions", "designation": "Peinture extérieure de façade (2 couches)", "unite": "m²", "prix": 3000 }
+    { "code": "FI-PEINT-EXT", "lot": "finitions", "designation": "Peinture extérieure de façade (2 couches)", "unite": "m²", "prix": 3000 },
+    {"code": "TO-ISOL", "lot": "toiture", "designation": "Isolation sous toiture en tôle (laine minérale ou panneau réfléchissant)", "unite": "m²", "prix": 4500},
+    {"code": "TO-VENTIL", "lot": "toiture", "designation": "Ventilation des combles (grilles en pignon ou chatières, faîtière ventilée)", "unite": "u", "prix": 8000},
+    {"code": "ME-BRISE", "lot": "menuiserie", "designation": "Brise-soleil à lames verticales (béton ou aluminium) devant une fenêtre", "unite": "m²", "prix": 30000},
+    {"code": "ME-AUVENT", "lot": "menuiserie", "designation": "Auvent au-dessus d'une fenêtre (béton ou tôle sur consoles)", "unite": "ml", "prix": 25000},
+    {"code": "GO-CLAUSTRA", "lot": "gros-oeuvre", "designation": "Claustras en béton (ventilation), pose comprise", "unite": "m²", "prix": 18000},
+    {"code": "GO-TROTTOIR", "lot": "gros-oeuvre", "designation": "Trottoir périphérique en béton, en pente vers l'extérieur", "unite": "m²", "prix": 8000},
+    {"code": "EX-VARANGUE", "lot": "exterieurs", "designation": "Varangue (terrasse couverte) : dallage, poteaux et couverture", "unite": "m²", "prix": 45000},
+    {"code": "EX-CUIS-EXT", "lot": "exterieurs", "designation": "Cuisine extérieure couverte (dallage, muret, paillasse, couverture)", "unite": "m²", "prix": 40000},
+    {"code": "EX-LAVAGE", "lot": "exterieurs", "designation": "Aire de lavage et de séchage (dallage en pente, bac, poteaux à linge)", "unite": "m²", "prix": 12000},
+    {"code": "EX-DOUCHE-EXT", "lot": "exterieurs", "designation": "Douche extérieure maçonnée (cabine, évacuation)", "unite": "u", "prix": 250000},
+    {"code": "EX-WC-EXT", "lot": "exterieurs", "designation": "WC extérieur maçonné (cabine, cuvette, raccordement)", "unite": "u", "prix": 300000},
+    {"code": "EX-GARDIEN", "lot": "exterieurs", "designation": "Logement de gardien (chambre et douche, maçonnerie et couverture)", "unite": "m²", "prix": 150000},
+    {"code": "EX-GUERITE", "lot": "exterieurs", "designation": "Guérite à l'entrée (maçonnerie, couverture, menuiseries)", "unite": "u", "prix": 650000},
+    {"code": "EX-CITERNE", "lot": "exterieurs", "designation": "Citerne de récupération d'eau (béton ou polyéthylène), pose comprise", "unite": "m³", "prix": 60000},
+    {"code": "EX-CHATEAU", "lot": "exterieurs", "designation": "Réservoir surélevé (château d'eau) sur structure, avec cuve", "unite": "u", "prix": 1500000},
+    {"code": "EX-FORAGE", "lot": "exterieurs", "designation": "Emplacement de forage (dalle, tête de forage, regard) — forage non compris", "unite": "u", "prix": 150000},
+    {"code": "EX-GROUPE", "lot": "exterieurs", "designation": "Abri de groupe électrogène (dalle, muret, couverture)", "unite": "u", "prix": 350000},
+    {"code": "EX-SOLAIRE", "lot": "exterieurs", "designation": "Support de panneaux solaires (structure métallique et massif), panneaux non compris", "unite": "m²", "prix": 20000}
   ]
 }

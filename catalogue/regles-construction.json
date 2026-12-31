@@ -119,5 +119,23 @@
     "vidangeMax": 10,
     "margeArbre": 1,
     "margeExistant": 2
+  },
+  "climat": {
+    "_commentaire": "V1.9 — CLIMAT CHAUD ET HUMIDE. Valeurs par défaut — à vérifier selon la ville, le site et le projet. Ce ne sont PAS des valeurs officielles pour le Bénin. ventsDominants = direction D'OÙ vient le vent (0 = nord, 90 = est, 180 = sud, 270 = ouest ; 225 = Sud-Ouest, à vérifier). Les règles 0/1 (faux plafond, isolation, ventilation des combles sous tôle) : 1 = proposé par défaut.",
+    "ventsDominants": 225,
+    "debordToiture": 0.8,
+    "surelevationSol": 0.2,
+    "largeurMaxBaieEstOuest": 1.2,
+    "partOuverturesEstOuestMax": 25,
+    "largeurTrottoir": 0.8,
+    "penteTrottoir": 2,
+    "intensitePluie": 150,
+    "sectionDescenteParM2": 1,
+    "surfaceToitureParDescente": 40,
+    "fauxPlafondSousTole": 1,
+    "isolationSousTole": 1,
+    "ventilationCombles": 1,
+    "profondeurVarangue": 2.5,
+    "profondeurAuvent": 0.6
   }
 }

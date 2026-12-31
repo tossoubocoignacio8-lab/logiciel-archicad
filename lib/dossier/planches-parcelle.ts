@@ -8,6 +8,7 @@
  * Il garde la mention « DOCUMENT INDICATIF » tant que la parcelle n'est pas vérifiée par un géomètre.
  */
 
+import { contourAnnexe, modeleAnnexe, nomAnnexe } from "../climat/annexes";
 import type { Point } from "../modele/schema";
 import { TerrainSchema } from "../modele/schema";
 import { EP, Feuille, fmt } from "./dessin";
@@ -59,6 +60,12 @@ export function dessinerParcelleReelle(f: Feuille, ctx: Contexte, o: { cotes?: b
       for (const q of a.type === "allee" ? troncons(a) : [a.poly]) f.poly(q, "terrain", EP.tresFin, { fond: a.couleur });
       const lib = a.type === "stationnement" ? `Stationnement ${a.places ?? 1} pl.` : a.type === "fosse" ? `Fosse ${a.volume ?? 3} m³` : a.type === "puisard" ? "Puisard" : a.type === "jardin" ? "Jardin" : a.type === "terrasse" ? "Terrasse" : a.type === "cour" ? "Cour" : "";
       if (lib) f.texte(a.p, lib, 1.8, { ali: "c", halo: true, col: "#3d3a36" });
+    }
+    // V1.9 : annexes (varangue, cuisine extérieure, citerne, guérite…)
+    for (const an of projet.annexes ?? []) {
+      const m = modeleAnnexe(an.type);
+      f.poly(contourAnnexe(an), "terrain", EP.fin, { fond: m.couleur, st: an.type === "varangue" ? "tirets" : undefined });
+      f.texte({ x: an.x, y: an.y }, nomAnnexe(an).replace(/\s*\(.*\)/, ""), 1.6, { ali: "c", halo: true, col: "#3d3a36" });
     }
     for (const e of existantsPlan(projet)) {
       if (e.type === "arbre") f.poly(e.poly, "terrain", EP.tresFin, { fond: e.garder ? "#b8d4a0" : undefined, st: e.garder ? undefined : "tirets", col: "#4f7d3a" });
